@@ -4,6 +4,7 @@
  * 2) 受け入れ確認：新人追加→目標設定→着地予測の一括入力→重点選定と事前記入→MTG確定…PC幅1280・スマホ幅390
  * 3) アーカイブと元に戻す、5) 教育事例集の複数人判定・着地予測の検証・引き継ぎ下書き・固定表示・翌週の初期値（PC1280・スマホ390）
  * 6) 一覧を下にスクロールしても名前が見出し行などに隠れない（PC1280・スマホ390）
+ * 7) 上部メニューと表の行が重ならない（スクロール0〜1500を50刻み）、教育事例集の0件表示
  * 4)、前週を引き継ぐ、スマホの押しやすさ（44px・16px・横スクロールなし・数字キーボード）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
@@ -312,7 +313,7 @@ async function scrollCover(b, width) {
       await pg.evaluate((y) => window.scrollTo(0, y), y);
       const r = await pg.evaluate((sel) => {
         // 見える範囲：上の固定タブの下から、下の保存ボタンの帯（ある画面だけ）の上まで
-        const nb = document.querySelector('.snav').getBoundingClientRect().bottom; const out = []; let c = 0;
+        const nb = Math.max(0, document.querySelector('.snav').getBoundingClientRect().bottom); const out = []; let c = 0;
         const st = document.querySelector('main .stick'); const bot = st ? Math.min(innerHeight, st.getBoundingClientRect().top) : innerHeight;
         document.querySelectorAll(sel).forEach((e) => {
           if (!e.offsetParent) return; const r = e.getBoundingClientRect();
@@ -324,8 +325,37 @@ async function scrollCover(b, width) {
       }, sel);
       n++; seen += r.c; if (r.out.length) bad.push(`${y}:${r.out.join('/')}`);
     }
-    ok(`${h}: ${n}か所のスクロール位置で、タブより下に見えている名前が他の表示に隠れない${bad.length ? '（' + bad.slice(0, 4).join(' | ') + '）' : ''}`, !bad.length && (seen > 0 || h === 'ended'));
+    ok(`${h}: ${n}か所のスクロール位置で、画面に見えている名前が他の表示に隠れない${bad.length ? '（' + bad.slice(0, 4).join(' | ') + '）' : ''}`, !bad.length && (seen > 0 || h === 'ended'));
   }
+  await ctx.close();
+}
+
+/* ---------- 7) 上部メニューと表の行が重ならない（スクロール0〜1500を50刻み）・教育事例集の0件表示 ---------- */
+async function menuOverlap(b, width) {
+  const ctx = await b.newContext(width < 600 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : { viewport: { width, height: 900 } });
+  const pg = await ctx.newPage();
+  const { w, ok, has } = mk(pg, `メニュー 幅${width}`);
+  for (const h of ['status', 'forecasts', 'targets', 'boxes', 'cases']) {
+    await pg.goto(BASE + '#' + h); await w();
+    const bad = []; let rows = 0;
+    for (let y = 0; y <= 1500; y += 50) {
+      await pg.evaluate((y) => window.scrollTo(0, y), y);
+      const r = await pg.evaluate(() => {
+        const m = document.querySelector('.snav').getBoundingClientRect(); const out = []; let c = 0;
+        document.querySelectorAll('main .tr, main .box, main .case, main .card').forEach((e) => {
+          if (!e.offsetParent) return; const r = e.getBoundingClientRect();
+          if (r.bottom <= 0 || r.top >= innerHeight) return; c++;
+          if (m.bottom > 0 && r.top < m.bottom - 0.5 && r.bottom > m.top + 0.5) out.push((e.querySelector('b,.bn') || e).textContent.trim().slice(0, 10));
+        });
+        return { out, c, y: scrollY };
+      });
+      rows += r.c; if (r.out.length) bad.push(`${y}:${r.out.join('/')}`);
+    }
+    ok(`${h}: スクロール0〜1500（50刻み）でメニューと行が重ならない${bad.length ? '（' + bad.slice(0, 4).join(' | ') + '）' : ''}`, !bad.length && rows > 0);
+  }
+  await pg.goto(BASE + '#cases'); await w();
+  await pg.fill('#cq', 'ありえない検索語'); await pg.locator('#cq').dispatchEvent('input'); await w();
+  ok('教育事例集：0件のとき次の一手を表示', await has('条件に合う事例はありません。検索語や絞り込みを変えてください。'));
   await ctx.close();
 }
 
@@ -471,13 +501,13 @@ async function fixes(b, width) {
   // 修正5：タブの帯と固定表示が重ならない
   await pg.evaluate(() => window.scrollTo(0, 1200)); await w();
   const ov = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; const f = document.querySelector('.fixed').getBoundingClientRect().top; return [n, f]; });
-  ok(`修正5 重点対象の固定欄がタブの帯の下（帯${ov[0]}・固定欄${ov[1]}）`, ov[1] >= ov[0]);
+  ok(`修正5 重点対象の固定欄がメニューに重ならず画面内に見える（メニュー下端${Math.round(ov[0])}・固定欄${ov[1]}）`, ov[1] >= Math.max(0, ov[0]));
   await shot('mtg-s3');
   if (!mobile) {
     await pg.goto(BASE + '#status'); await w();
     await pg.evaluate(() => window.scrollTo(0, 700)); await w();
     const r = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; const th = document.querySelector('.lst .th'); return [n, getComputedStyle(th).position, document.querySelector('.det').getBoundingClientRect().top]; });
-    ok(`修正5 一覧の見出しは固定せず一緒にスクロールし、詳細はタブの帯の下（帯${r[0]}・見出し${r[1]}・詳細${r[2]}）`, r[1] !== 'sticky' && r[1] !== 'fixed' && r[2] >= r[0]);
+    ok(`修正5 一覧の見出しは固定せず一緒にスクロールし、詳細はメニューに重ならない（メニュー下端${Math.round(r[0])}・見出し${r[1]}・詳細${r[2]}）`, r[1] !== 'sticky' && r[1] !== 'fixed' && r[2] >= Math.max(0, r[0]));
     await shot('status-scrolled');
   }
   const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
@@ -498,6 +528,8 @@ async function fixes(b, width) {
   await fixes(b, 390);
   await scrollCover(b, 1280);
   await scrollCover(b, 390);
+  await menuOverlap(b, 1280);
+  await menuOverlap(b, 390);
   await b.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
   console.log('画面のエラー', errs.length ? errs : 'なし');

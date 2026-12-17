@@ -915,7 +915,7 @@ ${memos.length ? memos.map((x) => `<p class="memo"><span class="mut sm">${md(x.a
   <input id="cq" type="search" data-b="ui.cq" data-r="1" value="${esc(S.ui.cq)}" placeholder="課題・指導内容で検索" aria-label="事例を検索">
   ${sel('ui.cout', [['improved', '改善あり'], ['partial', '一部改善'], ['none', '改善なし（失敗）'], ['multi', '複数人で効果確認']], { empty: '結果：すべて' })}
 </div>
-${list.map(caseCard).join('') || '<p class="empty">該当する事例はありません。</p>'}`;
+${list.map(caseCard).join('') || (Object.keys(S.cases).length ? '<p class="empty">条件に合う事例はありません。検索語や絞り込みを変えてください。</p>' : '<p class="empty">事例はまだありません。週次MTGで「事例に残す」を押すと、ここに追加されます。</p>')}`;
   }
   /* 複数人で効果を確認：もとになった新人とは別の新人を選んだ試行で、改善あり・一部改善が1件以上 */
   function scope(c) {
@@ -1400,7 +1400,6 @@ ${R ? '<p class="hint">この週は確定済みのため編集できません。
     const inner = (V[view] || viewStatus)();
     document.getElementById('app').innerHTML = shell(inner);
     paintSave();
-    navH();
     missIds.forEach((id) => { const el = document.getElementById(id); if (el) { el.classList.add('miss'); const f = el.closest('.fld,.cl,.inc'); if (f) f.classList.add('hasmiss'); } });
     const fa = focusAfter && document.getElementById(focusAfter); focusAfter = null;
     if (fa) { fa.focus({ preventScroll: true }); if (fa.select) fa.select(); }
@@ -1440,8 +1439,6 @@ ${R ? '<p class="hint">この週は確定済みのため編集できません。
     if (e.type === 'change' || el.type === 'search') deferRender();
   }
   const fcErr = {};
-  function navH() { const n = document.querySelector('.snav'); if (n) document.documentElement.style.setProperty('--navh', n.offsetHeight + 'px'); }
-  window.addEventListener('resize', navH);
   /* 再描画がクリックや日本語入力（IME）を妨げないよう、操作が終わってから描き直す */
   let down = false, pend = false, fb = null, composing = false;
   function deferRender() {
