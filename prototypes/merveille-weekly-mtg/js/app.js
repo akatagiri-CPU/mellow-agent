@@ -32,7 +32,8 @@
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const add = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
   const WD = '日月火水木金土';
-  const md = (s) => { if (!s) return '—'; const d = pd(s); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+  const md = (s) => { if (!s) return '—'; const d = pd(s); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
+  const mdy = (s, w) => (!s ? '' : (s.slice(0, 4) !== (w || S.ui.week).slice(0, 4) ? s.slice(0, 4) + '年' : '') + md(s));
   const hm = (s) => (s ? s.slice(11, 16) : '');
   const month = (wk) => wk.slice(0, 7);
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -123,8 +124,8 @@
       if (k > w) return;
       const v = d.reviews[k];
       if (k === w) { s.cur = v; if (v.exec) s.exec = v.exec; if (v.effect) s.effect = v.effect; return; }
-      if (!v.ok) return;
       s.exec = v.exec || s.exec; s.effect = v.effect || s.effect;
+      if (!v.ok) return; // 再予定・次の施策・完了は「記録」した場合だけ反映
       if (v.resched) s.due = v.resched;
       if (v.newPlan) { s.plan = v.newPlan; s.exec = 'notStarted'; s.effect = 'pending'; if (v.newDue) s.due = v.newDue; }
       if (v.close) { s.closed = true; s.closedWk = k; }
@@ -134,7 +135,11 @@
   const decs = () => Object.values(S.decisions);
   const carried = (w) => decs().filter((d) => d.wk < w && !st(d, w).closed);
   const openAt = (w) => decs().filter((d) => d.wk <= w && !st(d, w).closed);
-  const isOver = (d, w) => { const s = st(d, w); return s.exec !== 'done' && s.due && s.due < refDate(w); };
+  // 期限超過の基準日＝選択中の週の開始日（月曜）。今日の日付は使わない
+  const pastDue = (d, w) => { const s = st(d, w); return s.exec !== 'done' && !!s.due && s.due < w; };
+  // 前週中が期限で、この週の実行結果がまだ記録されていないもの（期限超過とは扱わない）
+  const isUnrec = (d, w) => pastDue(d, w) && st(d, w).due >= add(w, -7) && !d.reviews?.[w]?.exec;
+  const isOver = (d, w) => pastDue(d, w) && !isUnrec(d, w);
   const isWait = (d, w) => { const s = st(d, w); return s.exec === 'done' && s.effect === 'pending'; };
 
   function analysis(w, tid) {
@@ -199,6 +204,7 @@
   function inp(path, o = {}) {
     const v = getP(path) ?? '';
     const at = `id="${pid(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : ''}${o.r ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}`;
+    if (o.type === 'date') return `<button type="button" class="dt${v ? '' : ' ph'}" id="${pid(path)}" data-a="pickDate" data-p="${esc(path)}"${o.dis ? ' disabled' : ''}>${v ? esc(mdy(v)) : '日付を選択'}</button>`;
     if (o.area) return `<textarea ${at} rows="${o.rows || 2}" placeholder="${esc(o.ph || '')}">${esc(v)}</textarea>`;
     return `<input ${at} type="${o.type || 'text'}" ${o.num ? 'inputmode="decimal" step="0.1"' : ''} value="${esc(v)}" placeholder="${esc(o.ph || '')}">`;
   }
@@ -248,7 +254,7 @@
     return `<div class="wbar">
   <div class="wsel">
     <button class="btn ghost ic" data-a="week" data-d="-1" ${prevW(w) ? '' : 'disabled'} aria-label="前の週">‹</button>
-    <select id="weekSel" data-a2="weeksel" aria-label="対象週">${WEEKS.map((x) => `<option value="${x}"${x === w ? ' selected' : ''}>${md(x)}〜${md(add(x, 4))}${relLabel(x) ? '（' + relLabel(x) + '）' : ''}</option>`).join('')}</select>
+    <select id="weekSel" data-a2="weeksel" aria-label="対象週">${WEEKS.map((x) => `<option value="${x}"${x === w ? ' selected' : ''}>${md(x)}〜${md(add(x, 4))}${relLabel(x) ? '・' + relLabel(x) : ''}</option>`).join('')}</select>
     <button class="btn ghost ic" data-a="week" data-d="1" ${nextW(w) ? '' : 'disabled'} aria-label="次の週">›</button>
   </div>
   <div class="wmeta">
@@ -441,13 +447,14 @@ ${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
     const list = carried(w);
     return `<h2>前週までの決定事項 <small>${list.length}件</small></h2>
 <p class="mut">実行（未着手・一部実行・実行済）と効果（検証待ち・改善あり・一部改善・改善なし・判断保留）を分けて記録します。検証が済むまで翌週以降も表示されます。</p>
+<p class="mut sm">期限超過は、選択中の週の開始日（${md(w)}）より前に実施期限が過ぎ、実行済になっていないものです。前週中が期限のものは、この週に実行結果を記録するまで「実行結果 未記録」と表示します。</p>
 ${list.map((d) => decisionReview(d, w)).join('') || '<p class="empty">確認する決定事項はありません。</p>'}
 ${stepNav(w, 's1')}`;
   }
 
   function decisionReview(d, w) {
     const s0 = st(d, w), R = ro(w);
-    if (!R && !d.reviews?.[w] && s0.exec === 'done') { d.reviews = d.reviews || {}; d.reviews[w] = { exec: 'done', effect: 'pending' }; }
+    if (!R && !d.reviews?.[w] && s0.exec === 'done') { d.reviews = d.reviews || {}; const lastDate = Object.keys(d.reviews || {}).filter((k) => k < w).sort().map((k) => d.reviews[k].date).filter(Boolean).pop(); d.reviews[w] = { exec: 'done', effect: 'pending', ...(lastDate ? { date: lastDate } : {}) }; }
     const s = st(d, w), p = `decisions.${d.id}.reviews.${w}`, v = d.reviews?.[w] || {};
     const t = d.tid ? DS.trainee(d.tid) : null;
     const m = t ? DS.metric(t.id, w) : null;
@@ -459,7 +466,7 @@ ${stepNav(w, 's1')}`;
   <header>
     <div><b>${t ? esc(t.name) + ' <small class="mut">新人' + esc(t.code) + '</small>' : esc(uname(d.owner)) + '自身の改善'}</b>
     <span class="mut">決定 ${md(d.wk)}の週</span></div>
-    <div class="tags">${badge(EXEC[s.exec], s.exec === 'done' ? 'good' : 'plain')}${badge(EFF[s.effect], EFF_C[s.effect])}${over ? badge(`期限超過（${md(s.due)}）`, 'bad') : ''}</div>
+    <div class="tags">${badge(EXEC[s.exec], s.exec === 'done' ? 'good' : 'plain')}${badge(EFF[s.effect], EFF_C[s.effect])}${over ? badge(`実施期限超過（${md(s.due)}）`, 'bad') : isUnrec(d, w) ? badge(`実行結果 未記録（期限 ${md(s.due)}）`, 'warn') : ''}${S.weeks[d.wk] && S.weeks[d.wk].status !== 'done' ? badge(`${md(d.wk)}の週のMTGは未確定`, 'warn') : ''}</div>
   </header>
   <p class="plan">${esc(s.plan)}</p>
   <p class="mut sm">担当 ${esc(uname(d.owner))}・期限 ${md(s.due)}・完了条件 ${esc(d.cond || '—')}・効果の確認日 ${md(d.verifyDate)}・判断基準 ${esc(d.criteria || '—')}</p>
@@ -571,7 +578,7 @@ ${prepMode ? `<p class="hint">${esc(coachName(w))}の指摘と最終決定はMTG
     ${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後3秒待てる／宅内商談率' }))}
   </div>
   ${a._err ? `<p class="err">${esc(a._err)}</p>` : ''}
-  ${R ? '' : `<div class="acts"><button class="btn" data-a="decide" data-id="${tid}">${a.decisionId ? '決定内容を更新' : 'この施策で決定'}</button>${a.decisionId ? badge('決定済み・実行管理に登録', 'good') : ''}</div>`}
+  ${R ? '' : `<div class="acts"><button class="btn" data-a="decide" data-id="${tid}">${a.decisionId ? '決定内容を更新' : 'この施策で決定'}</button>${a.decisionId ? badge('決定済み・実行管理に登録', 'good') : ''}</div>${a.decisionId ? `<p class="hint">この決定は、翌週（${md(add(w, 7))}の週）の「前週の決定事項」に表示される予定です。</p>` : ''}`}
 </div>`}
 ${stepNav(w, 's3')}`;
   }
@@ -614,6 +621,7 @@ ${stepNav(w, 's5')}`;
     if (!stepDone('s1', w)) notes.push('前週の決定事項に未記録があります');
     if (!stepDone('s3', w)) notes.push('施策が未決定の重点対象がいます');
     return `<h2>合意事項 <small>今週決めたこと ${list.length}件</small></h2>
+${list.length ? `<p class="mut sm">ここで決めた事項は、翌週（${md(add(w, 7))}の週）の「前週の決定事項」に表示される予定です。</p>` : ''}
 ${list.map((d) => { const t = d.tid ? DS.trainee(d.tid) : null, p = `decisions.${d.id}`; return `<article class="card${lacks.includes(d) ? ' lack' : ''}">
   <header><b>${t ? esc(t.name) : esc(uname(d.owner)) + '自身の改善'}</b>${lacks.includes(d) ? badge('未入力あり', 'bad') : badge('そろっています', 'good')}</header>
   <p class="plan">${esc(d.title)}</p>
@@ -746,6 +754,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
 
   const A = {
     retry() { doSave(); },
+    pickDate(el) { openCal(el.dataset.p); },
     reset() {
       modal('デモを初期化しますか？', 'このブラウザに保存した入力内容をすべて消し、架空データの初期状態に戻します。元に戻せません。', '初期化する', () => {
         Store.clear(); S = MV.initialState();
@@ -753,7 +762,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
         save(); go('status');
       });
     },
-    week(el) { const n = el.dataset.d === '1' ? nextW(wk()) : prevW(wk()); if (n) { S.ui.week = n; S.ui.step = null; S.ui.ftid = null; save(); render(); } },
+    week(el) { hideToast(); const n = el.dataset.d === '1' ? nextW(wk()) : prevW(wk()); if (n) { S.ui.week = n; S.ui.step = null; S.ui.ftid = null; save(); render(); } },
     chip(el) { S.ui.chip = S.ui.chip === el.dataset.k ? '' : el.dataset.k; save(); render(); },
     clearF() { Object.assign(S.ui, { chip: '', cls: '', concern: false, q: '' }); save(); render(); },
     pick(el) {
@@ -831,7 +840,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
       const old = S.decisions[id];
       S.decisions[id] = Object.assign(old || { id, tid, wk: w, analysisId: `${w}:${tid}`, reviews: {} }, { title: a.final.plan, owner: dc.owner, due: dc.due, verifyDate: dc.verifyDate, cond: dc.cond, criteria: dc.criteria });
       a.decisionId = id; save(); render();
-      toast('決定しました。実行管理に登録され、翌週の「前週の決定事項」に表示されます');
+      toast(`決定しました。翌週（${md(add(w, 7))}の週）の「前週の決定事項」に表示される予定です`);
     },
     saveRefl() {
       const w = wk(), r = rec(w), f = r.reflection || {};
@@ -888,8 +897,42 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     let el = document.getElementById('toast');
     if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.textContent = msg; el.className = 'show';
-    clearTimeout(toastT); toastT = setTimeout(() => (el.className = ''), 3200);
+    clearTimeout(toastT); toastT = setTimeout(hideToast, 3000);
   }
+  function hideToast() { clearTimeout(toastT); const el = document.getElementById('toast'); if (el) el.remove(); }
+
+  /* ---------- カレンダー（日付の選択） ---------- */
+  let cal = null;
+  function openCal(path) {
+    const v = getP(path) || TODAY >= S.ui.week && TODAY <= add(S.ui.week, 6) && TODAY || S.ui.week;
+    cal = { path, y: +v.slice(0, 4), m: +v.slice(5, 7) - 1 };
+    paintCal();
+  }
+  function paintCal() {
+    const { y, m } = cal, v = getP(cal.path) || '';
+    const start = new Date(y, m, 1).getDay(), n = new Date(y, m + 1, 0).getDate();
+    let cells = '<span></span>'.repeat(start);
+    for (let d = 1; d <= n; d++) {
+      const x = iso(new Date(y, m, d)), wd = new Date(y, m, d).getDay();
+      cells += `<button type="button" class="cd${x === v ? ' on' : ''}${x === TODAY ? ' td' : ''}${wd === 0 ? ' su' : wd === 6 ? ' sa' : ''}" data-cal="day" data-c="${x}" aria-label="${y}年${m + 1}月${d}日（${WD[wd]}）">${d}</button>`;
+    }
+    document.getElementById('modal').innerHTML = `<div class="mbg" data-cal="bg"><div class="mdl cal" role="dialog" aria-modal="true" aria-label="日付を選択">
+<div class="calh"><button type="button" class="btn ghost ic" data-cal="prev" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button type="button" class="btn ghost ic" data-cal="next" aria-label="次の月">›</button></div>
+<div class="calg">${[...WD].map((x) => `<i>${x}</i>`).join('')}${cells}</div>
+<div class="acts"><button type="button" class="btn ghost sm" data-cal="clear">日付を消す</button><button type="button" class="btn ghost sm" data-cal="close">閉じる</button></div></div></div>`;
+    (document.querySelector('.cd.on') || document.querySelector('.cd.td') || document.querySelector('.cd')).focus();
+  }
+  function calAct(el, e) {
+    const k = el.dataset.cal;
+    if (k === 'bg' && e.target !== el) return;
+    if (k === 'prev' || k === 'next') { const d = new Date(cal.y, cal.m + (k === 'next' ? 1 : -1), 1); cal.y = d.getFullYear(); cal.m = d.getMonth(); paintCal(); return; }
+    const path = cal.path;
+    if (k === 'day' || k === 'clear') { setP(path, k === 'day' ? el.dataset.c : ''); save(); }
+    cal = null; document.getElementById('modal').innerHTML = '';
+    render();
+    const b = document.getElementById(pid(path)); if (b) b.focus();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cal) calAct({ dataset: { cal: 'close' } }, e); });
 
   /* ---------- 描画・ルーティング ---------- */
   const narrow = () => window.matchMedia('(max-width: 899px)').matches;
@@ -908,6 +951,8 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   }
 
   document.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-cal]');
+    if (c && cal) { calAct(c, e); return; }
     const el = e.target.closest('[data-a]');
     if (!el || el.disabled) return;
     const fn = A[el.dataset.a];
@@ -915,7 +960,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   });
   function onField(e) {
     const el = e.target;
-    if (el.id === 'weekSel') { if (e.type === 'change') { S.ui.week = el.value; S.ui.step = null; S.ui.ftid = null; save(); render(); } return; }
+    if (el.id === 'weekSel') { if (e.type === 'change') { hideToast(); S.ui.week = el.value; S.ui.step = null; S.ui.ftid = null; save(); render(); } return; }
     const path = el.dataset && el.dataset.b;
     if (!path) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
@@ -941,7 +986,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   const flush = () => { if (saveState === 'saving') { clearTimeout(saveTimer); doSave(); } };
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  window.addEventListener('hashchange', () => { route(); render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { hideToast(); route(); render(); window.scrollTo(0, 0); });
   setInterval(() => { const el = document.getElementById('elapsed'); if (el) el.textContent = elapsed(rec(wk())); }, 30000);
 
   route(); render();
