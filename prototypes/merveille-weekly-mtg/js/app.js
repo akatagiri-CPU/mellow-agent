@@ -21,6 +21,31 @@
     ['verify', '効果検証・再改善', '前回施策の結果と次の判断'],
   ];
   const DRAFT_REQ = ['gap', 'hyp', 'evid', 'plan', 'expect'];
+  /* 定番の書き出し（押すと欄に追記。自由記述も可） */
+  const QC = {
+    gap: ['宅内商談率が基準に届いていない', '獲得件数が目標のペースに届いていない', '行動量が計画に届いていない', '単独で商談を進められていない'],
+    hyp: ['質問の後に顧客の返答を待たず説明を続けている', '要望を聞く前に商品説明を始めている', '断られた後に会話を続けられない', '宅内に入る打診をしていない', '訪問・架電の量が足りない', '先輩の補助に頼っている', '商品知識が足りない'],
+    evid: ['同行で確認した', '日報の数値で確認した', 'ロープレで確認した', '本人の話から', '未観察：次の同行で確認する'],
+    plan: ['ロープレで型を固定して毎朝反復する', '同行して現場で確認し、その場で振り返る', '先輩の同席を減らし、単独の商談を設定する', '使うトークを1つに絞って練習する', '行動量の目標を日ごとに設定する'],
+    expect: ['同行時にその行動ができている', '宅内商談率が基準に近づく', '獲得件数が目標のペースに乗る', '単独で商談を進められる'],
+    verify: ['効果あり：施策を続ける', '効果なし：仮説を見直す', '行動は変わったが数値は変わっていない', '未実施：再予定する'],
+    cond: ['ロープレを予定どおり実施', '同行1回を実施', '先輩と練習を2回実施'],
+    criteria: ['同行時にその行動ができたか', '宅内商談率', '獲得件数', '単独で商談できた回数'],
+  };
+  function numText(x, t) {
+    if (!x) return '';
+    const a = [];
+    if (x.use != null && x.tg != null) a.push(`着地${f1(x.use)}件／目標${x.tg}件（差${sgn(x.gap)}件）`);
+    const m = x.m;
+    if (m && m.face != null && m.inHome != null && t.kpi) a.push(`${t.kpi.label}${pct(m.inHome, m.face).toFixed(1)}%／${t.kpi.provisional ? '仮の' : ''}基準${t.kpi.std * 100}%（対面${m.face}件・宅内${m.inHome}件）`);
+    return a.join('。');
+  }
+  function qchips(path, k, x, t) {
+    const items = (QC[k] || []).map((v) => [v, v]);
+    if (k === 'gap') { const n = numText(x, t); if (n) items.unshift(['数値を入れる', n]); }
+    return `<div class="qc" role="group" aria-label="定番から選ぶ">${items.map(([l, v]) => `<button type="button" class="qchip" data-a="qadd" data-p="${esc(path)}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+  }
+  const dq = (path, opts) => `<div class="qc" role="group" aria-label="日付の候補">${opts.map(([l, d]) => `<button type="button" class="qchip" data-a="qdate" data-p="${esc(path)}" data-v="${d}">${l} ${md(d)}</button>`).join('')}</div>`;
   const STEPS = [
     ['s1', '前週の決定事項'], ['s2', '全員の着地予測'], ['s3', '重点対象の分析'],
     ['s4', '教育事例'], ['s5', '振り返り'], ['s6', '合意事項'],
@@ -52,6 +77,8 @@
   const CUR = WEEKS.filter((w) => w <= TODAY).pop() || WEEKS[0];
   S.ui = Object.assign({ week: CUR, sel: null, chip: '', cls: '', concern: false, q: '', mdet: false, scroll: 0, step: null, ftid: null, cq: '', cout: '' }, S.ui || {});
   if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
+  S.master = Object.assign({ added: {}, edits: {}, targets: {}, archived: {} }, S.master || {});
+  DS.useLocal(S.master);
   let view = 'status', vtid = null;
 
   const wk = () => S.ui.week;
@@ -89,12 +116,11 @@
     if (f && !blank(f.value) && !isNaN(+f.value)) return +f.value;
     return null;
   }
-  function trainees(w) {
-    const r = rec(w);
-    const as = DS.assignments().filter((a) => a.managerId === r.managerId && a.from <= add(w, 4) && (!a.to || a.to >= w));
-    const ids = new Set(as.flatMap((a) => a.traineeIds));
-    return DS.trainees().filter((t) => ids.has(t.id) && t.join <= add(w, 4) && DS.metric(t.id, w) !== undefined);
-  }
+  const isArch = (tid, w) => { const a = S.master.archived[tid]; return !!a && (!w || w >= a.wk); };
+  const inScope = (t, w) => (t.mainId ? t.mainId === rec(w).managerId : true) && t.join <= add(w, 4);
+  function trainees(w) { return DS.trainees().filter((t) => inScope(t, w) && !isArch(t.id, w)); }
+  const archivedIn = (w) => DS.trainees().filter((t) => inScope(t, w) && isArch(t.id, w));
+  const managers = () => { const ids = new Set(DS.trainees().map((t) => t.mainId).filter(Boolean)); return DS.users().filter((u) => u.role === 'manager' || ids.has(u.id)); };
   const days = (t, w) => Math.floor((pd(refDate(w)) - pd(t.join)) / 86400000);
   const handover = (t, w) => days(t, w) >= 80;
   function cls(tid, w) { const c = (S.weeks[w] || {}).cls?.[tid]; return Object.assign({ c: 'normal' }, c || {}); }
@@ -203,16 +229,17 @@
   const pid = (p) => 'f_' + p.replace(/[^\w]/g, '_');
   function inp(path, o = {}) {
     const v = getP(path) ?? '';
-    const at = `id="${pid(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : ''}${o.r ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}`;
+    const at = `id="${pid(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : ''}${o.r ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}${o.x ? ' ' + o.x : ''}`;
     if (o.type === 'date') return `<button type="button" class="dt${v ? '' : ' ph'}" id="${pid(path)}" data-a="pickDate" data-p="${esc(path)}"${o.dis ? ' disabled' : ''}>${v ? esc(mdy(v)) : '日付を選択'}</button>`;
     if (o.area) return `<textarea ${at} rows="${o.rows || 2}" placeholder="${esc(o.ph || '')}">${esc(v)}</textarea>`;
-    return `<input ${at} type="${o.type || 'text'}" ${o.num ? 'inputmode="decimal" step="0.1"' : ''} value="${esc(v)}" placeholder="${esc(o.ph || '')}">`;
+    return `<input ${at} type="${o.num ? 'text' : o.type || 'text'}" ${o.num ? 'inputmode="decimal" autocomplete="off"' : ''} value="${esc(v)}" placeholder="${esc(o.ph || '')}">`;
   }
   function sel(path, opts, o = {}) {
     const v = getP(path) ?? '';
     return `<select id="${pid(path)}" data-b="${esc(path)}"${o.r !== false ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}>${o.empty ? `<option value="">${esc(o.empty)}</option>` : ''}${opts.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
-  const field = (label, ctl, hint) => `<label class="fld"><span>${label}</span>${ctl}${hint ? `<small>${hint}</small>` : ''}</label>`;
+  const REQ = '<em class="rq">必須</em>', OPT = '<em class="op">任意</em>';
+  const field = (label, ctl, hint, rq) => `<label class="fld"><span>${label}${rq === 1 ? REQ : rq === 0 ? OPT : ''}</span>${ctl}${hint ? `<small>${hint}</small>` : ''}</label>`;
   const badge = (txt, c) => `<span class="bd ${c || ''}">${esc(txt)}</span>`;
   const clsBadge = (c) => badge(CLS[c] || CLS.normal, c === 'focus' ? 'focus' : c === 'watch' ? 'warn' : 'plain');
   const users = () => DS.users().map((u) => [u.id, u.name]);
@@ -241,7 +268,7 @@
   <span>試作版：架空データのみ。入力内容はこのブラウザ内に自動保存され、他の端末・他の人とは共有されません。</span>
   <span class="nr"><span id="save" class="save"></span><button class="btn sm ghost" data-a="reset">デモを初期化</button></span>
 </div></div>
-<nav class="snav"><div class="wrap">${tabs.map(([k, l]) => `<a href="#${k}" class="${view === k || (k === 'status' && view === 'trainee') ? 'on' : ''}">${l}</a>`).join('')}</div></nav>
+<nav class="snav"><div class="wrap">${tabs.map(([k, l]) => `<a href="#${k}" class="${view === k || (k === 'status' && ['trainee', 'form', 'targets', 'forecasts'].includes(view)) ? 'on' : ''}">${l}</a>`).join('')}</div></nav>
 <main class="wrap">${inner}</main>
 <div id="modal"></div>`;
   }
@@ -258,7 +285,7 @@
     <button class="btn ghost ic" data-a="week" data-d="1" ${nextW(w) ? '' : 'disabled'} aria-label="次の週">›</button>
   </div>
   <div class="wmeta">
-    <label class="inl">担当者 ${sel(`weeks.${w}.managerId`, DS.users().filter((u) => u.role === 'manager').map((u) => [u.id, u.name]), { dis: ro(w) })}</label>
+    <label class="inl">担当者 ${sel(`weeks.${w}.managerId`, managers().map((u) => [u.id, u.name]), { dis: ro(w) })}</label>
     <span>${status}</span>
   </div>
   <div class="wact">${extra || ''}</div>
@@ -276,6 +303,7 @@
   function viewStatus() {
     const w = wk(), r = rec(w);
     const rows = trainees(w).map((t) => row(t, w));
+    const arch = archivedIn(w).map((t) => row(t, w));
     const ds = openAt(w);
     const cnt = {
       under: rows.filter((x) => x.auto).length,
@@ -300,8 +328,10 @@
       return true;
     });
     list.sort((a, b) => (a.prod == null) - (b.prod == null) || (a.prod ?? 0) - (b.prod ?? 0) || a.t.code.localeCompare(b.t.code));
-    if (!u.sel || !rows.find((x) => x.t.id === u.sel)) u.sel = (list[0] || rows[0] || {}).t?.id || null;
-    const cur = rows.find((x) => x.t.id === u.sel);
+    if (u.showArch) list = list.concat(arch);
+    const all = rows.concat(u.showArch ? arch : []);
+    if (!u.sel || !all.find((x) => x.t.id === u.sel)) u.sel = (list[0] || rows[0] || {}).t?.id || null;
+    const cur = all.find((x) => x.t.id === u.sel);
     const bulk = rows.filter((x) => x.fv == null && x.ref != null).length;
     const chip = (k, label, n, unit, note) => `<button class="chip ${k}${u.chip === k ? ' on' : ''}" data-a="chip" data-k="${k}" aria-pressed="${u.chip === k}"><b>${n}</b>${unit}<span>${label}${note || ''}</span></button>`;
     const focusNote = cnt.focus > 3 ? '（目安2〜3名を超えています）' : '（目安2〜3名）';
@@ -316,10 +346,16 @@
 </div>
 <div class="split${u.mdet ? ' mdet' : ''}">
   <section class="lst" aria-label="新人一覧">
+    <div class="acts tbar">
+      <button class="btn" data-a="addT">新人を追加</button>
+      <a class="btn ghost" href="#forecasts">着地予測をまとめて入力</a>
+      <a class="btn ghost" href="#targets">月間目標の設定</a>
+    </div>
     <div class="tools">
       <input id="q" type="search" data-b="ui.q" data-r="1" value="${esc(u.q)}" placeholder="氏名・担当者で検索" aria-label="検索">
       ${sel('ui.cls', Object.entries(CLS), { empty: '管理区分：すべて' })}
       <label class="ck"><input type="checkbox" id="concernF" data-b="ui.concern" data-r="1"${u.concern ? ' checked' : ''}> 課題ありのみ</label>
+      ${arch.length ? `<label class="ck"><input type="checkbox" id="archF" data-b="ui.showArch" data-r="1"${u.showArch ? ' checked' : ''}> アーカイブを表示（${arch.length}名）</label>` : ''}
       ${u.chip || u.cls || u.concern || u.q ? '<button class="btn sm ghost" data-a="clearF">絞り込み解除</button>' : ''}
     </div>
     ${bulk && !ro(w) ? `<div class="bulk"><span>参考値がある未入力者 ${bulk}名</span><button class="btn sm ghost" data-a="bulk">参考値をそのまま着地予測にする</button></div>` : ''}
@@ -340,10 +376,12 @@
     const tags = [
       x.auto && x.c.c !== 'focus' ? badge('未達見込み', 'warn') : '',
       x.c.concern ? badge('課題あり', 'warn') : '',
+      isArch(t.id, w) ? badge('アーカイブ', 'plain') : '',
+      !t.mainId ? badge('主担当未設定', 'warn') : '',
       handover(t, w) ? badge('引き継ぎ候補', 'plain') : '',
       x.cand && x.c.c === 'normal' && x.c.next ? badge(`次回確認 ${md(x.c.next)}`, 'plain') : '',
     ].join('');
-    return `<button class="tr${on ? ' on' : ''}" role="row" data-a="pick" data-id="${t.id}">
+    return `<button class="tr${on ? ' on' : ''}${isArch(t.id, w) ? ' arc' : ''}" role="row" data-a="pick" data-id="${t.id}">
   <span class="nm" data-l="氏名"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small>${tags ? `<span class="tags">${tags}</span>` : ''}</span>
   <span data-l="入社後">${x.months}ヶ月</span>
   <span data-l="${esc(DS.productivity.label)}">${x.prod == null ? missing('未連携') : esc(x.prod.toFixed(2))}</span>
@@ -360,11 +398,17 @@
     const ref = x.ref != null ? f1(x.ref) : null;
     const differs = x.fv != null && ref != null && Math.abs(x.fv - +ref) >= 0.05;
     const reasons = c.reasons || [];
-    return `<button class="btn ghost sm back" data-a="back">‹ 一覧に戻る</button>
+    const ar = isArch(t.id, w) ? S.master.archived[t.id] : null;
+    const head = `<button class="btn ghost sm back" data-a="back">‹ 一覧に戻る</button>
 <div class="dhead">
   <h2>${esc(t.name)} <small>新人${esc(t.code)}</small></h2>
-  <p class="mut">入社 ${md(t.join)}・入社後${x.months}ヶ月 ・ 主担当 ${esc(uname(t.mainId))} ・ サブ担当 ${esc(uname(t.subId))}</p>
+  <div class="acts dact">${ar ? `${badge('アーカイブ済み', 'plain')}<button class="btn ghost sm" data-a="unarch" data-id="${t.id}">一覧に戻す</button>` : `<a class="btn ghost sm" href="#edit-${t.id}">編集</a><button class="btn ghost sm" data-a="arch" data-id="${t.id}">アーカイブ</button>`}</div>
+  <p class="mut">入社 ${md(t.join)}・入社後${x.months}ヶ月 ・ 主担当 ${esc(uname(t.mainId))} ・ サブ担当 ${esc(uname(t.subId))}${t.orgId ? ' ・ 所属 ' + esc((DS.org(t.orgId) || {}).name || '') : ''}</p>`;
+    if (ar) return `${head}<a class="lnk" href="#trainee-${t.id}">育成履歴を見る</a> ${badge('管理者限定', 'lock')}</div>
+<p class="hint">${md(ar.at)}にアーカイブしました。一覧と集計からは外れています。育成履歴は残っています。</p>`;
+    return `${head}
   <a class="lnk" href="#trainee-${t.id}">育成履歴を見る</a> ${badge('管理者限定', 'lock')}
+  ${!x.m && !x.tg ? '<p class="hint">日報の値と月間目標がまだありません。「月間目標の設定」と「着地予測をまとめて入力」から入力できます。</p>' : ''}
   ${handover(t, w) ? `<p class="hint">入社から約3ヶ月です。育成履歴に引き継ぎの下書きがあります。</p>` : ''}
 </div>
 <dl class="kv">
@@ -382,7 +426,7 @@
   ${field('着地予測（件）', inp(`${fpath}.value`, { num: 1, type: 'number', r: 1, dis: R, ph: ref ?? '' }))}
   ${!R && ref != null && x.fv == null ? `<button class="btn ghost sm" data-a="useRef" data-id="${t.id}">参考値 ${ref}件を採用</button>` : ''}
 </div>
-${differs ? field('参考値と変えた根拠（一言）', inp(`${fpath}.reason`, { dis: R, ph: '例：月末に研修日が入る' })) : ''}
+${differs ? field('参考値と変えた根拠（一言）', inp(`${fpath}.reason`, { dis: R, ph: '例：月末に研修日が入る' }), '', 1) : ''}
 
 <h3>管理区分</h3>
 <div class="seg" role="radiogroup">${Object.entries(CLS).map(([k, l]) => `<button class="${c.c === k ? 'on' : ''}" data-a="setCls" data-id="${t.id}" data-c="${k}" role="radio" aria-checked="${c.c === k}" ${R ? 'disabled' : ''}>${l}</button>`).join('')}</div>
@@ -391,11 +435,11 @@ ${differs ? field('参考値と変えた根拠（一言）', inp(`${fpath}.reaso
 ${c.c === 'focus' ? `
   <h4>選定理由</h4>
   <div class="rs">${REASONS.map(([k, l]) => `<button class="tog${reasons.includes(k) ? ' on' : ''}" data-a="reason" data-id="${t.id}" data-k="${k}" aria-pressed="${reasons.includes(k)}" ${R ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-  ${field('補足（任意）', inp(`${p}.cls.${t.id}.note`, { dis: R, ph: '例：先輩が同席しないと商談を進められない' }))}
+  ${field('補足', inp(`${p}.cls.${t.id}.note`, { dis: R, ph: '例：先輩が同席しないと商談を進められない' }), '', 0)}
   <button class="btn" data-a="goDraft" data-id="${t.id}">${rec(w).status === 'prep' ? '原案を記入する' : '分析を開く'}</button>`
   : c.c === 'watch' ? `
-  <div class="row">${field('次回確認日', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }))}</div>
-  ${field('短いメモ', inp(`${p}.cls.${t.id}.memo`, { dis: R }))}`
+  <div class="row">${field('次回確認日', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }), '', 1)}</div>
+  ${field('短いメモ', inp(`${p}.cls.${t.id}.memo`, { dis: R }), '', 0)}`
   : x.cand ? `<div class="row">${field('次に確認する日（任意）', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }), '今週は重点にしない場合も、確認日を残せます')}</div>`
   : `<p class="mut">通常管理のため、詳細の入力は不要です。</p>`}`;
   }
@@ -472,10 +516,10 @@ ${stepNav(w, 's1')}`;
   ${history.length ? `<details><summary>これまでの経過（${history.length}回）</summary>${history.map((k) => reviewSummary(d.reviews[k], k)).join('')}</details>` : ''}
   ${t && rateLine(t, m) ? `<p class="hint">今週の日報値（${esc(DS.sourceLabel)}）：${esc(rateLine(t, m))}</p>` : ''}
   <div class="grid2">
-    ${field('実行', sel(`${p}.exec`, Object.entries(EXEC), { empty: '選択', dis: R }))}
+    ${field('実行', sel(`${p}.exec`, Object.entries(EXEC), { empty: '選択', dis: R }), '', 1)}
     ${exec === 'done' || exec === 'partial' ? field('実施日（指導日）', inp(`${p}.date`, { type: 'date', dis: R })) : ''}
   </div>
-  ${exec && exec !== 'done' ? `<div class="grid2">${field('未実行の理由', inp(`${p}.reason`, { dis: R }))}${field('再予定日', inp(`${p}.resched`, { type: 'date', dis: R }))}</div>` : ''}
+  ${exec && exec !== 'done' ? `<div class="grid2">${field('未実行の理由', inp(`${p}.reason`, { dis: R }), '', 1)}${field('再予定日', inp(`${p}.resched`, { type: 'date', dis: R }), '', 1)}</div>` : ''}
   ${exec === 'done' || exec === 'partial' ? `
   <div class="grid2">
     ${field('効果', sel(`${p}.effect`, Object.entries(EFF), { dis: R }))}
@@ -484,7 +528,7 @@ ${stepNav(w, 's1')}`;
   </div>
   ${eff === 'pending' && exec === 'done' ? '<p class="hint">実行済みでも、効果を検証するまで「検証待ち」として翌週も表示されます。</p>' : ''}
   ${eff === 'none' ? `<p class="hint warn">行動が変わっても数字が変わらない場合は、原因の仮説そのものを見直します。</p>
-    <div class="grid2">${field('仮説の見直し', inp(`${p}.rethink`, { area: 1, dis: R }))}${field('次の施策（この決定に追記）', inp(`${p}.newPlan`, { area: 1, dis: R }))}${field('次の施策の期限', inp(`${p}.newDue`, { type: 'date', dis: R }))}</div>` : ''}
+    <div class="grid2">${field('仮説の見直し', inp(`${p}.rethink`, { area: 1, dis: R }), '', 1)}${field('次の施策（この決定に追記）', inp(`${p}.newPlan`, { area: 1, dis: R }), '', 1)}${field('次の施策の期限', inp(`${p}.newDue`, { type: 'date', dis: R }), '', 0)}</div>` : ''}
   ${eff === 'hold' ? `<div class="grid2">${field('次回確認日', inp(`${p}.nextCheck`, { type: 'date', dis: R }))}</div>` : ''}` : ''}
   ${err}
   ${R ? '' : `<div class="acts">
@@ -545,36 +589,38 @@ ${stepNav(w, 's2')}`;
 </div>
 ${pa ? `<details class="prev"><summary>前回（${md(pa.wk)}の週）の分析全文を開く</summary>${FIELDS.filter(([k]) => !blank((pa.final || {})[k]) || !blank((pa.snap || pa.draft || {})[k])).map(([k, l]) => `<p><b>${l}</b><br>${esc(pa.final?.[k] || (pa.snap || pa.draft)[k])}</p>`).join('')}${!blank(pa.coach?.zure) || !blank(pa.coach?.shiten) ? `<p><b>${esc(coachName(pa.wk))}の指摘</b><br>${esc(pa.coach.zure || '')} ${esc(pa.coach.shiten || '')}</p>` : ''}</details>` : ''}
 
+${prepMode && pa && !R ? `<div class="acts carry"><button class="btn ghost" data-a="carry" data-id="${tid}">前週を引き継ぐ</button><span class="mut sm">前回の最終決定と結果を、原案の空欄に複写します。複写後は直すだけです。</span></div>` : ''}
 <div class="cmp${prepMode ? ' prep' : ''}">
   <div class="ch"><span>${esc(mgrName(w))}の原案${a.snapAt ? `<small>（${md(a.snapAt)} ${hm(a.snapAt)} 時点で保存）</small>` : ''}</span>${prepMode ? '' : '<span>最終決定（原案から引き継ぎ、変更箇所のみ編集）</span>'}</div>
   ${fieldsUse.map(([k, l, q]) => {
     const changed = !prepMode && (a.final[k] || '').trim() !== (src[k] || '').trim();
     return `<div class="cr">
-      <div class="cl"><b>${l}</b><small>${esc(k === 'verify' && !pa ? '初回は入力不要' : q)}</small>
-        ${prepMode ? inp(`${ap}.draft.${k}`, { area: 1, rows: 2, r: 1 }) : `<p class="ro">${blank(src[k]) ? '<span class="mut">（未記入）</span>' : esc(src[k])}</p>`}
+      <div class="cl"><b>${l}${prepMode ? (DRAFT_REQ.includes(k) ? REQ : OPT) : ''}</b><small>${esc(k === 'verify' && !pa ? '初回は入力不要' : q)}</small>
+        ${prepMode ? inp(`${ap}.draft.${k}`, { area: 1, rows: 2, r: 1, dis: R }) + (R ? '' : qchips(`${ap}.draft.${k}`, k, x, t)) : `<p class="ro">${blank(src[k]) ? '<span class="mut">（未記入）</span>' : esc(src[k])}</p>`}
       </div>
-      ${prepMode ? '' : `<div class="cl fin${changed ? ' chg' : ''}"><b>${l} ${changed ? badge('変更', 'focus') : ''}</b>${inp(`${ap}.final.${k}`, { area: 1, rows: 2, dis: R, r: 1 })}</div>`}
+      ${prepMode ? '' : `<div class="cl fin${changed ? ' chg' : ''}"><b>${l}${k === 'plan' ? REQ : ''} ${changed ? badge('変更', 'focus') : ''}</b>${inp(`${ap}.final.${k}`, { area: 1, rows: 2, dis: R, r: 1 })}${R ? '' : qchips(`${ap}.final.${k}`, k, x, t)}</div>`}
     </div>`;
   }).join('')}
 </div>
+${prepMode && !R ? `<div class="acts"><button class="btn" data-a="finishDraft" data-id="${tid}">原案の記入を終える</button><span class="mut sm">入力中の内容は自動で保存されています。</span></div>` : ''}
 ${prepMode ? `<p class="hint">${esc(coachName(w))}の指摘と最終決定はMTG中に記入します。原案はMTG開始時点の内容で保存され、その後の指摘で書き換わりません。</p>` : `
 <div class="coach">
   <h3>${esc(coachName(w))}の指摘</h3>
   <div class="grid2">
-    ${field('判断のズレ', inp(`${ap}.coach.zure`, { area: 1, dis: R, ph: '例：対面数は計画（週100件）を満たしている。母数ではなく商談の進め方に課題がある' }))}
-    ${field('不足している視点', inp(`${ap}.coach.shiten`, { area: 1, dis: R, ph: '例：同行で、顧客が答える前に説明を続けている。質問後に返答を待つ練習が必要' }))}
+    ${field('判断のズレ', inp(`${ap}.coach.zure`, { area: 1, dis: R, ph: '例：対面数は計画（週100件）を満たしている。母数ではなく商談の進め方に課題がある' }), '', 0)}
+    ${field('不足している視点', inp(`${ap}.coach.shiten`, { area: 1, dis: R, ph: '例：同行で、顧客が答える前に説明を続けている。質問後に返答を待つ練習が必要' }), '', 0)}
   </div>
 </div>
 <div class="decide">
   <h3>決定事項</h3>
   <div class="grid3">
-    ${field('担当', sel(`${ap}.dec.owner`, users(), { dis: R, r: false }))}
-    ${field('実施期限', inp(`${ap}.dec.due`, { type: 'date', dis: R }))}
-    ${field('効果の確認日', inp(`${ap}.dec.verifyDate`, { type: 'date', dis: R }))}
+    ${field('担当', sel(`${ap}.dec.owner`, users(), { dis: R, r: false, empty: '選択' }), '', 1)}
+    <div>${field('実施期限', inp(`${ap}.dec.due`, { type: 'date', dis: R }), '', 1)}${R ? '' : dq(`${ap}.dec.due`, [['今週金曜', add(w, 4)], ['翌週金曜', add(w, 11)]])}</div>
+    <div>${field('効果の確認日', inp(`${ap}.dec.verifyDate`, { type: 'date', dis: R }), '', 1)}${R ? '' : dq(`${ap}.dec.verifyDate`, [['翌週月曜', add(w, 7)], ['翌週木曜', add(w, 10)]])}</div>
   </div>
   <div class="grid2">
-    ${field('実施の完了条件', inp(`${ap}.dec.cond`, { dis: R, ph: '例：返答を待つロープレを3回、同行1回' }))}
-    ${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後に返答を待てる／宅内商談率' }))}
+    <div>${field('実施の完了条件', inp(`${ap}.dec.cond`, { dis: R, ph: '例：返答を待つロープレを3回、同行1回' }), '', 1)}${R ? '' : qchips(`${ap}.dec.cond`, 'cond')}</div>
+    <div>${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後に返答を待てる／宅内商談率' }), '', 1)}${R ? '' : qchips(`${ap}.dec.criteria`, 'criteria')}</div>
   </div>
   ${a._err ? `<p class="err">${esc(a._err)}</p>` : ''}
   ${R ? '' : `<div class="acts"><button class="btn" data-a="decide" data-id="${tid}">${a.decisionId ? '決定内容を更新' : 'この施策で決定'}</button>${a.decisionId ? badge('決定済み・実行管理に登録', 'good') : ''}</div>${a.decisionId ? `<p class="hint">この決定は、翌週（${md(add(w, 7))}の週）の「前週の決定事項」に表示される予定です。</p>` : ''}`}
@@ -598,9 +644,9 @@ ${stepNav(w, 's4')}`;
     const dd = r.reflDec ? S.decisions[r.reflDec] : null;
     return `<h2>${esc(mg)}の振り返り ${badge('非公開', 'lock')}</h2>
 <p class="mut">新人本人や担当替え先には共有されません。評価点やランキングには使いません。</p>
-${field('今週変えた指導', inp(`${p}.changed`, { area: 1, dis: R }))}
-${field('自分に足りなかったこと', inp(`${p}.lacking`, { area: 1, dis: R }))}
-${field('翌週変える行動', inp(`${p}.next`, { area: 1, dis: R, ph: '例：同行では、新人が質問した後に口を挟まない' }))}
+${field('今週変えた指導', inp(`${p}.changed`, { area: 1, dis: R }), '', 1)}
+${field('自分に足りなかったこと', inp(`${p}.lacking`, { area: 1, dis: R }), '', 1)}
+${field('翌週変える行動', inp(`${p}.next`, { area: 1, dis: R, ph: '例：同行では、新人が質問した後に口を挟まない' }), '', 1)}
 ${r._err ? `<p class="err">${esc(r._err)}</p>` : ''}
 ${R ? '' : `<div class="acts">
   <button class="btn${r.done.s5 ? ' ghost' : ''}" data-a="saveRefl">${r.done.s5 ? '保存済み（更新）' : '振り返りを保存'}</button>
@@ -637,7 +683,7 @@ ${stepNav(w, 's6')}`;
   function viewTrainee(tid) {
     const t = DS.trainee(tid);
     if (!t) return '<p class="empty">該当する新人が見つかりません。</p>';
-    const ws = WEEKS.filter((w) => DS.metric(tid, w));
+    const ws = WEEKS.filter((w) => DS.metric(tid, w) || (S.master.added[tid] && t.join <= add(w, 4)));
     const rows = ws.map((w) => ({ w, ...row(t, w) }));
     const maxV = Math.max(1, ...rows.map((x) => Math.max(x.use || 0, x.tg || 0)));
     const lastW = ws.filter((w) => w <= wk()).pop() || ws[ws.length - 1];
@@ -740,6 +786,123 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
 </article>`;
   }
 
+
+  /* ---------- 画面5：新人の追加・編集 ---------- */
+  function viewForm(id) {
+    const t = id ? DS.trainee(id) : null;
+    if (id && !t) return '<p class="empty">該当する新人が見つかりません。</p>';
+    const key = id || 'new';
+    if (!S.ui.form || S.ui.form.key !== key) {
+      S.ui.form = t ? { key, name: t.name, join: t.join, mainId: t.mainId || '', subId: t.subId || '', orgId: t.orgId || '' }
+        : { key, name: '', join: '', mainId: rec(wk()).managerId, subId: '', orgId: '' };
+    }
+    const p = 'ui.form', uo = DS.users().map((u) => [u.id, u.name]);
+    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
+<h2>${t ? esc(t.name) + 'さんの登録内容を編集' : '新人を追加'}</h2>
+<p class="mut">${REQ}の項目だけで保存できます。${OPT}の項目はあとから編集できます。</p>
+<div class="card frm">
+  ${field('氏名', inp(`${p}.name`, { ph: '例：山田 太郎', x: 'autocomplete="off"' }), '', 1)}
+  ${field('入社日', inp(`${p}.join`, { type: 'date' }), '', 1)}
+  <div class="grid3">
+    ${field('主担当', sel(`${p}.mainId`, uo, { empty: '未設定', r: false }), '', 0)}
+    ${field('サブ担当', sel(`${p}.subId`, uo, { empty: '未設定', r: false }), '', 0)}
+    ${field('所属', sel(`${p}.orgId`, DS.orgs().map((o) => [o.id, o.name]), { empty: '未設定', r: false }), '', 0)}
+  </div>
+  <p class="foot">担当者と所属は、名前ではなくIDで関連づけて保存します。試作では、このブラウザ内にだけ保存されます。</p>
+  <div class="acts"><button type="button" class="btn" data-a="saveT">${t ? '変更を保存' : '追加する'}</button><a class="btn ghost" href="#status">キャンセル</a></div>
+</div>`;
+  }
+
+  /* ---------- 画面6：月間目標の設定 ---------- */
+  const ym = (m) => `${m.slice(0, 4)}年${+m.slice(5)}月`;
+  const shiftM = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1); return iso(d).slice(0, 7); };
+  function viewTargets() {
+    const months = [...new Set(WEEKS.map(month))]; months.push(shiftM(months[months.length - 1], 1));
+    if (!months.includes(S.ui.tgm)) S.ui.tgm = month(wk());
+    const mo = S.ui.tgm, pm = shiftM(mo, -1), mEnd = iso(new Date(+mo.slice(0, 4), +mo.slice(5), 0));
+    const mgr = rec(wk()).managerId;
+    const list = DS.trainees().filter((t) => (t.mainId ? t.mainId === mgr : true) && t.join <= mEnd && !isArch(t.id))
+      .sort((a, b) => a.code.localeCompare(b.code));
+    if (!S.ui.tg || S.ui.tg.m !== mo) S.ui.tg = { m: mo, v: {} };
+    list.forEach((t) => { if (S.ui.tg.v[t.id] === undefined) S.ui.tg.v[t.id] = DS.target(t.id, mo) ?? DS.target(t.id, pm) ?? ''; });
+    let dirty = 0;
+    const rows = list.map((t, i) => {
+      const cur = DS.target(t.id, mo), prev = DS.target(t.id, pm), v = S.ui.tg.v[t.id];
+      const same = cur != null && String(cur) === String(v);
+      if (!same && v !== '') dirty++;
+      const state = same ? badge('保存済み', 'good') : v === '' ? badge('未設定', 'warn') : cur == null && prev != null && String(prev) === String(v) ? badge('前月の値・未保存', 'warn') : badge('変更あり・未保存', 'focus');
+      return `<div class="tr static">
+  <span data-l="氏名"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small></span>
+  <span data-l="入社日">${md(t.join)}</span>
+  <span data-l="前月の目標">${prev == null ? '<small class="mut">なし</small>' : prev + '件'}</span>
+  <span data-l="${+mo.slice(5)}月の目標" class="inc">${inp(`ui.tg.v.${t.id}`, { num: 1, r: 1, ph: '件数', x: `data-grp="tg" data-i="${i}" enterkeyhint="next" aria-label="${esc(t.name)}の目標"` })}<small>件</small></span>
+  <span data-l="状態">${state}</span>
+</div>`;
+    }).join('');
+    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
+<h2>月間目標の設定 <small>対象者×対象月</small></h2>
+<div class="tools"><label class="inl">対象月 ${sel('ui.tgm', months.map((m) => [m, ym(m)]))}</label>
+<span class="mut sm">前月の値を初期値として入れています。変える人だけ直して、まとめて保存してください。Enterで次の人へ移動します。</span></div>
+<div class="tbl t4" role="table">
+  <div class="th"><span>氏名</span><span>入社日</span><span>前月の目標</span><span>${+mo.slice(5)}月の目標</span><span>状態</span></div>
+  ${rows || '<p class="empty">対象の新人がいません。</p>'}
+</div>
+<div class="acts stick"><button class="btn" data-a="saveTg">まとめて保存${dirty ? `（${dirty}名）` : ''}</button>${dirty ? `<span class="mut sm">未保存の変更が${dirty}名分あります</span>` : '<span class="mut sm">未保存の変更はありません</span>'}</div>`;
+  }
+
+  /* ---------- 画面7：着地予測をまとめて入力 ---------- */
+  function viewForecasts() {
+    const w = wk(), R = ro(w), pw = prevW(w);
+    const rows = trainees(w).map((t) => row(t, w)).sort((a, b) => a.t.code.localeCompare(b.t.code));
+    let i = 0, done = 0, noReason = 0;
+    const body = rows.map((x) => {
+      const t = x.t, fp = `weeks.${w}.forecasts.${t.id}`;
+      const ref = x.ref != null ? f1(x.ref) : null;
+      const pv = pw && t.join <= add(pw, 4) ? fcVal(t.id, pw) : null;
+      const sameM = pw && month(pw) === month(w);
+      const differs = x.fv != null && ref != null && Math.abs(x.fv - +ref) >= 0.05;
+      if (x.fv != null) done++;
+      if (differs && blank(getP(`${fp}.reason`))) noReason++;
+      const vi = i++, ri = differs ? i++ : null;
+      return `<div class="tr static${differs ? ' wide' : ''}">
+  <span data-l="氏名"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small></span>
+  <span data-l="目標">${x.tg == null ? missing('未設定') : x.tg + '件'}</span>
+  <span data-l="参考値">${ref == null ? missing('未算出') : ref + '件'}</span>
+  <span data-l="前週の予測">${!pw ? '<small class="mut">なし</small>' : pv == null ? '<small class="mut">未入力</small>' : sameM ? pv.toFixed(1) + '件' : `<small class="mut">${pv.toFixed(1)}件（前月分）</small>`}</span>
+  <span data-l="今週の予測" class="inc">${inp(`${fp}.value`, { num: 1, r: 1, dis: R, x: `data-grp="fc" data-i="${vi}" data-ref="${ref ?? ''}" data-rid="${pid(fp + '.reason')}" enterkeyhint="next" aria-label="${esc(t.name)}の今週の予測"` })}<small>件</small></span>
+  ${differs ? `<span class="rsn" data-l="根拠">${field('参考値と変えた根拠（一言）', inp(`${fp}.reason`, { dis: R, ph: '例：月末に研修日が入る', x: `data-grp="fc" data-i="${ri}" enterkeyhint="next"` }), '', 1)}</span>` : ''}
+</div>`;
+    }).join('');
+    return `${weekBar('<a class="btn ghost" href="#status">一覧に戻る</a>')}
+<h2>着地予測をまとめて入力 <small>${md(w)}の週</small></h2>
+${R ? '<p class="hint">この週は確定済みのため編集できません。</p>' : `<div class="acts"><button class="btn ghost" data-a="bulk">参考値を入れる（空欄のみ）</button><button class="btn ghost" data-a="fillPrev" ${pw && month(pw) === month(w) ? '' : 'disabled'}>前週の値を入れる（空欄のみ）</button></div>`}
+<p class="mut sm">入力済み ${done}/${rows.length}名${noReason ? `・<span class="neg">根拠が未入力 ${noReason}名</span>` : ''}。Enterで次の人へ移動します。参考値は日報の値がそろう場合だけ「当月累計獲得件数 ÷ 実稼働日数 × 当月予定稼働日数」で出し、出せない場合は「未算出」です。${pw && month(pw) !== month(w) ? '前週は前月分のため、前週の値は入れられません。' : ''}</p>
+<div class="tbl t3" role="table">
+  <div class="th"><span>氏名</span><span>目標</span><span>参考値</span><span>前週の予測</span><span>今週の予測</span></div>
+  ${body || '<p class="empty">対象の新人がいません。</p>'}
+</div>`;
+  }
+
+  /* ---------- 必須項目のチェック（未入力の欄へ移動して知らせる） ---------- */
+  let missIds = [];
+  function unmiss(id) { missIds = missIds.filter((x) => x !== id); const el = document.getElementById(id); if (el) { el.classList.remove('miss'); const f = el.closest('.hasmiss'); if (f) f.classList.remove('hasmiss'); } }
+  function demand(items, msg) {
+    const miss = items.filter(([p]) => blank(getP(p)));
+    if (!miss.length) { missIds = []; return true; }
+    missIds = miss.map(([p]) => pid(p));
+    render();
+    const el = document.getElementById(missIds[0]);
+    if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }
+    toast(`${msg || '必須の項目が未入力です'}：${miss.map((m) => m[1]).join('・')}`);
+    return false;
+  }
+  function restore(snap) { S = JSON.parse(snap); DS.useLocal(S.master); missIds = []; save(); render(); toast('元に戻しました'); }
+  function nextCode() {
+    const used = new Set(DS.trainees().map((t) => t.code));
+    for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') if (!used.has(c)) return c;
+    let n = 1; while (used.has('Z' + n)) n++; return 'Z' + n;
+  }
+
   /* ---------- 操作 ---------- */
   function anonymize(text, tids) {
     let s = String(text || '');
@@ -753,12 +916,92 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
 
   const A = {
     retry() { doSave(); },
+    addT() { S.ui.form = null; go('add-trainee'); },
+    saveT() {
+      const f = S.ui.form;
+      if (!f || !demand([['ui.form.name', '氏名'], ['ui.form.join', '入社日']])) return;
+      const data = { name: f.name.trim(), join: f.join, mainId: f.mainId || '', subId: f.subId || '', orgId: f.orgId || '' };
+      let id;
+      if (f.key === 'new') {
+        id = 'n' + ++S.seq;
+        S.master.added[id] = Object.assign({ id, code: nextCode(), kpi: { label: '宅内商談率', std: 0.05, provisional: true }, next: '', nextDue: '', createdAt: nowIso() }, data);
+      } else {
+        id = f.key;
+        if (S.master.added[id]) Object.assign(S.master.added[id], data);
+        else S.master.edits[id] = Object.assign(S.master.edits[id] || {}, data);
+      }
+      const w = wk(), isNew = f.key === 'new';
+      S.ui.form = null; S.ui.sel = id; S.ui.mdet = false; Object.assign(S.ui, { chip: '', cls: '', concern: false, q: '' });
+      save(); go('status');
+      const t = DS.trainee(id);
+      const notes = [];
+      if (t.join > add(w, 4)) notes.push(`入社日が選択中の週より後のため、${md(t.join)}以降の週に表示されます`);
+      if (t.mainId && t.mainId !== rec(w).managerId) notes.push(`主担当が${uname(t.mainId)}のため、担当者を切り替えると表示されます`);
+      toast(`${t.name}さんを${isNew ? '追加' : '更新'}しました${notes.length ? '（' + notes.join('。') + '）' : ''}`, null, true);
+    },
+    arch(el) {
+      const id = el.dataset.id, t = DS.trainee(id);
+      modal('アーカイブしますか？', `${t.name}さんを一覧と集計から外します。育成履歴は残り、「アーカイブを表示」から確認・一覧に戻すことができます。`, 'アーカイブする', () => {
+        const snap = JSON.stringify(S);
+        S.master.archived[id] = { at: TODAY, wk: wk() };
+        S.ui.mdet = false; S.ui.sel = null; save(); render();
+        toast(`${t.name}さんをアーカイブしました`, () => restore(snap));
+      });
+    },
+    unarch(el) { const t = DS.trainee(el.dataset.id); delete S.master.archived[el.dataset.id]; save(); render(); toast(`${t.name}さんを一覧に戻しました`); },
+    qadd(el) {
+      const path = el.dataset.p, v = el.dataset.v, cur = String(getP(path) || '');
+      if (!cur.includes(v)) setP(path, cur.trim() ? cur.trim().replace(/[。．.、\s]+$/, '') + '。' + v : v);
+      unmiss(pid(path)); save(); render();
+      const ta = document.getElementById(pid(path)); if (ta) { ta.focus({ preventScroll: true }); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* 何もしない */ } }
+    },
+    qdate(el) { setP(el.dataset.p, el.dataset.v); unmiss(pid(el.dataset.p)); save(); render(); },
+    carry(el) {
+      const w = wk(), tid = el.dataset.id, a = analysis(w, tid), pa = prevAnalysis(tid, w);
+      if (!pa) return;
+      const snap = JSON.stringify(S);
+      const src = Object.assign({}, pa.snap || pa.draft || {}, Object.fromEntries(Object.entries(pa.final || {}).filter(([, v]) => !blank(v))));
+      let n = 0;
+      DRAFT_REQ.forEach((k) => { if (blank(a.draft[k]) && !blank(src[k])) { a.draft[k] = src[k]; n++; } });
+      const d = pa.decisionId && S.decisions[pa.decisionId];
+      if (d && blank(a.draft.verify)) {
+        const s0 = st(d, w), v = s0.cur || {};
+        a.draft.verify = `前週の施策「${s0.plan}」：実行 ${EXEC[s0.exec]}・効果 ${EFF[s0.effect]}${v.behavior ? '。行動：' + v.behavior : ''}${v.result ? '。結果：' + v.result : ''}${v.rethink ? '。見直し：' + v.rethink : ''}`;
+        n++;
+      }
+      save(); render();
+      toast(n ? `前週の内容を${n}項目に複写しました。必要な所だけ直してください` : '空欄がないため複写していません', n ? () => restore(snap) : null);
+    },
+    finishDraft(el) {
+      const w = wk(), tid = el.dataset.id, ap = `analyses.${w}:${tid}`;
+      if (!demand(DRAFT_REQ.map((k) => [`${ap}.draft.${k}`, FIELDS.find((f) => f[0] === k)[1]]))) return;
+      const nx = focusIds(w).find((id) => !draftDone(analysis(w, id)));
+      if (nx) { S.ui.ftid = nx; save(); render(); window.scrollTo(0, 0); toast(`原案がそろいました。次は${DS.trainee(nx).name}さんです`); }
+      else toast('全員の原案がそろいました。MTGを開始できます');
+    },
+    fillPrev() {
+      const w = wk(), pw = prevW(w);
+      if (!pw || month(pw) !== month(w)) return;
+      let n = 0;
+      trainees(w).forEach((t) => { if (fcVal(t.id, w) == null) { const v = fcVal(t.id, pw); if (v != null) { setP(`weeks.${w}.forecasts.${t.id}`, { value: v, at: nowIso() }); n++; } } });
+      save(); render(); toast(n ? `${n}名に前週の値を入れました` : '入れられる空欄はありませんでした');
+    },
+    saveTg() {
+      const b = S.ui.tg; if (!b) return;
+      const bad = Object.entries(b.v).filter(([, v]) => v !== '' && (typeof v !== 'number' || v < 0));
+      if (bad.length) { const id = pid(`ui.tg.v.${bad[0][0]}`); missIds = bad.map(([k]) => pid(`ui.tg.v.${k}`)); render(); const el = document.getElementById(id); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } toast('目標は0以上の数字で入力してください'); return; }
+      let n = 0;
+      Object.entries(b.v).forEach(([tid, v]) => { if (v === '') return; const k = `${tid}|${b.m}`; if (DS.target(tid, b.m) !== v) n++; S.master.targets[k] = v; });
+      missIds = []; save(); render(); toast(n ? `${ym(b.m)}の目標を${n}名分保存しました` : '変更はありませんでした');
+    },
+
     pickDate(el) { openCal(el.dataset.p); },
     reset() {
-      modal('デモを初期化しますか？', 'このブラウザに保存した入力内容をすべて消し、架空データの初期状態に戻します。元に戻せません。', '初期化する', () => {
-        Store.clear(); S = MV.initialState();
+      modal('デモを初期化しますか？', 'このブラウザに保存した入力内容をすべて消し、架空データの初期状態に戻します。直後に表示される「元に戻す」で取り消せます。', '初期化する', () => {
+        const snap = JSON.stringify(S);
+        Store.clear(); S = MV.initialState(); DS.useLocal(S.master); missIds = [];
         S.ui = { week: CUR, sel: null, chip: '', cls: '', concern: false, q: '', mdet: false, scroll: 0, step: null, ftid: null, cq: '', cout: '' };
-        save(); go('status');
+        save(); go('status'); toast('初期状態に戻しました', () => restore(snap), true);
       });
     },
     week(el) { hideToast(); const n = el.dataset.d === '1' ? nextW(wk()) : prevW(wk()); if (n) { S.ui.week = n; S.ui.step = null; S.ui.ftid = null; save(); render(); } },
@@ -776,9 +1019,9 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
       setP(`weeks.${w}.forecasts.${el.dataset.id}`, { value: r1(v), at: nowIso() }); save(); render();
     },
     bulk() {
-      const w = wk();
-      trainees(w).forEach((t) => { if (fcVal(t.id, w) == null) { const v = refF(DS.metric(t.id, w)); if (v != null) setP(`weeks.${w}.forecasts.${t.id}`, { value: r1(v), at: nowIso() }); } });
-      save(); render();
+      const w = wk(); let n = 0;
+      trainees(w).forEach((t) => { if (fcVal(t.id, w) == null) { const v = refF(DS.metric(t.id, w)); if (v != null) { setP(`weeks.${w}.forecasts.${t.id}`, { value: r1(v), at: nowIso() }); n++; } } });
+      save(); render(); toast(n ? `${n}名に参考値を入れました` : '入れられる空欄はありませんでした');
     },
     setCls(el) {
       const w = wk(), p = `weeks.${w}.cls.${el.dataset.id}`;
@@ -822,7 +1065,11 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
       if (v.exec === 'notStarted') v.effect = 'pending';
       if (v.effect === 'none' && (blank(v.rethink) || blank(v.newPlan))) e.push('改善なしの場合は、仮説の見直しと次の施策を入力してください');
       if (v.effect === 'hold' && blank(v.nextCheck)) e.push('判断保留の場合は、次回確認日を入力してください');
-      if (e.length) { v._err = e.join('／'); render(); return; }
+      const p = `decisions.${d.id}.reviews.${w}`, items = [[`${p}.exec`, '実行']];
+      if (v.exec && v.exec !== 'done') items.push([`${p}.reason`, '未実行の理由'], [`${p}.resched`, '再予定日']);
+      if (v.effect === 'none') items.push([`${p}.rethink`, '仮説の見直し'], [`${p}.newPlan`, '次の施策']);
+      if (v.effect === 'hold') items.push([`${p}.nextCheck`, '次回確認日']);
+      if (e.length) { v._err = e.join('／'); demand(items); return; }
       delete v._err; v.ok = true; v.at = nowIso();
       if (v.effect === 'none' && v.newPlan && !v.newDue) v.newDue = add(w, 8);
       save(); render();
@@ -833,7 +1080,8 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
       const e = [];
       if (blank(a.final.plan)) e.push('改善施策（最終決定）を入力してください');
       ['owner', 'due', 'verifyDate', 'cond', 'criteria'].forEach((k) => { if (blank(dc[k])) e.push({ owner: '担当', due: '実施期限', verifyDate: '効果の確認日', cond: '完了条件', criteria: '判断基準' }[k]); });
-      if (e.length) { a._err = '未入力：' + e.join('・'); render(); return; }
+      const ap = `analyses.${w}:${tid}`;
+      if (e.length) { a._err = '未入力：' + e.join('・'); demand([[`${ap}.final.plan`, '改善施策'], [`${ap}.dec.owner`, '担当'], [`${ap}.dec.due`, '実施期限'], [`${ap}.dec.verifyDate`, '効果の確認日'], [`${ap}.dec.cond`, '完了条件'], [`${ap}.dec.criteria`, '判断基準']]); return; }
       delete a._err;
       const id = a.decisionId || 'd' + ++S.seq;
       const old = S.decisions[id];
@@ -843,12 +1091,12 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     },
     saveRefl() {
       const w = wk(), r = rec(w), f = r.reflection || {};
-      if (['changed', 'lacking', 'next'].some((k) => blank(f[k]))) { r._err = '3項目すべてを記入してください'; render(); return; }
+      if (['changed', 'lacking', 'next'].some((k) => blank(f[k]))) { r._err = '3項目すべてを記入してください'; demand([[`weeks.${w}.reflection.changed`, '今週変えた指導'], [`weeks.${w}.reflection.lacking`, '自分に足りなかったこと'], [`weeks.${w}.reflection.next`, '翌週変える行動']]); return; }
       delete r._err; r.done.s5 = true; save(); render();
     },
     reflAct() {
       const w = wk(), r = rec(w), f = r.reflection || {};
-      if (blank(f.next)) { r._err = '「翌週変える行動」を記入してください'; render(); return; }
+      if (blank(f.next)) { r._err = '「翌週変える行動」を記入してください'; demand([[`weeks.${w}.reflection.next`, '翌週変える行動']]); return; }
       delete r._err;
       const id = r.reflDec || 'd' + ++S.seq;
       S.decisions[id] = Object.assign(S.decisions[id] || { id, tid: null, self: true, wk: w, analysisId: null, reviews: {}, owner: r.managerId, due: add(w, 11), cond: '翌週のMTGで実施内容を報告', verifyDate: add(w, 10), criteria: '新人の行動に変化があったか' }, { title: f.next });
@@ -891,12 +1139,15 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     document.getElementById('mOk').onclick = () => { m.innerHTML = ''; onOk(); };
     document.getElementById('mNo').focus();
   }
-  let toastT = null;
-  function toast(msg) {
-    let el = document.getElementById('toast');
-    if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-    el.textContent = msg; el.className = 'show';
-    clearTimeout(toastT); toastT = setTimeout(hideToast, 3000);
+  let toastT = null, toastKeep = false;
+  function toast(msg, undo, keep) {
+    hideToast();
+    const el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); el.className = 'show';
+    el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" class="btn sm" id="undoBtn">元に戻す</button>' : ''}`;
+    document.body.appendChild(el);
+    if (undo) el.querySelector('#undoBtn').onclick = () => { hideToast(); undo(); };
+    toastKeep = !!keep;
+    toastT = setTimeout(hideToast, undo ? 6000 : 3000);
   }
   function hideToast() { clearTimeout(toastT); const el = document.getElementById('toast'); if (el) el.remove(); }
 
@@ -926,27 +1177,51 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     if (k === 'bg' && e.target !== el) return;
     if (k === 'prev' || k === 'next') { const d = new Date(cal.y, cal.m + (k === 'next' ? 1 : -1), 1); cal.y = d.getFullYear(); cal.m = d.getMonth(); paintCal(); return; }
     const path = cal.path;
-    if (k === 'day' || k === 'clear') { setP(path, k === 'day' ? el.dataset.c : ''); save(); }
+    if (k === 'day' || k === 'clear') { setP(path, k === 'day' ? el.dataset.c : ''); if (k === 'day') missIds = missIds.filter((x) => x !== pid(path)); save(); }
     cal = null; document.getElementById('modal').innerHTML = '';
     render();
     const b = document.getElementById(pid(path)); if (b) b.focus();
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cal) calAct({ dataset: { cal: 'close' } }, e); });
+  let focusAfter = null;
+  document.addEventListener('keydown', (e) => {
+    const el = e.target, g = el.dataset && el.dataset.grp;
+    if (e.key !== 'Enter' || !g || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    let target = null;
+    const ref = el.dataset.ref, v = String(el.value).replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+    if (ref !== undefined && ref !== '' && v !== '' && !isNaN(+v) && Math.abs(+v - +ref) >= 0.05) target = el.dataset.rid;
+    if (!target) {
+      const all = [...document.querySelectorAll(`[data-grp="${g}"]`)].filter((x) => x === el || x.id !== el.dataset.rid);
+      const nx = all[all.indexOf(el) + 1];
+      target = nx ? nx.id : null;
+    }
+    focusAfter = target;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    const t = target && document.getElementById(target);
+    if (t) { t.focus(); if (t.select) t.select(); } else el.blur();
+  });
 
   /* ---------- 描画・ルーティング ---------- */
   const narrow = () => window.matchMedia('(max-width: 899px)').matches;
   function route() {
     const h = location.hash.replace('#', '');
     if (h.startsWith('trainee-')) { view = 'trainee'; vtid = h.slice(8); }
-    else view = ['status', 'mtg', 'cases'].includes(h) ? h : 'status';
+    else if (h === 'add-trainee') { view = 'form'; vtid = null; }
+    else if (h.startsWith('edit-')) { view = 'form'; vtid = h.slice(5); }
+    else view = ['status', 'mtg', 'cases', 'targets', 'forecasts'].includes(h) ? h : 'status';
   }
   function go(v) { if (location.hash === '#' + v) render(); else location.hash = v; }
   function render() {
     const act = document.activeElement, aid = act && act.id, ss = act && act.selectionStart, se = act && act.selectionEnd;
-    const inner = view === 'mtg' ? viewMtg() : view === 'cases' ? viewCases() : view === 'trainee' ? viewTrainee(vtid) : viewStatus();
+    const V = { mtg: viewMtg, cases: viewCases, trainee: () => viewTrainee(vtid), form: () => viewForm(vtid), targets: viewTargets, forecasts: viewForecasts };
+    const inner = (V[view] || viewStatus)();
     document.getElementById('app').innerHTML = shell(inner);
     paintSave();
-    if (aid) { const el = document.getElementById(aid); if (el) { el.focus({ preventScroll: true }); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { /* 日付等は不可 */ } } }
+    missIds.forEach((id) => { const el = document.getElementById(id); if (el) { el.classList.add('miss'); const f = el.closest('.fld,.cl,.inc'); if (f) f.classList.add('hasmiss'); } });
+    const fa = focusAfter && document.getElementById(focusAfter); focusAfter = null;
+    if (fa) { fa.focus({ preventScroll: true }); if (fa.select) fa.select(); }
+    else if (aid) { const el = document.getElementById(aid); if (el) { el.focus({ preventScroll: true }); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { /* 日付等は不可 */ } } }
   }
 
   document.addEventListener('click', (e) => {
@@ -963,7 +1238,8 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     const path = el.dataset && el.dataset.b;
     if (!path) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
-    if (el.dataset.t === 'num') v = v === '' ? '' : +v;
+    if (el.dataset.t === 'num') { const z = String(v).replace(/[０-９．－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim(); v = z === '' ? '' : isNaN(+z) ? z : +z; }
+    if (missIds.includes(el.id)) unmiss(el.id);
     setP(path, v);
     if (/\.forecasts\.[^.]+\.value$/.test(path)) setP(path.replace(/value$/, 'at'), nowIso());
     save();
@@ -985,7 +1261,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   const flush = () => { if (saveState === 'saving') { clearTimeout(saveTimer); doSave(); } };
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  window.addEventListener('hashchange', () => { hideToast(); route(); render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { if (toastKeep) toastKeep = false; else hideToast(); missIds = []; route(); render(); window.scrollTo(0, 0); });
 
   route(); render();
   if (!Store.memoryOnly && !Store.load()) doSave();

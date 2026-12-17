@@ -9,6 +9,12 @@
 (function () {
   const MV = (window.MV = window.MV || {});
   const X = MV.seedExternal;
+  // 画面から登録・編集した新人と月間目標（試作ではブラウザ内保存。本番は既存アプリの登録機能に書き込む）
+  let local = { added: {}, edits: {}, targets: {} };
+  const merged = () => [
+    ...X.trainees.map((t) => Object.assign({}, t, local.edits[t.id] || {})),
+    ...Object.values(local.added),
+  ];
 
   MV.DataSource = {
     linked: false, // true にすると「未連携」表示を外す
@@ -20,11 +26,14 @@
     user: (id) => X.users.find((u) => u.id === id) || null,
     orgs: () => X.orgs,
     assignments: () => X.assignments,
-    trainees: () => X.trainees,
-    trainee: (id) => X.trainees.find((t) => t.id === id) || null,
+    /** 画面からの登録内容（master）を接続する。本番では不要（既存アプリが正） */
+    useLocal(m) { local = m; },
+    trainees: () => merged(),
+    trainee: (id) => merged().find((t) => t.id === id) || null,
+    org: (id) => X.orgs.find((o) => o.id === id) || null,
 
     /** 月間目標（対象者・対象月別）。未設定は null */
-    target: (tid, month) => (X.targets[`${tid}|${month}`] ?? null),
+    target: (tid, month) => (local.targets[`${tid}|${month}`] ?? X.targets[`${tid}|${month}`] ?? null),
 
     /**
      * 週の月曜時点の日報集計スナップショット。取得できない場合は null。

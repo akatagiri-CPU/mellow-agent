@@ -75,7 +75,7 @@
       { id: 'u3', name: '田辺', role: 'senior' },
       { id: 'u4', name: '森', role: 'senior' },
     ],
-    orgs: [{ id: 'o1', name: '営業部（新人育成）' }],
+    orgs: [{ id: 'o1', name: '営業部（新人育成）' }, { id: 'o2', name: '営業部（2課）' }],
     assignments: [
       { id: 'as1', orgId: 'o1', managerId: 'u2', coachId: 'u1', from: '2026-09-01', to: null, traineeIds: trainees.map((t) => t.id) },
     ],
@@ -274,6 +274,6 @@
       },
     };
 
-    return { v: 1, seq: 10, weeks, analyses, decisions, cases, ui: {} };
+    return { v: 1, seq: 10, weeks, analyses, decisions, cases, ui: {}, master: { added: {}, edits: {}, targets: {}, archived: {} } };
   };
 })();
