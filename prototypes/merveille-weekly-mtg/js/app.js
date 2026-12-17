@@ -22,8 +22,8 @@
   ];
   const DRAFT_REQ = ['gap', 'hyp', 'evid', 'plan', 'expect'];
   const STEPS = [
-    ['s1', 3, '前週の決定事項'], ['s2', 3, '全員の着地予測'], ['s3', 15, '重点対象の分析'],
-    ['s4', 3, '教育事例'], ['s5', 3, '振り返り'], ['s6', 3, '合意事項'],
+    ['s1', '前週の決定事項'], ['s2', '全員の着地予測'], ['s3', '重点対象の分析'],
+    ['s4', '教育事例'], ['s5', '振り返り'], ['s6', '合意事項'],
   ];
 
   /* ---------- 小道具 ---------- */
@@ -408,15 +408,14 @@ ${c.c === 'focus' ? `
     const mode = r.status === 'done' ? '確定後' : r.status === 'mtg' ? 'MTG中' : '事前準備';
     const next = nextAction(w, step);
     const extra = r.status === 'prep' ? `<button class="btn" data-a="startMtg">MTGを開始</button>`
-      : r.status === 'mtg' ? `<span class="mut">開始 ${hm(r.startedAt)}・経過 <b id="elapsed">${elapsed(r)}</b>分／30分</span>`
+      : r.status === 'mtg' ? ''
       : `<button class="btn ghost" data-a="reopen">修正する</button>`;
     return `${weekBar(extra)}
 <div class="mode ${r.status}">${esc(mode)}<span>参加者：${(r.participants || []).map(uname).map(esc).join('・')}</span></div>
-<ol class="steps">${STEPS.map(([k, min, l], i) => `<li><button class="${k === step ? 'on' : ''}${stepDone(k, w) ? ' ok' : ''}" data-a="step" data-k="${k}"><i>${stepDone(k, w) ? '✓' : i + 1}</i><span>${k === 's5' ? esc(mgrName(w)) + 'の' : ''}${l}</span><small>${min}分</small></button></li>`).join('')}</ol>
+<ol class="steps">${STEPS.map(([k, l], i) => `<li><button class="${k === step ? 'on' : ''}${stepDone(k, w) ? ' ok' : ''}" data-a="step" data-k="${k}"><i>${stepDone(k, w) ? '✓' : i + 1}</i><span>${k === 's5' ? esc(mgrName(w)) + 'の' : ''}${l}</span></button></li>`).join('')}</ol>
 ${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
 <section class="stepc">${({ s1, s2, s3, s4, s5, s6 })[step](w)}</section>`;
   }
-  function elapsed(r) { if (!r.startedAt) return 0; return Math.max(0, Math.round((Date.now() - new Date(r.startedAt).getTime()) / 60000)); }
 
   function nextAction(w, step) {
     const r = rec(w);
@@ -439,7 +438,7 @@ ${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
   function stepNav(w, k) {
     const i = STEPS.findIndex(([x]) => x === k);
     const nx = STEPS[i + 1];
-    return `<div class="snext">${i > 0 ? `<button class="btn ghost" data-a="step" data-k="${STEPS[i - 1][0]}">‹ 戻る</button>` : '<span></span>'}${nx ? `<button class="btn ghost" data-a="step" data-k="${nx[0]}">次へ：${nx[0] === 's5' ? esc(mgrName(w)) + 'の' : ''}${nx[2]} ›</button>` : ''}</div>`;
+    return `<div class="snext">${i > 0 ? `<button class="btn ghost" data-a="step" data-k="${STEPS[i - 1][0]}">‹ 戻る</button>` : '<span></span>'}${nx ? `<button class="btn ghost" data-a="step" data-k="${nx[0]}">次へ：${nx[0] === 's5' ? esc(mgrName(w)) + 'の' : ''}${nx[1]} ›</button>` : ''}</div>`;
   }
 
   /* s1 前週の決定事項 */
@@ -575,7 +574,7 @@ ${prepMode ? `<p class="hint">${esc(coachName(w))}の指摘と最終決定はMTG
   </div>
   <div class="grid2">
     ${field('実施の完了条件', inp(`${ap}.dec.cond`, { dis: R, ph: '例：返答を待つロープレを3回、同行1回' }))}
-    ${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後3秒待てる／宅内商談率' }))}
+    ${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後に返答を待てる／宅内商談率' }))}
   </div>
   ${a._err ? `<p class="err">${esc(a._err)}</p>` : ''}
   ${R ? '' : `<div class="acts"><button class="btn" data-a="decide" data-id="${tid}">${a.decisionId ? '決定内容を更新' : 'この施策で決定'}</button>${a.decisionId ? badge('決定済み・実行管理に登録', 'good') : ''}</div>${a.decisionId ? `<p class="hint">この決定は、翌週（${md(add(w, 7))}の週）の「前週の決定事項」に表示される予定です。</p>` : ''}`}
@@ -987,7 +986,6 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   window.addEventListener('hashchange', () => { hideToast(); route(); render(); window.scrollTo(0, 0); });
-  setInterval(() => { const el = document.getElementById('elapsed'); if (el) el.textContent = elapsed(rec(wk())); }, 30000);
 
   route(); render();
   if (!Store.memoryOnly && !Store.load()) doSave();
