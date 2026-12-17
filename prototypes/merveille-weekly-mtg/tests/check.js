@@ -2,7 +2,8 @@
  * 実行：node prototypes/merveille-weekly-mtg/tests/check.js
  * 1) 実演場面1〜5と、これまでの確認（F1〜F5・時間表記なし）…PC幅1280
  * 2) 受け入れ確認：新人追加→目標設定→着地予測の一括入力→重点選定と事前記入→MTG確定…PC幅1280・スマホ幅390
- * 3) アーカイブと元に戻す、前週を引き継ぐ、スマホの押しやすさ（44px・16px・横スクロールなし・数字キーボード）
+ * 3) アーカイブと元に戻す、5) 教育事例集の複数人判定・着地予測の検証・引き継ぎ下書き・固定表示・翌週の初期値（PC1280・スマホ390）
+ * 4)、前週を引き継ぐ、スマホの押しやすさ（44px・16px・横スクロールなし・数字キーボード）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -260,6 +261,131 @@ async function mobile(b) {
   await ctx.close();
 }
 
+
+/* ---------- 5) 依頼書との差分の修正（PC幅1280・スマホ幅390） ---------- */
+async function fixes(b, width) {
+  const mobile = width < 600;
+  const ctx = await b.newContext(mobile ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+  const pg = await ctx.newPage();
+  const { w, has, ok } = mk(pg, `修正 幅${width}`);
+  const shot = async (name, loc) => { if (!process.env.SHOTS) return; if (loc) { await loc.evaluate((e) => e.scrollIntoView({ block: 'center' })); await pg.waitForTimeout(100); } await pg.screenshot({ path: path.join(process.env.SHOTS, `${name}-${width}.png`) }); };
+  const chips = async () => (await pg.locator('.chips').textContent()).replace(/\s+/g, '');
+  const CHIPS = ['7名未達見込み', '2名重点選定済み', '1件検証待ち', '0件期限超過', '2名着地予測未入力'];
+  await pg.goto(BASE + '#status'); await w();
+  const c0 = await chips();
+  ok('件数カードが修正前と同じ（7・2・1・0・2）', CHIPS.every((x) => c0.includes(x)));
+
+  // 修正1・2：試した新人と、複数人の判定。追記欄は閉じない
+  await pg.goto(BASE + '#cases'); await w();
+  const card = () => pg.locator('article.case', { hasText: '初回訪問で' });
+  const scopeTxt = async () => (await card().locator('header').innerText());
+  const isOpen = async () => card().locator('details').evaluate((d) => d.open);
+  await card().locator('summary').click(); await w();
+  await card().locator('button', { hasText: '試した結果を追加' }).click(); await w();
+  ok('修正2 追加しても追記欄が開いたまま', await isOpen());
+  const row = () => card().locator('.trial').last();
+  ok('修正1 未選択の行に案内', (await row().innerText()).includes('試した新人を選ぶと、複数人での確認として数えます'));
+  const opts = await row().locator('label.fld', { hasText: '試した新人' }).locator('option').allInnerTexts();
+  ok('修正1 選択肢にもとの新人（藤井）を含まない', opts.length === 15 && !opts.some((o) => o.includes('藤井')));
+  await row().locator('label.fld', { hasText: '結果' }).locator('select').selectOption('improved'); await w();
+  ok('修正2 結果を選んでも開いたまま', await isOpen());
+  ok('修正1 新人未選択＋改善あり→1人で改善した方法', (await scopeTxt()).includes('1人で改善した方法'));
+  await row().locator('label.fld', { hasText: '試した新人' }).locator('select').selectOption({ label: '馬場 優花（新人B）' }); await w();
+  ok('修正1 新人を選ぶ→複数人で効果を確認', (await scopeTxt()).includes('複数人で効果を確認') && await isOpen());
+  await shot('cases', row());
+  await pg.locator('#f_ui_cout').selectOption('multi'); await w();
+  ok('修正1 絞り込み「複数人で効果確認」に出る', (await pg.locator('article.case').count()) === 1 && (await card().count()) === 1);
+  await pg.locator('#f_ui_cout').selectOption(''); await w();
+  await row().locator('label.fld', { hasText: '試した新人' }).locator('select').selectOption(''); await w();
+  ok('修正1 新人を外す→1人に戻る', (await scopeTxt()).includes('1人で改善した方法'));
+  await pg.locator('#f_ui_cout').selectOption('multi'); await w();
+  ok('修正1 絞り込みからも外れる', (await pg.locator('article.case').count()) === 0);
+  await pg.locator('#f_ui_cout').selectOption(''); await w();
+  await row().locator('label.fld', { hasText: '試した新人' }).locator('select').selectOption({ label: '馬場 優花（新人B）' }); await w();
+  await row().locator('label.fld', { hasText: '結果' }).locator('select').selectOption('none'); await w();
+  ok('修正1 結果を改善なし→1人に戻る', (await scopeTxt()).includes('1人で改善した方法'));
+  await card().locator('button', { hasText: '試した結果を追加' }).click(); await w();
+  await row().locator('label.fld', { hasText: '試した新人' }).locator('select').selectOption({ label: '馬場 優花（新人B）' }); await w();
+  await row().locator('label.fld', { hasText: '結果' }).locator('select').selectOption('partial'); await w();
+  ok('修正1 同じ新人に一部改善→複数人（同じ新人は1人と数える）', (await scopeTxt()).includes('複数人で効果を確認'));
+  const fac = card().locator('label.fld', { hasText: '要因' }).locator('textarea');
+  await fac.fill('型にして毎日口に出した'); await fac.dispatchEvent('change'); await w();
+  await card().locator('label.fld', { hasText: 'マニュアル反映状況' }).locator('select').selectOption('検討中'); await w();
+  const memo = row().locator('label.fld', { hasText: 'メモ' }).locator('input');
+  await memo.fill('同じ型で改善'); await memo.dispatchEvent('change'); await w();
+  ok('修正2 要因・反映状況・メモを入れても開いたまま', await isOpen());
+  ok('修正1 事例の本文に個人名なし', !(await card().locator('dl').innerText()).includes('馬場'));
+
+  // 修正3：着地予測の検証
+  await pg.goto(BASE + '#status'); await w();
+  const L = () => pg.locator('.lst .tr', { hasText: '林田 結衣' });
+  const lRow0 = await L().textContent();
+  await L().click(); await w();
+  const fc = () => pg.locator('.det label.fld', { hasText: '着地予測（件）' });
+  const put = async (v) => { const i = fc().locator('input'); await i.fill(v); await i.press('Tab'); await w(); };
+  await put('-3');
+  ok('修正3 -3は保存しない・メッセージ', (await fc().locator('input').inputValue()) === '' && (await fc().innerText()).includes('着地予測は0以上の数字で入力してください'));
+  ok('修正3 一覧と未達見込み7名は変わらない', (await L().textContent()) === lRow0 && (await chips()).includes('7名未達見込み'));
+  await shot('forecast-error', fc());
+  await pg.reload(); await w();
+  ok('修正3 再読込後も保存されていない', (await chips()).includes('2名着地予測未入力'));
+  if (!(await fc().count())) { await L().click(); await w(); }
+  await put('abc');
+  ok('修正3 数字以外も保存しない', (await fc().locator('input').inputValue()) === '' && (await fc().innerText()).includes('0以上の数字'));
+  await put('999');
+  ok('修正3 999は保存し注意を出す', (await fc().locator('input').inputValue()) === '999' && (await fc().innerText()).includes('目標に比べて大きい値です。入力を確認してください'));
+  await put('12.5');
+  ok('修正3 小数12.5は保存', (await fc().locator('input').inputValue()) === '12.5' && (await L().textContent()).includes('12.5件'));
+  await put('');
+  ok('修正3 空欄→未入力に戻る', (await chips()).includes('2名着地予測未入力'));
+
+  // 修正4・5：引き継ぎ下書き
+  for (const [id, nm] of [['t03', '千葉'], ['t07', '五十嵐'], ['t15', '小田'], ['t06', '藤井']]) {
+    await pg.goto(BASE + '#trainee-' + id); await w();
+    const t = await pg.locator('#hoText').inputValue();
+    const filled = ['強み：', '残課題：', '効果のあった支援：'].some((k) => { const m = t.split('\n').find((l) => l.startsWith(k)); return m && !/：(なし|未設定)/.test(m); });
+    ok(`修正4 ${nm}の下書きに中身あり・「■」なし`, filled && !t.includes('■') && !t.includes('履歴から抽出できる記録がありません'));
+    if (id === 't07') await shot('handover', pg.locator('#hoText'));
+  }
+  await pg.goto(BASE + '#trainee-t02'); await w();
+  await pg.goto(BASE + '#status'); await w();
+  await pg.selectOption('#weekSel', '2026-12-21'); await w();
+  await pg.goto(BASE + '#trainee-t02'); await w();
+  const bt = await pg.locator('#hoText').inputValue().catch(() => '');
+  ok('修正4 材料がない人は「手で記入してください」', bt.includes('過去の指導記録がないため、下書きできません。手で記入してください'));
+  // 追加：翌週は前週の値を薄く表示
+  await pg.goto(BASE + '#status'); await w();
+  if (await pg.locator('.det .back').isVisible()) { await pg.locator('.det .back').click(); await w(); }
+  await pg.locator('.lst .tr', { hasText: '浅野 遥人' }).click(); await w();
+  const ip = fc().locator('input');
+  ok('追加 翌週の入力欄に前週の値を薄く表示', (await ip.inputValue()) === '' && (await ip.getAttribute('placeholder')).includes('前週 8.0件（未確定の参考）'));
+  await shot('nextweek', fc());
+  // 追加：決定事項の初期値（実施期限＝MTG日の1週間後、効果の確認日＝翌週のMTG日）
+  await pg.selectOption('#weekSel', '2026-12-14'); await w();
+  await pg.locator('button', { hasText: 'MTGを開始' }).first().click(); await w();
+  await pg.locator('.steps [data-k=s3]').click(); await w();
+  await pg.waitForTimeout(500);
+  const exp = await pg.evaluate(() => { const S = JSON.parse(localStorage.getItem('merveille-weekly-mtg:v1')); const d = S.weeks['2026-12-14'].startedAt.slice(0, 10); const m = d >= '2026-12-14' && d <= '2026-12-20' ? d : '2026-12-17'; const x = new Date(m + 'T00:00'); x.setDate(x.getDate() + 7); return `${x.getMonth() + 1}/${x.getDate()}（${'日月火水木金土'[x.getDay()]}）`; });
+  const due = await pg.locator('label.fld', { hasText: '実施期限' }).locator('button.dt').innerText();
+  const vd = await pg.locator('label.fld', { hasText: '効果の確認日' }).locator('button.dt').innerText();
+  ok(`追加 実施期限・効果の確認日の初期値（${due}／${vd}、想定 ${exp}）`, due === exp && vd === exp);
+  // 修正5：タブの帯と固定表示が重ならない
+  await pg.evaluate(() => window.scrollTo(0, 1200)); await w();
+  const ov = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; const f = document.querySelector('.fixed').getBoundingClientRect().top; return [n, f]; });
+  ok(`修正5 重点対象の固定欄がタブの帯の下（帯${ov[0]}・固定欄${ov[1]}）`, ov[1] >= ov[0]);
+  await shot('mtg-s3');
+  if (!mobile) {
+    await pg.goto(BASE + '#status'); await w();
+    await pg.evaluate(() => window.scrollTo(0, 700)); await w();
+    const r = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; return [n, document.querySelector('.lst .th').getBoundingClientRect().top, document.querySelector('.det').getBoundingClientRect().top]; });
+    ok(`修正5 一覧の見出し・詳細がタブの帯に重ならない（帯${r[0]}・見出し${r[1]}・詳細${r[2]}）`, r[1] >= r[0] && r[2] >= r[0]);
+    await shot('status-scrolled');
+  }
+  const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+  ok(`横スクロールなし（${sw}）`, sw <= width);
+  await ctx.close();
+}
+
 (async () => {
   const b = await chromium.launch();
   await scenes(b);
@@ -267,6 +393,8 @@ async function mobile(b) {
   await accept(b, 390);
   await archive(b);
   await mobile(b);
+  await fixes(b, 1280);
+  await fixes(b, 390);
   await b.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
   console.log('画面のエラー', errs.length ? errs : 'なし');

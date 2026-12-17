@@ -219,11 +219,86 @@
       },
     };
 
+
+    /* 引き継ぎ候補（千葉C・五十嵐G・小田O）の過去の指導記録（架空）。
+       決定はすべて12/7の週までに完了済みにし、12/14の週の件数や重点対象には影響させない */
+    const H = (code, wk, f, d, rv) => {
+      const t = tid(code), aid = `${wk}:${t}`;
+      const draft = { gap: f.gap, hyp: f.hyp, evid: f.evid, plan: f.plan, expect: f.expect, verify: f.verify || '' };
+      analyses[aid] = {
+        wk, tid: t, draft, snap: draft, snapAt: d.snapAt,
+        coach: { zure: f.zure || '', shiten: f.shiten || '' },
+        final: Object.assign({}, draft, { plan: d.title, expect: f.expect2 || f.expect }),
+        dec: { owner: d.owner, due: d.due, cond: d.cond, verifyDate: d.verifyDate, criteria: d.criteria },
+        decisionId: d.id,
+      };
+      decisions[d.id] = {
+        id: d.id, tid: t, wk, analysisId: aid, title: d.title, owner: d.owner, due: d.due, cond: d.cond, verifyDate: d.verifyDate, criteria: d.criteria,
+        reviews: { '2026-12-07': Object.assign({ exec: 'done', ok: true, close: true }, rv) },
+      };
+    };
+    // 千葉（新人C）：順調な例。2週とも改善あり
+    H('C', '2026-11-30', {
+      gap: '11月の着地見込み12.5件。目標12件を達成見込み。宅内商談率5.6%で基準を上回る。',
+      hyp: '宅内に入った後、次回訪問の約束を取らずに終えることがある。',
+      evid: '定量：宅内商談5件のうち次回約束は2件。定性：同行で「検討します」で終わる場面を確認。',
+      plan: '原が同行し、クロージングの言い方を指導する。', expect: '12/7までに次回約束を取る割合を半分以上にする。',
+      zure: '達成見込みの段階なので、件数より商談の質を伸ばす指導でよい。', shiten: '本人がうまくできている質問を型にして、ほかの場面にも使う視点。',
+    }, { id: 'h1', title: 'クロージングで次回訪問日を自分から提示する一言を決め、同行2回で確認する。', owner: 'u4', due: '2026-12-04', cond: '同行2回で一言を実施', verifyDate: '2026-12-07', criteria: '次回約束を取れた割合', snapAt: '2026-12-03T14:40' },
+    { date: '2026-12-03', effect: 'improved', behavior: '同行2回とも、クロージングで次回訪問日を自分から提示できていた。', result: '宅内商談6件のうち次回約束4件（前週は5件中2件）。', at: '2026-12-10T15:05' });
+    H('C', '2026-12-07', {
+      gap: '12月の着地見込み13.1件。目標12件を上回る見込み。',
+      hyp: '次回約束は取れるようになったが、紹介を依頼していないため新しい訪問先が増えていない。',
+      evid: '定量：紹介の獲得0件。定性：本人は「紹介をお願いするのは気が引ける」と話している。',
+      plan: '紹介依頼のトーク例を渡す。', expect: '12/11までに紹介依頼を3回行う。',
+      shiten: 'すでにできている次回約束の流れに紹介依頼を足すと、本人の負担が少ない。',
+    }, { id: 'h2', title: '次回約束を取った直後に紹介依頼の一言を足し、先輩（森）と2回ロープレする。', owner: 'u4', due: '2026-12-11', cond: 'ロープレ2回・現場で紹介依頼3回', verifyDate: '2026-12-11', criteria: '紹介依頼の回数／紹介の獲得', snapAt: '2026-12-10T14:35' },
+    { date: '2026-12-10', effect: 'improved', behavior: '次回約束の直後に、紹介依頼を3回自分から切り出せていた。', result: '紹介1件を獲得し、初回訪問につながった。', at: '2026-12-11T17:10' });
+    // 五十嵐（新人G）：未達が続いている例。改善なし→一部改善
+    H('G', '2026-11-30', {
+      gap: '11月の着地見込み10.2件。目標13件に対し2.8件不足。',
+      hyp: '対面の後、宅内に入る打診の言葉が出ていない。',
+      evid: '定量：宅内商談率4.7%。定性：日報に「玄関先で終了」の記載が多い。',
+      plan: '打診のトーク例を紙で渡す。', expect: '12/7までに宅内商談を週5件。',
+      zure: '紙で渡すだけでは現場で使えない。', shiten: '本人がどこで言葉に詰まるかを、同行で確かめる視点。',
+    }, { id: 'h3', title: '打診の一言を、先輩（田辺）とのロープレで毎日練習する。', owner: 'u3', due: '2026-12-04', cond: 'ロープレ5回', verifyDate: '2026-12-07', criteria: '宅内商談件数（週5件）', snapAt: '2026-12-03T14:50' },
+    { date: '2026-12-04', effect: 'none', behavior: 'ロープレでは言えるが、現場では玄関先で会話を切り上げていた。', result: '宅内商談4件（前週4件）。変化なし。', rethink: '言葉の問題ではなく、断られることへの不安で打診をためらっている可能性がある。', at: '2026-12-10T15:15' });
+    H('G', '2026-12-07', {
+      gap: '12月の着地見込み8.4件。目標14件に対し5.6件不足。',
+      hyp: '断られる不安から、打診そのものを避けている。',
+      evid: '定量：宅内商談4件で横ばい。定性：同行で、打診の前に会話を切り上げた場面が2回あった。',
+      plan: '原が同行し、打診の場面で声をかける。', expect: '12/11までに打診を1日3回以上。',
+      zure: '同行で代わりに言うと、本人の行動にならない。', shiten: '断られてもよい回数目標にして、打診の回数を数える視点。',
+    }, { id: 'h4', title: '「1日3回打診する（断られても可）」を目標にし、打診の回数を日報に記録する。', owner: 'u2', due: '2026-12-11', cond: '5日間、打診の回数を日報に記録', verifyDate: '2026-12-11', criteria: '打診の回数／宅内商談件数', snapAt: '2026-12-10T14:45' },
+    { date: '2026-12-11', effect: 'partial', behavior: '打診は1日平均2回に増えた。断られても次の訪問に移れていた。', result: '宅内商談5件（前週4件）。目標との差はまだ縮まっていない。', rethink: '打診の回数は増えたので、次は打診の言葉を相手の困りごとに合わせる。', at: '2026-12-11T17:20' });
+    // 小田（新人O）：改善ありの例
+    H('O', '2026-11-30', {
+      gap: '11月の着地見込み15.1件。目標13件を上回る見込み。',
+      hyp: '商談数は多いが、成約が月末に集中している。',
+      evid: '定量：成約の6割が月末の週。定性：見積もりを出した後の連絡が遅れている。',
+      plan: '見積もり後の連絡を早めるよう伝える。', expect: '12/7までに、見積もり後の連絡を早める。',
+      zure: '「早める」では基準があいまいで、確認できない。', shiten: '次の連絡日を、見積もりを出すときに顧客と決める視点。',
+    }, { id: 'h5', title: '見積もりを出すときに次の連絡日を顧客と決め、手帳に記入する。', owner: 'u2', due: '2026-12-04', cond: '見積もり全件で連絡日を決める', verifyDate: '2026-12-07', criteria: '連絡日を決めた割合／月末週の成約の割合', snapAt: '2026-12-03T15:00' },
+    { date: '2026-12-04', effect: 'improved', behavior: '見積もり5件すべてで、次の連絡日を顧客と決めていた。', result: '月末の週に集中していた成約が分散し、月末週の割合が6割から4割に下がった。', at: '2026-12-10T15:25' });
+    H('O', '2026-12-07', {
+      gap: '12月の着地見込み15.6件。目標14件を上回る見込み。',
+      hyp: '本人のやり方が言葉になっておらず、ほかの新人に伝えられない。',
+      evid: '定量：成約率は課内で上位。定性：同行した新人から「何を聞いているのか分からない」との声。',
+      plan: '本人に成功例を書いてもらう。', expect: '12/11までに手順を1枚にまとめる。',
+      shiten: '手順にすると、本人の再現性も上がる。',
+    }, { id: 'h6', title: '見積もりから成約までの手順を1枚にまとめ、朝会で共有する。', owner: 'u3', due: '2026-12-11', cond: '手順書1枚・朝会で共有', verifyDate: '2026-12-11', criteria: '手順書の完成／ほかの新人が使えるか', snapAt: '2026-12-10T14:55' },
+    { date: '2026-12-11', effect: 'improved', behavior: '手順書を作り、朝会で自分の言葉で説明できた。', result: '月末週の成約の割合は4割のまま維持。手順書を教育事例の候補にした。', at: '2026-12-11T17:30' });
+
     const weeks = {
       '2026-11-30': {
         status: 'done', managerId: 'u2', coachId: 'u1', participants: ['u1', 'u2'],
         forecasts: forecasts('2026-11-30', [], {}),
-        cls: cls({ F: { c: 'focus', reasons: ['under', 'skill'], note: '' } }),
+        cls: cls({
+          F: { c: 'focus', reasons: ['under', 'skill'], note: '' },
+          C: { c: 'focus', reasons: ['skill'], note: '達成見込みだが、商談の質を伸ばすため' },
+          G: { c: 'focus', reasons: ['under', 'skill'], note: '' },
+          O: { c: 'focus', reasons: ['other'], note: '成約が月末に集中' },
+        }),
         done: { s1: true, s2: true, s3: true, s4: true, s5: true },
         reflection: { changed: '質問の型を渡すようにした。', lacking: '指示が抽象的だった。', next: '' },
         startedAt: '2026-12-03T15:00', confirmedAt: '2026-12-03T15:30',
@@ -234,6 +309,9 @@
         cls: cls({
           D: { c: 'focus', reasons: ['under', 'skill'], note: '' },
           E: { c: 'focus', reasons: ['under'], note: '' },
+          C: { c: 'focus', reasons: ['skill'], note: '紹介の獲得' },
+          G: { c: 'focus', reasons: ['under', 'habit'], note: '' },
+          O: { c: 'focus', reasons: ['other'], note: '手順の言語化' },
         }),
         done: { s1: true, s2: true, s3: true, s4: true, s5: true },
         reflection: { changed: '型を決めて反復させる指導に変えた。', lacking: '1回の面談で指摘を詰め込みすぎた。', next: '新人への指摘を1回1点に絞る。' },
