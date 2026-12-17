@@ -3,6 +3,7 @@
  * 1) 実演場面1〜5と、これまでの確認（F1〜F5・時間表記なし）…PC幅1280
  * 2) 受け入れ確認：新人追加→目標設定→着地予測の一括入力→重点選定と事前記入→MTG確定…PC幅1280・スマホ幅390
  * 3) アーカイブと元に戻す、5) 教育事例集の複数人判定・着地予測の検証・引き継ぎ下書き・固定表示・翌週の初期値（PC1280・スマホ390）
+ * 6) 一覧を下にスクロールしても名前が見出し行などに隠れない（PC1280・スマホ390）
  * 4)、前週を引き継ぐ、スマホの押しやすさ（44px・16px・横スクロールなし・数字キーボード）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
@@ -298,6 +299,36 @@ async function design(b, width) {
   await ctx.close();
 }
 
+/* ---------- 6) 一覧を下にスクロールしても行が隠れない（PC1280・スマホ390） ---------- */
+async function scrollCover(b, width) {
+  const ctx = await b.newContext(width < 600 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : { viewport: { width, height: 900 } });
+  const pg = await ctx.newPage();
+  const { w, ok } = mk(pg, `スクロール 幅${width}`);
+  for (const [h, sel] of [['status', '.tbl .tr b'], ['targets', '.tbl .tr b'], ['forecasts', '.tbl .tr b'], ['boxes', '.box .bn'], ['ended', '.box .bn']]) {
+    await pg.goto(BASE + '#' + h); await w();
+    const max = await pg.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    const bad = []; let n = 0, seen = 0;
+    for (let y = 0; y <= max + 10; y += 10) {
+      await pg.evaluate((y) => window.scrollTo(0, y), y);
+      const r = await pg.evaluate((sel) => {
+        // 見える範囲：上の固定タブの下から、下の保存ボタンの帯（ある画面だけ）の上まで
+        const nb = document.querySelector('.snav').getBoundingClientRect().bottom; const out = []; let c = 0;
+        const st = document.querySelector('main .stick'); const bot = st ? Math.min(innerHeight, st.getBoundingClientRect().top) : innerHeight;
+        document.querySelectorAll(sel).forEach((e) => {
+          if (!e.offsetParent) return; const r = e.getBoundingClientRect();
+          if (r.top < nb || r.bottom > bot) return; c++;
+          const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
+          if (!(hit && (hit === e || e.contains(hit)))) out.push(e.textContent.trim());
+        });
+        return { out, c };
+      }, sel);
+      n++; seen += r.c; if (r.out.length) bad.push(`${y}:${r.out.join('/')}`);
+    }
+    ok(`${h}: ${n}か所のスクロール位置で、タブより下に見えている名前が他の表示に隠れない${bad.length ? '（' + bad.slice(0, 4).join(' | ') + '）' : ''}`, !bad.length && (seen > 0 || h === 'ended'));
+  }
+  await ctx.close();
+}
+
 /* ---------- 4) スマホ幅390：押しやすさ・文字の大きさ・横スクロール ---------- */
 function probe() {
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
@@ -445,8 +476,8 @@ async function fixes(b, width) {
   if (!mobile) {
     await pg.goto(BASE + '#status'); await w();
     await pg.evaluate(() => window.scrollTo(0, 700)); await w();
-    const r = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; return [n, document.querySelector('.lst .th').getBoundingClientRect().top, document.querySelector('.det').getBoundingClientRect().top]; });
-    ok(`修正5 一覧の見出し・詳細がタブの帯に重ならない（帯${r[0]}・見出し${r[1]}・詳細${r[2]}）`, r[1] >= r[0] && r[2] >= r[0]);
+    const r = await pg.evaluate(() => { const n = document.querySelector('.snav').getBoundingClientRect().bottom; const th = document.querySelector('.lst .th'); return [n, getComputedStyle(th).position, document.querySelector('.det').getBoundingClientRect().top]; });
+    ok(`修正5 一覧の見出しは固定せず一緒にスクロールし、詳細はタブの帯の下（帯${r[0]}・見出し${r[1]}・詳細${r[2]}）`, r[1] !== 'sticky' && r[1] !== 'fixed' && r[2] >= r[0]);
     await shot('status-scrolled');
   }
   const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
@@ -465,6 +496,8 @@ async function fixes(b, width) {
   await design(b, 390);
   await fixes(b, 1280);
   await fixes(b, 390);
+  await scrollCover(b, 1280);
+  await scrollCover(b, 390);
   await b.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
   console.log('画面のエラー', errs.length ? errs : 'なし');
