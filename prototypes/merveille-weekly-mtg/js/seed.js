@@ -68,6 +68,15 @@
     });
   });
 
+  // 週報の過去分（11/23の週）の日報値。週の切り替え対象（WEEKS）には含めない
+  T.forEach((r, i) => {
+    const [code, , join, , rate, prod, face, inHome] = r;
+    if (join > '2026-11-20') return;
+    const id = 't' + String(i + 1).padStart(2, '0');
+    const worked = join >= '2026-11-17' ? 4 : join >= '2026-11-04' ? 10 : 14;
+    metrics[`${id}|2026-11-23`] = { cum: Math.round(rate[0] * worked), worked, planned: plannedDays(join, '2026-11'), prod: prod[0], face: face[0], inHome: inHome[0], updatedAt: '2026-11-23T06:00' };
+  });
+
   MV.seedExternal = {
     users: [
       { id: 'u1', name: '片桐', role: 'coach' },
@@ -352,6 +361,42 @@
       },
     };
 
-    return { v: 1, seq: 10, weeks, analyses, decisions, cases, ui: {}, master: { added: {}, edits: {}, targets: {}, archived: {}, ended: {}, memos: {} } };
+    /* 週報：各新人の過去4週分の約束と結果（架空）。
+       約束した週（wk）の翌週に結果を入れる。12/7の週の約束は、堀（H）・井上（I）・野村（N）・城田（J）だけ結果が未入力 */
+    const POOL = {
+      self: ['切り返しのロープレを3回練習する', '断られた理由を日報に毎日1行書く', '1日の対面件数を計画どおり20件にする', '宅内に入る打診を1日3回以上する',
+        '次回訪問日をその場で顧客と決める', '紹介の依頼を週3回切り出す', '朝会で前日の商談を1件共有する', '見積もりを出した翌々日までに連絡する', '質問の後に返答を待つ', '訪問前に聞くことを3つ書き出す'],
+      main: ['同行1回で質問の順番を確認する', '毎朝のロープレに付き合う', '週次面談で目標との差を一緒に確認する', 'トーク例を1枚にまとめて渡す', '日報にその日のうちにコメントを返す'],
+      coach: ['原の同行記録を見て指導の方向を確認する', '月間目標の立て方を本人と確認する', '原と一緒に1件同行する'],
+    };
+    const NOTE = { done: ['予定どおり実施', '毎日できた', '同行で確認できた', '自分から切り出せた'], partial: ['3回中2回', '後半は崩れた', '週の前半だけ実施'], no: ['訪問が重なり未実施', '研修日と重なった', '忘れていた'] };
+    const PW = ['2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'];
+    const BLANK = ['H', 'I', 'N', 'J']; // J（城田）は通常管理のため、結果が未入力でも確定できる例
+    const prom = {}, pres = {}, rep = {};
+    const mon = (d) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+    const ymd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    const plus = (d, n) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + n); return ymd(x); };
+    let n = 0;
+    ext.trainees.forEach((t, ti) => {
+      const first = plus(ymd(mon(t.join)), 7);
+      PW.filter((w) => w >= first).forEach((w, wi) => {
+        const k = t.code === 'H' && w === '2026-12-07' ? 3 : 2 + ((ti + wi) % 2);
+        for (let j = 0; j < k; j++) {
+          const who = j === 0 ? 'self' : j === 1 ? ((ti + wi) % 3 === 0 ? 'u1' : 'u2') : 'self';
+          const pool = who === 'self' ? POOL.self : who === 'u1' ? POOL.coach : POOL.main;
+          const id = 'p' + ++n;
+          prom[id] = { id, tid: t.id, wk: w, what: pool[(ti * 3 + wi * 2 + j) % pool.length], who, due: plus(w, who === 'self' ? 4 : 3), at: plus(w, 3) + 'T15:30' };
+          if (w === '2026-12-07' && BLANK.includes(t.code)) continue;
+          const r = (ti * 7 + wi * 5 + j * 3) % 10;
+          const v = r < 6 ? 'done' : r < 8 ? 'partial' : 'no';
+          pres[id] = { v, note: NOTE[v][(ti + wi + j) % NOTE[v].length] };
+        }
+        rep[`${t.id}|${w}`] = { at: plus(w, 3) + 'T15:40' };
+      });
+    });
+
+    return { v: 1, seq: 10, weeks, analyses, decisions, cases, prom, pres, rep, ui: {}, master: { added: {}, edits: {}, targets: {}, archived: {}, ended: {}, memos: {},
+      // 生産性の基準値（仮）。全員共通の値と、新人ごとの上書き（堀Hは0.65にして、目標達成見込みでも要注意になる例）
+      pstd: { def: 0.45, per: { [tid('H')]: 0.65 } } } };
   };
 })();

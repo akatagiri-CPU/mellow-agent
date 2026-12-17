@@ -5,6 +5,8 @@
  * 3) アーカイブと元に戻す、5) 教育事例集の複数人判定・着地予測の検証・引き継ぎ下書き・固定表示・翌週の初期値（PC1280・スマホ390）
  * 6) 一覧を下にスクロールしても名前が見出し行などに隠れない（PC1280・スマホ390）
  * 7) 上部メニューと表の行が重ならない（スクロール0〜1500を50刻み）、教育事例集の0件表示
+ * 8) 週報：先週の約束3件の結果→今週の約束2件→確定→翌週へ進める→結果未入力が出て消える（PC1280・スマホ390）
+ * 9) 通常管理の軽い週報、生産性と目標件数による自動判定（通常・要注意）、基準値の設定と上書き、手動指定の優先（PC1280・スマホ390）
  * 4)、前週を引き継ぐ、スマホの押しやすさ（44px・16px・横スクロールなし・数字キーボード）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
@@ -136,13 +138,13 @@ async function accept(b, width) {
   ok('目標画面 前月の値が初期値', await has('前月の値') && (await pg.locator('.bd', { hasText: '保存済み' }).count()) >= 10);
   const tgRow = pg.locator('.tr', { hasText: NAME });
   ok('新人は未設定', (await tgRow.innerText()).includes('未設定'));
-  const tgIn = tgRow.locator('input');
+  const tgIn = tgRow.locator('input[data-grp=tg]');
   ok('目標欄は数字キーボード', (await tgIn.getAttribute('inputmode')) === 'decimal');
   await tgIn.fill('12'); await tgIn.press('Enter'); await w();
   await byText('まとめて保存');
   ok('目標をまとめて保存', (await pg.locator('.tr', { hasText: NAME }).innerText()).includes('保存済み') && (await pg.innerText('#toast')).includes('保存しました'));
   await pg.locator('main select').first().selectOption('2027-01'); await w();
-  ok('翌月は前月の値を初期値に', (await pg.locator('.tr', { hasText: NAME }).locator('input').inputValue()) === '12' && (await has('前月の値・未保存')));
+  ok('翌月は前月の値を初期値に', (await pg.locator('.tr', { hasText: NAME }).locator('input[data-grp=tg]').inputValue()) === '12' && (await has('前月の値・未保存')));
   // 着地予測をまとめて入力
   await pg.goto(BASE + '#forecasts'); await w();
   ok('一括入力画面', await has('着地予測をまとめて入力') && (await pg.locator('.tr', { hasText: NAME }).innerText()).includes('未算出'));
@@ -203,6 +205,8 @@ async function accept(b, width) {
   // 箱で履歴が1ページに見える
   await pg.locator('.snav a', { hasText: '新人の箱' }).click(); await w();
   await pg.locator('a.box', { hasText: NAME }).click(); await w();
+  ok('箱の一番上が週報で、MTGの決定が今週の約束に入る', (await pg.locator('main .wrep').count()) === 1 && (await pg.locator('.rep.now .rr').innerText()).includes('MTGの決定'));
+  await pg.locator('details.bmore > summary').click(); await w();
   const bt = await pg.locator('main').textContent();
   ok('箱に1ページで表示（基本情報〜メモ）', ['基本情報', '稼働開始日', '月間目標', '週別の着地予測', '未完了の決定事項 1件', '指導の記録', '関連する教育事例', 'メモ'].every((k) => bt.includes(k)));
   ok('箱に指導日・原案・指摘・決定', bt.includes('指導日') && bt.includes('原の原案') && bt.includes('片桐の指摘') && bt.includes('決定') && bt.includes('12/15（火）'));
@@ -261,6 +265,7 @@ async function archive(b) {
   await pg.locator('main a', { hasText: '編集' }).click(); await w();
   await pg.locator('label.fld', { hasText: '所属' }).locator('select').selectOption({ label: '営業部（2課）' }); await w();
   await byText('変更を保存');
+  await pg.locator('details.bmore > summary').click(); await w();
   ok('箱から編集して保存', (await pg.innerText('#toast')).includes('更新しました') && (await pg.innerText('main')).includes('営業部（2課）'));
   await byText('管理を終了する', 'main a');
   const st = await pg.locator('label.fld', { hasText: '強み' }).locator('textarea').inputValue();
@@ -356,6 +361,136 @@ async function menuOverlap(b, width) {
   await pg.goto(BASE + '#cases'); await w();
   await pg.fill('#cq', 'ありえない検索語'); await pg.locator('#cq').dispatchEvent('input'); await w();
   ok('教育事例集：0件のとき次の一手を表示', await has('条件に合う事例はありません。検索語や絞り込みを変えてください。'));
+  await ctx.close();
+}
+
+/* ---------- 8) 週報：約束と結果（PC1280・スマホ390） ---------- */
+async function weekly(b, width) {
+  const mob = width < 600;
+  const ctx = await b.newContext(mob ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : { viewport: { width, height: 900 } });
+  const pg = await ctx.newPage();
+  const { w, ok, has } = mk(pg, `週報 幅${width}`);
+  const NAME = '堀 美咲';
+  const chipN = async () => +(await pg.locator('.chip.nores b').innerText());
+  // 週次MTG：重点の人を開くと最初に先週の約束と結果
+  await pg.goto(BASE + '#mtg'); await w();
+  await pg.locator('.steps [data-k=s3]').click(); await w();
+  const order = await pg.evaluate(() => { const a = document.querySelector('.lastp'), c = document.querySelector('.cmp'); return !!a && !!c && !!(a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); });
+  ok('週次MTG：先週の約束と結果が最初、その下で今週の約束を決める', order && await has('今週の約束を決める'));
+  // 今週：結果未入力の件数とラベル。約束の欄を押すと週報へ
+  await pg.goto(BASE + '#status'); await w();
+  const n0 = await chipN();
+  const rowH = pg.locator('.tr', { hasText: NAME });
+  ok(`今週：件数カード「結果未入力」${n0}名・${NAME}に結果未入力ラベル`, n0 === 4 && (await rowH.locator('.pr').innerText()).includes('結果未入力'));
+  await rowH.locator('.pr').click(); await w();
+  ok('約束の欄を押すとその人の週報へ', (await pg.evaluate(() => location.hash)) === '#trainee-t08' && (await pg.locator('main .wrep').count()) === 1);
+  const now = pg.locator('.rep.now');
+  ok('最上部の要約（目標・着地予測・差・4週の達成数）', await has('今月の目標') && await has('現在の着地予測') && await has('目標との差') && /4週で 約束\d+件中 できた\d+・一部\d+・できなかった\d+/.test(await pg.locator('.rsum').innerText()));
+  ok('過去4週分の行（新しい週が上）', (await pg.locator('.rep header b').allInnerTexts()).slice(0, 4).join('|') === '12/14（月）の週|12/7（月）の週|11/30（月）の週|11/23（月）の週');
+  ok('先週の約束3件・期限超過の赤ラベル', (await now.locator('.rl').count()) === 3 && (await now.locator('.rl .bd.bad', { hasText: '期限超過' }).count()) === 3);
+  // 結果を入れずに確定→未入力の約束に移動
+  await now.locator('button', { hasText: 'この週を確定' }).click(); await w();
+  ok('結果がそろうまで確定できず、未入力の約束に移動', (await now.locator('.seg.res.miss').count()) === 3 && (await pg.evaluate(() => document.activeElement && document.activeElement.classList.contains('res'))) && (await pg.innerText('#toast')).includes('結果が未入力'));
+  // 3件の結果
+  const vs = ['できた', '一部', 'できなかった'];
+  for (let i = 0; i < 3; i++) {
+    const cell = now.locator('.rm:not(.rn)').nth(i);
+    await cell.locator('.seg.res button', { hasText: new RegExp('^' + vs[i] + '$') }).click(); await w();
+    if (i === 1) { const t = now.locator('.rm:not(.rn)').nth(1).locator('input'); await t.fill('3回中1回'); await t.dispatchEvent('change'); await w(); }
+  }
+  ok('3件の結果を選ぶと期限超過が消える', (await now.locator('.rl .bd.bad').count()) === 0 && (await now.locator('.seg.res button.on').count()) === 3);
+  // 今週の約束を2件
+  const addP = async (what, who) => {
+    const f = now.locator('.padd');
+    const t = f.locator('label.fld', { hasText: '何を' }).locator('input'); await t.fill(what); await t.dispatchEvent('change'); await w();
+    await f.locator('label.fld', { hasText: '誰が' }).locator('select').selectOption({ label: who }); await w();
+    await f.locator('button', { hasText: '約束を追加' }).click(); await w();
+  };
+  await addP('架空の確認用：打診を1日3回以上する', '本人');
+  await addP('架空の確認用：同行1回で打診を確認する', '主担当（原）');
+  ok('今週の約束を2件追加', (await now.locator('.rr .pi').count()) === 2 && (await now.locator('.rr').innerText()).includes('主担当（原）・12/18（金）まで'));
+  await now.locator('button', { hasText: 'この週を確定' }).click(); await w();
+  ok('確定できる', (await pg.locator('.rep.now header').innerText()).includes('確定済み'));
+  ok('確定後は「翌週へ進める」が青いボタン', (await pg.locator('main .btn:not(.ghost)').allInnerTexts()).join('') === '翌週へ進める');
+  await pg.locator('main button', { hasText: '翌週へ進める' }).click(); await w();
+  const now2 = pg.locator('.rep.now');
+  const left = await now2.locator('.rl').allInnerTexts();
+  ok('翌週へ進めると、今週の約束2件が先週の約束に移る', (await now2.locator('header').innerText()).includes('12/21（月）の週') && left.length === 2 && left[0].includes('打診を1日3回以上する') && left[1].includes('同行1回で打診を確認する'));
+  ok('前の週の行は確定済みで、結果が読める', (await pg.locator('.rep').nth(1).innerText()).includes('確定済み') && (await pg.locator('.rep').nth(1).innerText()).includes('3回中1回'));
+  // 今週画面に結果未入力
+  await pg.goto(BASE + '#status'); await w();
+  const n1 = await chipN();
+  ok(`翌週の今週画面に「結果未入力」が出る（${n1}名）`, (await pg.locator('#weekSel').inputValue()) === '2026-12-21' && n1 === 1 && (await pg.locator('.tr', { hasText: NAME }).locator('.pr').innerText()).includes('結果未入力'));
+  await pg.locator('.tr', { hasText: NAME }).locator('.pr').click(); await w();
+  for (let i = 0; i < 2; i++) { await pg.locator('.rep.now .rm:not(.rn)').nth(i).locator('.seg.res button', { hasText: /^できた$/ }).click(); await w(); }
+  await pg.goto(BASE + '#status'); await w();
+  ok('結果を入れると今週画面の結果未入力が消える', (await chipN()) === 0 && !(await pg.locator('.tr', { hasText: NAME }).locator('.pr').innerText()).includes('結果未入力'));
+  await pg.goto(BASE + '#trainee-t08'); await w();
+  const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+  ok(`週報に横スクロールなし（${sw}）`, sw <= width);
+  if (mob) {
+    const o = await pg.evaluate(() => { const r = document.querySelector('.rep.now'); const y = (s) => r.querySelector(s).getBoundingClientRect().top; return y('.h1') < y('.h2') && y('.h2') < y('.h3'); });
+    ok('スマホは「先週の約束」「結果」「今週の約束」を縦3段', o);
+  } else {
+    const o = await pg.evaluate(() => { const r = document.querySelector('.rep.now'); const x = (s) => r.querySelector(s).getBoundingClientRect().left; return x('.h1') < x('.h2') && x('.h2') < x('.h3'); });
+    ok('PCは3列', o);
+  }
+  await ctx.close();
+}
+
+/* ---------- 9) 通常管理の軽い週報と、生産性・目標件数による自動判定（PC1280・スマホ390） ---------- */
+async function lightRep(b, width) {
+  const mob = width < 600;
+  const ctx = await b.newContext(mob ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : { viewport: { width, height: 900 } });
+  const pg = await ctx.newPage();
+  const { w, ok, has } = mk(pg, `通常と要注意 幅${width}`);
+  const chipN = async () => +(await pg.locator('.chip.nores b').innerText());
+  const mainRow = (n) => pg.locator('.tbl .tr', { hasText: n });
+  const liteRow = (n) => pg.locator('.lites .tr', { hasText: n });
+  const back = async () => { if (mob && await pg.locator('.det .back').isVisible()) { await pg.locator('.det .back').click(); await w(); } };
+  await pg.goto(BASE + '#status'); await w();
+  ok('通常管理の人は一覧の下にまとめて表示', (await pg.locator('.lites .tr').count()) >= 5 && (await liteRow('城田 花音').count()) === 1 && (await mainRow('城田 花音').count()) === 0 && (await liteRow('千葉 海斗').count()) === 1);
+  ok('通常の人は「結果未入力」の対象外（城田は結果未入力だが件数4名のまま）', (await chipN()) === 4 && !(await pg.locator('.lites').innerText()).includes('結果未入力'));
+  const hT = await mainRow('堀 美咲').innerText(), iT = await mainRow('井上 陸').innerText();
+  ok('判定理由の小ラベル（堀：生産性が基準未満、井上：生産性と目標件数の両方）', hT.includes('自動で要注意') && hT.includes('生産性が基準未満') && !hT.includes('目標件数に未達見込み') && iT.includes('生産性が基準未満') && iT.includes('目標件数に未達見込み'));
+  const aT = await mainRow('浅野 遥人').innerText();
+  ok('手動の重点管理は自動判定より優先（浅野は生産性が基準未満でも重点管理のまま）', aT.includes('重点管理') && !aT.includes('自動で要注意'));
+  // 通常の人の週報：数字中心・結果が未入力でも確定できる
+  await pg.goto(BASE + '#trainee-t10'); await w();
+  ok('通常の週報：数字中心で、約束は任意', await has('通常管理のため、数字の確認が中心です') && (await pg.locator('.rtrend > div').count()) >= 2 && (await pg.locator('.rep.now header').innerText()).includes('通常管理：入力は任意'));
+  ok('通常の週報：過去の約束は「詳しく」にたたむ', (await pg.locator('details[data-k="rep-t10"] .rep').count()) >= 1 && !(await pg.locator('details[data-k="rep-t10"]').getAttribute('open')));
+  await pg.locator('.rep.now button', { hasText: 'この週を確定' }).click(); await w();
+  ok('通常の週報：結果が未入力でも確定できる', (await pg.locator('.rep.now header').innerText()).includes('確定済み'));
+  await pg.locator('.rep.now button', { hasText: '確定を取り消す' }).click(); await w();
+  // 着地予測が目標を下回ると自動で要注意に上がり、結果が必須になる
+  await pg.goto(BASE + '#status'); await w();
+  await liteRow('城田 花音').click(); await w();
+  const fc = pg.locator('.det label.fld', { hasText: '着地予測（件）' }).locator('input');
+  await fc.fill('4'); await fc.press('Tab'); await w(); await back();
+  const jT = await mainRow('城田 花音').innerText();
+  ok(`着地予測を目標未満にすると自動で要注意に上がり、小ラベルが出る（結果未入力 ${await chipN()}名）`, (await liteRow('城田 花音').count()) === 0 && jT.includes('自動で要注意') && jT.includes('目標件数に未達見込み') && jT.includes('結果未入力') && (await chipN()) === 5);
+  await pg.goto(BASE + '#trainee-t10'); await w();
+  await pg.locator('.rep.now button', { hasText: 'この週を確定' }).click(); await w();
+  ok('要注意に上がると通常の週報入力（結果必須）に切り替わる', !(await pg.locator('.rep.now header').innerText()).includes('確定済み') && (await pg.locator('.rep.now .seg.res.miss').count()) === 3 && (await pg.locator('.rsum').innerText()).includes('自動で要注意'));
+  // 生産性の基準値：全員の値と新人ごとの上書き
+  await pg.goto(BASE + '#targets'); await w();
+  const setV = async (loc, v) => { await loc.fill(v); await loc.press('Tab'); await w(); };
+  await setV(pg.locator('.tr', { hasText: '千葉 海斗' }).locator('input[id$=pstd_per_t03]'), '0.9');
+  await pg.goto(BASE + '#status'); await w();
+  const cT = await mainRow('千葉 海斗').innerText();
+  ok('新人ごとの基準値で上書き（千葉を0.9にすると生産性が基準未満で要注意）', cT.includes('自動で要注意') && cT.includes('生産性が基準未満'));
+  await pg.goto(BASE + '#targets'); await w();
+  await setV(pg.locator('.pstd input'), '0.3');
+  await setV(pg.locator('.tr', { hasText: '千葉 海斗' }).locator('input[id$=pstd_per_t03]'), '');
+  await pg.goto(BASE + '#status'); await w();
+  const iT2 = await mainRow('井上 陸').innerText();
+  ok('全員の基準値を0.3にすると、井上の生産性の理由が消える（目標件数の理由は残る）', !iT2.includes('生産性が基準未満') && iT2.includes('目標件数に未達見込み') && (await liteRow('千葉 海斗').count()) === 1);
+  // 手動指定を優先・自動判定に戻す
+  await liteRow('千葉 海斗').click(); await w();
+  await pg.locator('.det .seg button', { hasText: '要注意' }).click(); await w();
+  ok('手動で要注意にすると自動判定より優先', (await pg.locator('.det').innerText()).includes('手動で指定しています'));
+  await pg.locator('.det button', { hasText: '自動判定に戻す' }).click(); await w(); await back();
+  ok('「自動判定に戻す」で通常に戻る', (await liteRow('千葉 海斗').count()) === 1);
   await ctx.close();
 }
 
@@ -530,6 +665,10 @@ async function fixes(b, width) {
   await scrollCover(b, 390);
   await menuOverlap(b, 1280);
   await menuOverlap(b, 390);
+  await weekly(b, 1280);
+  await weekly(b, 390);
+  await lightRep(b, 1280);
+  await lightRep(b, 390);
   await b.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
   console.log('画面のエラー', errs.length ? errs : 'なし');
