@@ -77,7 +77,10 @@
   const CUR = WEEKS.filter((w) => w <= TODAY).pop() || WEEKS[0];
   S.ui = Object.assign({ week: CUR, sel: null, chip: '', cls: '', concern: false, q: '', mdet: false, scroll: 0, step: null, ftid: null, cq: '', cout: '' }, S.ui || {});
   if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
-  S.master = Object.assign({ added: {}, edits: {}, targets: {}, archived: {} }, S.master || {});
+  S.master = Object.assign({ added: {}, edits: {}, targets: {}, archived: {}, ended: {}, memos: {} }, S.master || {});
+  // 以前のアーカイブは「管理終了（理由：その他）」に移す
+  Object.entries(S.master.archived).forEach(([id, a]) => { if (!S.master.ended[id]) S.master.ended[id] = { start: '', end: a.at, reason: 'other', summary: '', strengths: '', remaining: '', support: '', final: '', at: a.at + 'T00:00' }; });
+  S.master.archived = {};
   DS.useLocal(S.master);
   let view = 'status', vtid = null;
 
@@ -116,10 +119,14 @@
     if (f && !blank(f.value) && typeof f.value !== 'boolean' && isFinite(+f.value) && +f.value >= 0) return +f.value;
     return null;
   }
-  const isArch = (tid, w) => { const a = S.master.archived[tid]; return !!a && (!w || w >= a.wk); };
+  const mondayOf = (d) => { const x = pd(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); };
+  const endInfo = (tid) => S.master.ended[tid] || null;
+  /* 管理終了：終了日の週以降と、今週以降の一覧・集計から外す（過去の週の記録には残す） */
+  const isEnded = (tid, w) => { const e = endInfo(tid); if (!e) return false; return !w || w >= CUR || w >= mondayOf(e.end || TODAY); };
+  const END_REASONS = [['indep', '独り立ち'], ['transfer', '異動'], ['quit', '退職'], ['other', 'その他']];
+  const reasonName = (k) => (END_REASONS.find((x) => x[0] === k) || [, '未設定'])[1];
   const inScope = (t, w) => (t.mainId ? t.mainId === rec(w).managerId : true) && t.join <= add(w, 4);
-  function trainees(w) { return DS.trainees().filter((t) => inScope(t, w) && !isArch(t.id, w)); }
-  const archivedIn = (w) => DS.trainees().filter((t) => inScope(t, w) && isArch(t.id, w));
+  function trainees(w) { return DS.trainees().filter((t) => inScope(t, w) && !isEnded(t.id, w)); }
   const managers = () => { const ids = new Set(DS.trainees().map((t) => t.mainId).filter(Boolean)); return DS.users().filter((u) => u.role === 'manager' || ids.has(u.id)); };
   const days = (t, w) => Math.floor((pd(refDate(w)) - pd(t.join)) / 86400000);
   const handover = (t, w) => days(t, w) >= 80;
@@ -159,8 +166,9 @@
     return s;
   }
   const decs = () => Object.values(S.decisions);
-  const carried = (w) => decs().filter((d) => d.wk < w && !st(d, w).closed);
-  const openAt = (w) => decs().filter((d) => d.wk <= w && !st(d, w).closed);
+  const live = (d, w) => !(d.tid && isEnded(d.tid, w));
+  const carried = (w) => decs().filter((d) => d.wk < w && !st(d, w).closed && live(d, w));
+  const openAt = (w) => decs().filter((d) => d.wk <= w && !st(d, w).closed && live(d, w));
   // 期限超過の基準日＝選択中の週の開始日（月曜）。今日の日付は使わない
   const pastDue = (d, w) => { const s = st(d, w); return s.exec !== 'done' && !!s.due && s.due < w; };
   // 前週中が期限で、この週の実行結果がまだ記録されていないもの（期限超過とは扱わない）
@@ -266,21 +274,18 @@
 
   /* ---------- 画面：外枠 ---------- */
   function shell(inner) {
-    const tabs = [['status', '今週の育成状況'], ['mtg', '週次MTG'], ['cases', '教育事例集']];
+    const tabs = [['status', '今週'], ['mtg', '週次MTG'], ['boxes', '新人の箱'], ['ended', '管理終了'], ['cases', '教育事例集']];
+    const endedV = (view === 'trainee' && endInfo(vtid)) || view === 'ended';
+    const tabOf = endedV ? 'ended' : ['trainee', 'form', 'endform'].includes(view) ? 'boxes' : ['targets', 'forecasts'].includes(view) ? 'status' : view;
     return `
 <header class="hd"><div class="wrap hdin">
   <div class="brand">研修管理 <small>新人育成・週次MTG 試作版</small></div>
-  <nav class="gnav" aria-label="既存メニュー">
-    <span class="dim" title="既存機能（この試作には含みません）">新人一覧</span>
-    <span class="on">稼働開始後</span>
-    <span class="dim" title="既存機能（この試作には含みません）">進捗マップ</span>
-  </nav>
 </div></header>
 <div class="notice"><div class="wrap ntin">
   <span>試作版：架空データのみ。入力内容はこのブラウザ内に自動保存され、他の端末・他の人とは共有されません。</span>
   <span class="nr"><span id="save" class="save"></span><button class="btn sm ghost" data-a="reset">デモを初期化</button></span>
 </div></div>
-<nav class="snav"><div class="wrap">${tabs.map(([k, l]) => `<a href="#${k}" class="${view === k || (k === 'status' && ['trainee', 'form', 'targets', 'forecasts'].includes(view)) ? 'on' : ''}">${l}</a>`).join('')}</div></nav>
+<nav class="snav"><div class="wrap">${tabs.map(([k, l]) => `<a href="#${k}" class="${tabOf === k ? 'on' : ''}">${l}</a>`).join('')}</div></nav>
 <main class="wrap">${inner}</main>
 <div id="modal"></div>`;
   }
@@ -315,7 +320,6 @@
   function viewStatus() {
     const w = wk(), r = rec(w);
     const rows = trainees(w).map((t) => row(t, w));
-    const arch = archivedIn(w).map((t) => row(t, w));
     const ds = openAt(w);
     const cnt = {
       under: rows.filter((x) => x.auto).length,
@@ -340,8 +344,7 @@
       return true;
     });
     list.sort((a, b) => (a.prod == null) - (b.prod == null) || (a.prod ?? 0) - (b.prod ?? 0) || a.t.code.localeCompare(b.t.code));
-    if (u.showArch) list = list.concat(arch);
-    const all = rows.concat(u.showArch ? arch : []);
+    const all = rows;
     if (!u.sel || !all.find((x) => x.t.id === u.sel)) u.sel = (list[0] || rows[0] || {}).t?.id || null;
     const cur = all.find((x) => x.t.id === u.sel);
     const bulk = rows.filter((x) => x.fv == null && x.ref != null).length;
@@ -359,7 +362,6 @@
 <div class="split${u.mdet ? ' mdet' : ''}">
   <section class="lst" aria-label="新人一覧">
     <div class="acts tbar">
-      <button class="btn" data-a="addT">新人を追加</button>
       <a class="btn ghost" href="#forecasts">着地予測をまとめて入力</a>
       <a class="btn ghost" href="#targets">月間目標の設定</a>
     </div>
@@ -367,13 +369,12 @@
       <input id="q" type="search" data-b="ui.q" data-r="1" value="${esc(u.q)}" placeholder="氏名・担当者で検索" aria-label="検索">
       ${sel('ui.cls', Object.entries(CLS), { empty: '管理区分：すべて' })}
       <label class="ck"><input type="checkbox" id="concernF" data-b="ui.concern" data-r="1"${u.concern ? ' checked' : ''}> 課題ありのみ</label>
-      ${arch.length ? `<label class="ck"><input type="checkbox" id="archF" data-b="ui.showArch" data-r="1"${u.showArch ? ' checked' : ''}> アーカイブを表示（${arch.length}名）</label>` : ''}
       ${u.chip || u.cls || u.concern || u.q ? '<button class="btn sm ghost" data-a="clearF">絞り込み解除</button>' : ''}
     </div>
     ${bulk && !ro(w) ? `<div class="bulk"><span>参考値がある未入力者 ${bulk}名</span><button class="btn sm ghost" data-a="bulk">参考値をそのまま着地予測にする</button></div>` : ''}
     <div class="tbl" role="table">
       <div class="th" role="row"><span>氏名</span><span>入社後</span><span>${esc(DS.productivity.label)}</span><span>月間目標</span><span>月末着地予測（目標差）</span><span>前週比</span><span>管理区分</span></div>
-      ${list.map((x) => listRow(x, w)).join('') || '<p class="empty">条件に合う新人はいません。</p>'}
+      ${list.map((x) => listRow(x, w)).join('') || (rows.length ? '<p class="empty">条件に合う新人はいません。「絞り込み解除」を押してください。</p>' : '<p class="empty">この週の新人はいません。まず「新人の箱」で「新しい箱を作る」を押してください。</p>')}
     </div>
     <p class="foot">並び順：${esc(DS.productivity.label)}の低い順（未連携は末尾）。${esc(DS.productivity.label)}の定義・単位は未確認のため、表示値は${esc(DS.sourceLabel)}です。</p>
   </section>
@@ -388,12 +389,11 @@
     const tags = [
       x.auto && x.c.c !== 'focus' ? badge('未達見込み', 'warn') : '',
       x.c.concern ? badge('課題あり', 'warn') : '',
-      isArch(t.id, w) ? badge('アーカイブ', 'plain') : '',
       !t.mainId ? badge('主担当未設定', 'warn') : '',
       handover(t, w) ? badge('引き継ぎ候補', 'plain') : '',
       x.cand && x.c.c === 'normal' && x.c.next ? badge(`次回確認 ${md(x.c.next)}`, 'plain') : '',
     ].join('');
-    return `<button class="tr${on ? ' on' : ''}${isArch(t.id, w) ? ' arc' : ''}" role="row" data-a="pick" data-id="${t.id}">
+    return `<button class="tr${on ? ' on' : ''}" role="row" data-a="pick" data-id="${t.id}">
   <span class="nm" data-l="氏名"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small>${tags ? `<span class="tags">${tags}</span>` : ''}</span>
   <span data-l="入社後">${x.months}ヶ月</span>
   <span data-l="${esc(DS.productivity.label)}">${x.prod == null ? missing('未連携') : esc(x.prod.toFixed(2))}</span>
@@ -410,28 +410,28 @@
     const ref = x.ref != null ? f1(x.ref) : null;
     const differs = x.fv != null && ref != null && Math.abs(x.fv - +ref) >= 0.05;
     const reasons = c.reasons || [];
-    const ar = isArch(t.id, w) ? S.master.archived[t.id] : null;
-    const head = `<button class="btn ghost sm back" data-a="back">‹ 一覧に戻る</button>
+    return `<button class="btn ghost sm back" data-a="back">一覧に戻る</button>
 <div class="dhead">
-  <h2>${esc(t.name)} <small>新人${esc(t.code)}</small></h2>
-  <div class="acts dact">${ar ? `${badge('アーカイブ済み', 'plain')}<button class="btn ghost sm" data-a="unarch" data-id="${t.id}">一覧に戻す</button>` : `<a class="btn ghost sm" href="#edit-${t.id}">編集</a><button class="btn ghost sm" data-a="arch" data-id="${t.id}">アーカイブ</button>`}</div>
-  <p class="mut">入社 ${md(t.join)}・入社後${x.months}ヶ月 ・ 主担当 ${esc(uname(t.mainId))} ・ サブ担当 ${esc(uname(t.subId))}${t.orgId ? ' ・ 所属 ' + esc((DS.org(t.orgId) || {}).name || '') : ''}</p>`;
-    if (ar) return `${head}<a class="lnk" href="#trainee-${t.id}">育成履歴を見る</a> ${badge('管理者限定', 'lock')}</div>
-<p class="hint">${md(ar.at)}にアーカイブしました。一覧と集計からは外れています。育成履歴は残っています。</p>`;
-    return `${head}
-  <a class="lnk" href="#trainee-${t.id}">育成履歴を見る</a> ${badge('管理者限定', 'lock')}
-  ${!x.m && !x.tg ? '<p class="hint">日報の値と月間目標がまだありません。「月間目標の設定」と「着地予測をまとめて入力」から入力できます。</p>' : ''}
-  ${handover(t, w) ? `<p class="hint">入社から約3ヶ月です。育成履歴に引き継ぎの下書きがあります。</p>` : ''}
+  <h2>${esc(t.name)} <small>新人${esc(t.code)}・入社後${x.months}ヶ月</small></h2>
+  <a class="lnk" href="#trainee-${t.id}">新人の箱を開く</a>
+  ${!x.m && !x.tg ? '<p class="hint">日報の値と月間目標がまだありません。まず「月間目標の設定」を押して目標を入れてください。</p>' : ''}
+  ${handover(t, w) ? `<p class="hint">入社から約3ヶ月です。新人の箱に引き継ぎの下書きがあります。</p>` : ''}
 </div>
 <dl class="kv">
-  <div><dt>${esc(DS.productivity.label)}</dt><dd>${x.prod == null ? missing('未連携') : x.prod.toFixed(2)}</dd></div>
   <div><dt>月間目標（${+month(w).slice(5)}月）</dt><dd>${x.tg == null ? missing('未設定') : x.tg + '件'}</dd></div>
-  <div><dt>当月累計獲得</dt><dd>${m?.cum == null ? missing('未連携') : m.cum + '件'}</dd></div>
-  <div><dt>実稼働／予定</dt><dd>${m?.worked == null ? missing('未連携') : m.worked + '日'}／${m?.planned == null ? missing('未連携') : m.planned + '日'}</dd></div>
-  <div class="w2"><dt>月末着地の参考値</dt><dd>${ref == null ? missing('未算出（日報の値が揃っていません）') : `<b>${ref}件</b> <small class="mut">＝ 当月累計${m.cum} ÷ 実稼働${m.worked}日 × 予定${m.planned}日</small>`}</dd></div>
+  <div><dt>月末着地の参考値</dt><dd>${ref == null ? missing('未算出') : `<b>${ref}件</b>`}</dd></div>
   ${rateLine(t, m) ? `<div class="w2"><dt>前週の行動指標</dt><dd>${esc(rateLine(t, m))}</dd></div>` : ''}
 </dl>
+<details class="more" data-k="kv-${t.id}"${(S.ui.open || {})['kv-' + t.id] ? ' open' : ''}><summary>詳しく</summary>
+<dl class="kv">
+  <div><dt>${esc(DS.productivity.label)}</dt><dd>${x.prod == null ? missing('未連携') : x.prod.toFixed(2)}</dd></div>
+  <div><dt>当月累計獲得</dt><dd>${m?.cum == null ? missing('未連携') : m.cum + '件'}</dd></div>
+  <div><dt>実稼働／予定</dt><dd>${m?.worked == null ? missing('未連携') : m.worked + '日'}／${m?.planned == null ? missing('未連携') : m.planned + '日'}</dd></div>
+  <div class="w2"><dt>参考値の出し方</dt><dd>${ref == null ? '日報の値がそろっていないため算出できません' : `当月累計${m.cum} ÷ 実稼働${m.worked}日 × 予定${m.planned}日`}</dd></div>
+  <div class="w2"><dt>担当・所属</dt><dd>主担当 ${esc(uname(t.mainId))}・サブ担当 ${esc(uname(t.subId))}${t.orgId ? '・' + esc((DS.org(t.orgId) || {}).name || '') : ''}</dd></div>
+</dl>
 <p class="src">日報の値：${DS.linked ? '連携済み' : '未連携（' + esc(DS.sourceLabel) + '）'}${m?.updatedAt ? `・取得 ${md(m.updatedAt)} ${hm(m.updatedAt)}` : ''}</p>
+</details>
 
 <h3>月末着地予測 <small>${esc(mg)}の見込み</small></h3>
 <div class="row">
@@ -454,8 +454,8 @@ ${differs ? field('参考値と変えた根拠（一言）', inp(`${fpath}.reaso
 ${c.c === 'focus' ? `
   <h4>選定理由</h4>
   <div class="rs">${REASONS.map(([k, l]) => `<button class="tog${reasons.includes(k) ? ' on' : ''}" data-a="reason" data-id="${t.id}" data-k="${k}" aria-pressed="${reasons.includes(k)}" ${R ? 'disabled' : ''}>${l}</button>`).join('')}</div>
-  ${field('補足', inp(`${p}.cls.${t.id}.note`, { dis: R, ph: '例：先輩が同席しないと商談を進められない' }), '', 0)}
-  <button class="btn" data-a="goDraft" data-id="${t.id}">${rec(w).status === 'prep' ? '原案を記入する' : '分析を開く'}</button>`
+  <details class="more" data-k="note-${t.id}"${(S.ui.open || {})['note-' + t.id] || !blank(c.note) ? ' open' : ''}><summary>詳しく（補足）</summary>${field('補足', inp(`${p}.cls.${t.id}.note`, { dis: R, ph: '例：先輩が同席しないと商談を進められない' }), '', 0)}</details>
+  <button class="btn ghost" data-a="goDraft" data-id="${t.id}">${rec(w).status === 'prep' ? '原案を記入する' : '分析を開く'}</button>`
   : c.c === 'watch' ? `
   <div class="row">${field('次回確認日', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }), '', 1)}</div>
   ${field('短いメモ', inp(`${p}.cls.${t.id}.memo`, { dis: R }), '', 0)}`
@@ -470,12 +470,13 @@ ${c.c === 'focus' ? `
     const step = S.ui.step;
     const mode = r.status === 'done' ? '確定後' : r.status === 'mtg' ? 'MTG中' : '事前準備';
     const next = nextAction(w, step);
-    const extra = r.status === 'prep' ? `<button class="btn" data-a="startMtg">MTGを開始</button>`
+    const pp = prep(w), ready = pp.fc === pp.total && pp.dr === pp.focus;
+    const extra = r.status === 'prep' ? `<button class="btn${ready ? '' : ' ghost'}" data-a="startMtg">MTGを開始</button>`
       : r.status === 'mtg' ? ''
       : `<button class="btn ghost" data-a="reopen">修正する</button>`;
     return `${weekBar(extra)}
 <div class="mode ${r.status}">${esc(mode)}<span>参加者：${(r.participants || []).map(uname).map(esc).join('・')}</span></div>
-<ol class="steps">${STEPS.map(([k, l], i) => `<li><button class="${k === step ? 'on' : ''}${stepDone(k, w) ? ' ok' : ''}" data-a="step" data-k="${k}"><i>${stepDone(k, w) ? '✓' : i + 1}</i><span>${k === 's5' ? esc(mgrName(w)) + 'の' : ''}${l}</span></button></li>`).join('')}</ol>
+<ol class="steps">${STEPS.map(([k, l], i) => `<li><button class="${k === step ? 'on' : ''}${stepDone(k, w) ? ' ok' : ''}" data-a="step" data-k="${k}"><i>${i + 1}</i><span>${k === 's5' ? esc(mgrName(w)) + 'の' : ''}${l}${stepDone(k, w) ? '<small>済み</small>' : ''}</span></button></li>`).join('')}</ol>
 ${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
 <section class="stepc">${({ s1, s2, s3, s4, s5, s6 })[step](w)}</section>`;
   }
@@ -501,7 +502,7 @@ ${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
   function stepNav(w, k) {
     const i = STEPS.findIndex(([x]) => x === k);
     const nx = STEPS[i + 1];
-    return `<div class="snext">${i > 0 ? `<button class="btn ghost" data-a="step" data-k="${STEPS[i - 1][0]}">‹ 戻る</button>` : '<span></span>'}${nx ? `<button class="btn ghost" data-a="step" data-k="${nx[0]}">次へ：${nx[0] === 's5' ? esc(mgrName(w)) + 'の' : ''}${nx[1]} ›</button>` : ''}</div>`;
+    return `<div class="snext">${i > 0 ? `<button class="btn ghost" data-a="step" data-k="${STEPS[i - 1][0]}">前の段階へ</button>` : '<span></span>'}${nx ? `<button class="btn ghost" data-a="step" data-k="${nx[0]}">次へ：${nx[0] === 's5' ? esc(mgrName(w)) + 'の' : ''}${nx[1]}</button>` : ''}</div>`;
   }
 
   /* s1 前週の決定事項 */
@@ -551,7 +552,7 @@ ${stepNav(w, 's1')}`;
   ${eff === 'hold' ? `<div class="grid2">${field('次回確認日', inp(`${p}.nextCheck`, { type: 'date', dis: R }))}</div>` : ''}` : ''}
   ${err}
   ${R ? '' : `<div class="acts">
-    <button class="btn${v.ok ? ' ghost' : ''}" data-a="reviewOk" data-id="${d.id}">${v.ok ? '記録済み（更新）' : 'この内容で記録'}</button>
+    <button class="btn${v.ok || carried(w).find((x) => !x.reviews?.[w]?.ok)?.id !== d.id ? ' ghost' : ''}" data-a="reviewOk" data-id="${d.id}">${v.ok ? '記録済み（更新）' : 'この内容で記録'}</button>
     ${v.ok && exec === 'done' && (eff === 'improved' || eff === 'partial') ? `<button class="btn ghost" data-a="closeDec" data-id="${d.id}">${v.close ? '完了を取り消す' : 'この決定を完了にする'}</button>` : ''}
     ${v.ok && eff !== 'pending' && d.tid ? caseBtn(d, w) : ''}
   </div>`}
@@ -590,7 +591,7 @@ ${stepNav(w, 's2')}`;
   /* s3 重点対象の分析 */
   function s3(w) {
     const r = rec(w), ids = focusIds(w);
-    if (!ids.length) return `<h2>重点対象の分析</h2><p class="empty">今週の重点対象はいません。人数が少ない週は無理に選ぶ必要はありません。</p>${stepNav(w, 's3')}`;
+    if (!ids.length) return `<h2>重点対象の分析</h2><p class="empty">今週の重点対象はいません。重点にする場合は、まず「今週」で新人を選び「重点管理」を押してください。</p>${stepNav(w, 's3')}`;
     if (!ids.includes(S.ui.ftid)) S.ui.ftid = ids.find((id) => !(r.status === 'prep' ? draftDone(analysis(w, id)) : analysis(w, id).decisionId)) || ids[0];
     const tid = S.ui.ftid, t = DS.trainee(tid), a = analysis(w, tid), x = row(t, w);
     const prepMode = r.status === 'prep', R = ro(w), ap = `analyses.${w}:${tid}`;
@@ -599,7 +600,7 @@ ${stepNav(w, 's2')}`;
     const src = a.snap || a.draft || {};
     const fieldsUse = FIELDS.filter(([k]) => k !== 'verify' || pa);
     return `<h2>重点対象の分析</h2>
-<div class="ftabs">${ids.map((id) => { const aa = analysis(w, id); const ok = prepMode ? draftDone(aa) : !!aa.decisionId; return `<button class="${id === tid ? 'on' : ''}" data-a="ftid" data-id="${id}">${ok ? '✓ ' : ''}${esc(DS.trainee(id).name)}</button>`; }).join('')}</div>
+<div class="ftabs">${ids.map((id) => { const aa = analysis(w, id); const ok = prepMode ? draftDone(aa) : !!aa.decisionId; return `<button class="${id === tid ? 'on' : ''}" data-a="ftid" data-id="${id}">${esc(DS.trainee(id).name)}${ok ? '<small>済み</small>' : ''}</button>`; }).join('')}</div>
 <div class="fixed">
   <div><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}・${x.months}ヶ月</small></div>
   <div>着地 ${x.use == null ? missing('未入力') : `<b>${f1(x.use)}件</b>`}／目標 ${x.tg ?? '—'}件 ${x.gap != null ? `<span class="${x.gap < 0 ? 'neg' : 'pos'}">${sgn(x.gap)}</span>` : ''}</div>
@@ -621,7 +622,7 @@ ${prepMode && pa && !R ? `<div class="acts carry"><button class="btn ghost" data
     </div>`;
   }).join('')}
 </div>
-${prepMode && !R ? `<div class="acts"><button class="btn" data-a="finishDraft" data-id="${tid}">原案の記入を終える</button><span class="mut sm">入力中の内容は自動で保存されています。</span></div>` : ''}
+${prepMode && !R ? `<div class="acts"><button class="btn${ids.every((id) => draftDone(analysis(w, id))) ? ' ghost' : ''}" data-a="finishDraft" data-id="${tid}">原案の記入を終える</button><span class="mut sm">入力中の内容は自動で保存されています。</span></div>` : ''}
 ${prepMode ? `<p class="hint">${esc(coachName(w))}の指摘と最終決定はMTG中に記入します。原案はMTG開始時点の内容で保存され、その後の指摘で書き換わりません。</p>` : `
 <div class="coach">
   <h3>${esc(coachName(w))}の指摘</h3>
@@ -698,34 +699,160 @@ ${R ? `<p class="hint">${md(r.confirmedAt)} ${hm(r.confirmedAt)} に確定しま
 ${stepNav(w, 's6')}`;
   }
 
-  /* ---------- 画面3：個人の育成履歴 ---------- */
+  /* ---------- 画面3：新人の箱（一覧） ---------- */
+  function viewBoxes() {
+    const w = wk(), u = S.ui, q = (u.bq || '').trim();
+    const all = DS.trainees().filter((t) => !endInfo(t.id));
+    const list = all.filter((t) => (!q || [t.name, t.code, uname(t.mainId), uname(t.subId)].join(' ').includes(q)) && (!u.bcls || cls(t.id, w).c === u.bcls))
+      .sort((a, b) => a.code.localeCompare(b.code));
+    return `<div class="phead"><h2>新人の箱 <small>${all.length}名</small></h2><a class="btn" href="#add-trainee">新しい箱を作る</a></div>
+<p class="mut">新人1人につき1つの箱です。開くと、目標・着地予測・指導の記録・メモを1ページで確認できます。</p>
+<div class="tools">
+  <input id="bq" type="search" data-b="ui.bq" data-r="1" value="${esc(u.bq || '')}" placeholder="氏名・担当者で検索" aria-label="箱を検索">
+  ${sel('ui.bcls', Object.entries(CLS), { empty: '管理区分：すべて' })}
+</div>
+<div class="boxes">${list.map((t) => boxCard(t, w)).join('') || (all.length ? '<p class="empty">条件に合う箱はありません。検索語か管理区分を変えてください。</p>' : '<p class="empty">箱がまだありません。まず「新しい箱を作る」を押してください。</p>')}</div>`;
+  }
+  function boxCard(t, w) {
+    const x = row(t, w), pre = t.join > add(w, 4);
+    return `<a class="box" href="#trainee-${t.id}">
+  <span class="bn"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small></span>
+  <span class="mut sm">${pre ? `入社前（${md(t.join)}入社）` : `入社後${x.months}ヶ月`}</span>
+  <span>${clsBadge(x.c.c)}</span>
+  <span class="sm">今月の着地 ${x.use == null ? missing('未入力') : `<b>${f1(x.use)}件</b>`}${x.gap != null ? ` <span class="${x.gap < 0 ? 'neg' : 'pos'}">目標差 ${sgn(x.gap)}</span>` : x.tg == null ? ` ${missing('目標未設定')}` : ''}</span>
+</a>`;
+  }
+
+  /* ---------- 画面4：新人の箱（1人分を1ページで） ---------- */
+  const boxWeeks = (t) => WEEKS.filter((w) => DS.metric(t.id, w) || t.join <= add(w, 4));
   function viewTrainee(tid) {
     const t = DS.trainee(tid);
-    if (!t) return '<p class="empty">該当する新人が見つかりません。</p>';
-    const ws = WEEKS.filter((w) => DS.metric(tid, w) || (S.master.added[tid] && t.join <= add(w, 4)));
+    if (!t) return '<p class="empty">該当する新人が見つかりません。まず「新人の箱」に戻ってください。</p>';
+    const e = endInfo(tid), w0 = wk();
+    const ws = boxWeeks(t);
     const rows = ws.map((w) => ({ w, ...row(t, w) }));
     const maxV = Math.max(1, ...rows.map((x) => Math.max(x.use || 0, x.tg || 0)));
-    const lastW = ws.filter((w) => w <= wk()).pop() || ws[ws.length - 1];
-    const ho = handover(t, lastW);
-    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
-<div class="dhead">
-  <h2>${esc(t.name)} <small>新人${esc(t.code)}</small> ${badge('育成履歴・管理者限定', 'lock')}</h2>
-  <p class="mut">入社 ${md(t.join)}・主担当 ${esc(uname(t.mainId))}・サブ担当 ${esc(uname(t.subId))}・次にやること ${esc(t.next)}（期限 ${md(t.nextDue)}）<small>※既存画面の項目（試作データ）</small></p>
-  <p class="mut sm">新人本人には、この画面の分析・指摘・振り返りは公開しません（本運用ではサーバー側で閲覧を制限）。</p>
+    const lastW = ws.filter((w) => w <= w0).pop() || ws[ws.length - 1];
+    const ho = !e && lastW && handover(t, lastW);
+    const months = [...new Set(WEEKS.map(month))];
+    const open = decs().filter((d) => d.tid === tid && d.wk <= w0 && !st(d, w0).closed);
+    const related = Object.values(S.cases).filter((c) => (c.tids || []).includes(tid) || (c.trials || []).some((x) => x.tid === tid));
+    const memos = (S.master.memos[tid] || []).slice().reverse();
+    const org = t.orgId ? (DS.org(t.orgId) || {}).name : '';
+    return `<div class="thead"><a class="btn ghost sm" href="#${e ? 'ended' : 'boxes'}">${e ? '管理終了の一覧に戻る' : '新人の箱の一覧に戻る'}</a></div>
+<div class="dhead phead">
+  <h2>${esc(t.name)} <small>新人${esc(t.code)}</small> ${badge('管理者限定', 'lock')}${e ? badge('管理終了', 'plain') : ''}</h2>
+  <div class="acts">${e ? `<button class="btn" data-a="unend" data-id="${tid}">管理に戻す</button>`
+    : `<button class="btn" data-a="openWeek" data-id="${tid}">今週の画面で開く</button><a class="btn ghost" href="#edit-${tid}">編集</a><a class="btn ghost" href="#end-${tid}">管理を終了する</a>`}</div>
 </div>
-<h3>週別の着地予測と${esc(DS.productivity.label)}</h3>
-<div class="trend">${rows.map((x) => `<div class="trow">
+<p class="mut sm">新人本人には、この箱の分析・指摘・振り返りは公開しません（本運用ではサーバー側で閲覧を制限）。</p>
+${e ? endRecord(t, e) : ''}
+<section class="bsec"><h3>基本情報</h3>
+<dl class="kv">
+  <div><dt>入社日</dt><dd>${md(t.join)}</dd></div>
+  <div><dt>稼働開始日</dt><dd>${t.start ? md(t.start) : missing('未登録')}</dd></div>
+  <div><dt>入社後</dt><dd>${t.join > add(w0, 4) ? '入社前' : row(t, w0).months + 'ヶ月'}</dd></div>
+  <div><dt>今週の管理区分</dt><dd>${clsBadge(cls(tid, w0).c)}</dd></div>
+  <div><dt>主担当</dt><dd>${esc(uname(t.mainId))}</dd></div>
+  <div><dt>サブ担当</dt><dd>${esc(uname(t.subId))}</dd></div>
+  <div><dt>所属</dt><dd>${org ? esc(org) : missing('未設定')}</dd></div>
+  ${t.next ? `<div><dt>次にやること</dt><dd>${esc(t.next)}${t.nextDue ? `（${md(t.nextDue)}まで）` : ''}</dd></div>` : ''}
+</dl></section>
+<section class="bsec"><h3>月間目標</h3>
+<p>${months.map((m) => { const v = DS.target(tid, m); return `<span class="mtg">${ym(m)} ${v == null ? missing('未設定') : `<b>${v}件</b>`}</span>`; }).join('')}</p>
+${e ? '' : '<a class="btn ghost sm" href="#targets">月間目標の設定</a>'}</section>
+<section class="bsec"><h3>週別の着地予測と${esc(DS.productivity.label)}</h3>
+${rows.length ? `<div class="trend">${rows.map((x) => `<div class="trow">
   <span class="tw">${md(x.w)}の週</span>
-  <span class="tb"><i class="bar ${x.gap != null && x.gap < 0 ? 'neg' : 'pos'}" style="width:${x.use ? (x.use / maxV) * 100 : 0}%"></i>${x.tg ? `<i class="tgt" style="left:${(x.tg / maxV) * 100}%" title="目標"></i>` : ''}</span>
-  <span class="tv">${x.use == null ? missing('未入力') : f1(x.use) + '件'}／目標${x.tg ?? '—'}件 ${x.wow == null ? `<small class="mut">前週比：${x.wowNote}</small>` : `<small>前週比 ${sgn(x.wow)}</small>`}</span>
+  <span class="tb"><i class="bar" style="width:${x.use ? (x.use / maxV) * 100 : 0}%"></i>${x.tg ? `<i class="tgt" style="left:${(x.tg / maxV) * 100}%" title="目標"></i>` : ''}</span>
+  <span class="tv">${x.use == null ? missing('未入力') : f1(x.use) + '件'}／目標${x.tg ?? '—'}件 ${x.gap != null ? `<span class="${x.gap < 0 ? 'neg' : 'pos'}">${sgn(x.gap)}</span>` : ''}</span>
   <span class="tp">${esc(DS.productivity.label)} ${x.prod == null ? missing('未連携') : x.prod.toFixed(2)}</span>
 </div>`).join('')}</div>
-<p class="foot">月が替わった週は目標が異なるため、前週比を表示しません。縦線は月間目標です。</p>
-
+<p class="foot">縦線は月間目標です。月が替わった週は目標が変わります。</p>` : '<p class="empty">まだ週の記録がありません。まず「今週の画面で開く」を押して着地予測を入れてください。</p>'}</section>
+<section class="bsec"><h3>未完了の決定事項 <small>${open.length}件</small></h3>
+${open.length ? open.map((d) => { const s0 = st(d, w0); return `<div class="odec"><p class="plan">${esc(s0.plan)}</p><p class="sm">${badge(EXEC[s0.exec], 'plain')}${badge(EFF[s0.effect], EFF_C[s0.effect])} 担当 ${esc(uname(d.owner))}・期限 ${md(s0.due)}・効果の確認日 ${md(d.verifyDate)}</p></div>`; }).join('') : '<p class="mut">未完了の決定事項はありません。</p>'}</section>
 ${ho ? handoverDraft(t, lastW) : ''}
+<section class="bsec"><h3>指導の記録</h3>
+${ws.slice().reverse().map((w) => weekHistory(t, w)).join('') || '<p class="mut">まだ指導の記録はありません。重点管理にしてMTGで決定すると、ここに残ります。</p>'}</section>
+<section class="bsec"><h3>関連する教育事例 <small>${related.length}件</small></h3>
+${related.length ? related.map((c) => `<p><a href="#cases">${esc(c.issue)}</a> ${badge(EFF[c.outcome] || c.outcome, EFF_C[c.outcome])}</p>`).join('') : '<p class="mut">関連する教育事例はありません。</p>'}</section>
+<section class="bsec"><h3>メモ</h3>
+${e ? '' : `${field('メモを追記', inp(`ui.memo.${tid}`, { area: 1, rows: 2, ph: '例：同行で、質問の後に待てるようになってきた' }), '追記した日付と一緒に残ります')}
+<div class="acts"><button class="btn ghost" data-a="addMemo" data-id="${tid}">メモを追記</button></div>`}
+${memos.length ? memos.map((x) => `<p class="memo"><span class="mut sm">${md(x.at)} ${hm(x.at)}</span><br>${esc(x.text)}</p>`).join('') : '<p class="mut">メモはまだありません。</p>'}</section>`;
+  }
+  function endRecord(t, e) {
+    return `<section class="bsec endrec"><h3>管理終了の記録</h3>
+<dl class="kv">
+  <div><dt>管理終了日</dt><dd>${md(e.end)}</dd></div>
+  <div><dt>終了の理由</dt><dd>${esc(reasonName(e.reason))}</dd></div>
+  <div><dt>稼働開始日</dt><dd>${e.start ? md(e.start) : missing('未登録')}</dd></div>
+  <div><dt>最終月の着地</dt><dd>${esc(e.final || '記録なし')}</dd></div>
+  <div class="w2"><dt>総評</dt><dd>${esc(e.summary || '—')}</dd></div>
+  <div class="w2"><dt>強み</dt><dd>${esc(e.strengths || '—')}</dd></div>
+  <div class="w2"><dt>残課題</dt><dd>${esc(e.remaining || '—')}</dd></div>
+  <div class="w2"><dt>効果のあった支援</dt><dd>${esc(e.support || '—')}</dd></div>
+</dl></section>`;
+  }
 
-<h3>時系列の記録</h3>
-${ws.slice().reverse().map((w) => weekHistory(t, w)).join('')}`;
+  /* ---------- 画面5：管理を終了する（入力） ---------- */
+  function finalLine(t) {
+    const ws = boxWeeks(t).filter((w) => w <= CUR);
+    const x = ws.map((w) => ({ w, ...row(t, w) })).filter((r) => r.use != null).pop();
+    if (!x) return '';
+    return `${ym(month(x.w))}の着地 ${f1(x.use)}件／目標 ${x.tg ?? '—'}件${x.gap != null ? (x.gap >= 0 ? '（達成見込み）' : `（未達 ${sgn(x.gap)}件）`) : ''}`;
+  }
+  function viewEndForm(tid) {
+    const t = DS.trainee(tid);
+    if (!t) return '<p class="empty">該当する新人が見つかりません。まず「新人の箱」に戻ってください。</p>';
+    if (endInfo(tid)) return `<p class="empty">${esc(t.name)}さんは管理を終了しています。「管理終了」から開いてください。</p>`;
+    if (!S.ui.endf || S.ui.endf.key !== tid) {
+      const lastW = boxWeeks(t).filter((w) => w <= wk()).pop();
+      const hp = lastW && handover(t, lastW) ? hoParts(t, lastW) : null;
+      S.ui.endf = { key: tid, start: t.start || '', end: TODAY, reason: '', summary: '',
+        strengths: hp && hp.ds.length ? hp.strengths.join(' ') : '', remaining: hp && hp.ds.length ? hp.rest.join(' ') : '', support: hp && hp.ds.length ? hp.okTitles.join(' ') : '' };
+    }
+    const p = 'ui.endf', fl = finalLine(t), f = S.ui.endf;
+    const fromHo = !blank(f.strengths) || !blank(f.remaining) || !blank(f.support);
+    return `<div class="thead"><a class="btn ghost sm" href="#trainee-${tid}">${esc(t.name)}さんの箱に戻る</a></div>
+<h2>管理を終了する <small>${esc(t.name)}（新人${esc(t.code)}）</small></h2>
+<p class="mut">終了すると「今週」「週次MTG」「新人の箱」の一覧と件数から外れ、「管理終了」に保管されます。あとから「管理に戻す」で戻せます。</p>
+<div class="frm">
+  <div class="grid3">
+    ${field('稼働開始日', inp(`${p}.start`, { type: 'date' }), '', 0)}
+    ${field('管理終了日', inp(`${p}.end`, { type: 'date' }), '', 1)}
+    ${field('終了の理由', sel(`${p}.reason`, END_REASONS, { empty: '選択', r: false }), '', 1)}
+  </div>
+  <p><span class="mut sm">最終月の着地と目標</span><br><b>${fl ? esc(fl) : '着地予測の記録がありません'}</b></p>
+  ${field('総評', inp(`${p}.summary`, { area: 1, rows: 3, ph: '例：独り立ちの基準（月間目標の達成）を2か月続けて満たした' }), '', 1)}
+  ${fromHo ? '<p class="hint">強み・残課題・効果のあった支援は、引き継ぎの下書きから転記しました。必要な所だけ直してください。</p>' : ''}
+  ${field('強み', inp(`${p}.strengths`, { area: 1, rows: 2 }), '', 0)}
+  ${field('残課題', inp(`${p}.remaining`, { area: 1, rows: 2 }), '', 0)}
+  ${field('効果のあった支援', inp(`${p}.support`, { area: 1, rows: 2 }), '', 0)}
+  <div class="acts"><button type="button" class="btn" data-a="endSave" data-id="${tid}">管理を終了する</button><a class="btn ghost" href="#trainee-${tid}">やめる</a></div>
+</div>`;
+  }
+
+  /* ---------- 画面6：管理終了（保管） ---------- */
+  function viewEnded() {
+    const u = S.ui, q = (u.eq || '').trim();
+    const all = DS.trainees().filter((t) => endInfo(t.id)).map((t) => ({ t, e: endInfo(t.id) }));
+    const mons = [...new Set(all.map((x) => (x.e.end || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    const list = all.filter(({ t, e }) => (!u.er || e.reason === u.er) && (!u.em || (e.end || '').startsWith(u.em))
+      && (!q || [t.name, t.code, e.summary, e.strengths, e.remaining].join(' ').includes(q)))
+      .sort((a, b) => ((a.e.end || '') < (b.e.end || '') ? 1 : -1));
+    return `<h2>管理終了 <small>${all.length}名</small></h2>
+<p class="mut">管理を終了した新人の箱と、終了時の記録を保管しています。件数カードや未達見込みの集計には含めません。</p>
+<div class="tools">
+  <input id="eq" type="search" data-b="ui.eq" data-r="1" value="${esc(u.eq || '')}" placeholder="氏名・総評で検索" aria-label="管理終了を検索">
+  ${sel('ui.er', END_REASONS, { empty: '理由：すべて' })}
+  ${sel('ui.em', mons.map((m) => [m, ym(m)]), { empty: '終了月：すべて' })}
+</div>
+<div class="boxes">${list.map(({ t, e }) => `<a class="box" href="#trainee-${t.id}">
+  <span class="bn"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small></span>
+  <span class="sm">${md(e.end)}に終了 ${badge(reasonName(e.reason), 'plain')}</span>
+  <span class="sm mut">${esc((e.summary || '総評なし').slice(0, 40))}${(e.summary || '').length > 40 ? '…' : ''}</span>
+</a>`).join('') || (all.length ? '<p class="empty">条件に合う記録はありません。理由や終了月を「すべて」に戻してください。</p>' : '<p class="empty">管理を終了した新人はいません。新人の箱で「管理を終了する」を押すと、ここに保管されます。</p>')}</div>`;
   }
 
   function weekHistory(t, w) {
@@ -736,18 +863,19 @@ ${ws.slice().reverse().map((w) => weekHistory(t, w)).join('')}`;
     if (!r && !a && !ds.length) return '';
     const src = a ? a.snap || a.draft : null;
     return `<article class="card hist">
-  <header><b>${md(w)}の週</b> ${clsBadge(c.c)} ${r ? badge(r.status === 'done' ? '確定済み' : r.status === 'mtg' ? 'MTG中' : '準備中', 'plain') : ''}</header>
+  <header><b>${md(w)}の週</b>${r?.startedAt ? `<span class="mut sm">指導日 ${md(r.startedAt)}</span>` : ''} ${clsBadge(c.c)} ${r ? badge(r.status === 'done' ? '確定済み' : r.status === 'mtg' ? 'MTG中' : '準備中', 'plain') : ''}</header>
   ${c.c === 'focus' ? `<p class="sm">選定理由：${esc((c.reasons || []).map((k) => (REASONS.find((y) => y[0] === k) || [])[1]).filter(Boolean).join('・'))}${c.note ? '／' + esc(c.note) : ''}</p>` : ''}
-  ${a ? `<div class="h3col">
+  ${a ? `<p><b>決定</b> ${a.decisionId ? esc(S.decisions[a.decisionId].title) : '<span class="mut">未決定</span>'}</p>
+  <details class="more" data-k="h-${w}-${t.id}"${(S.ui.open || {})[`h-${w}-${t.id}`] ? ' open' : ''}><summary>詳しく（原案・指摘・決定の全文）</summary><div class="h3col">
     <div><h4>${esc(mgrName(w))}の原案</h4>${FIELDS.filter(([k]) => !blank(src?.[k])).map(([k, l]) => `<p><b>${l}</b> ${esc(src[k])}</p>`).join('') || '<p class="mut">未記入</p>'}</div>
     <div><h4>${esc(coachName(w))}の指摘</h4>${!blank(a.coach?.zure) || !blank(a.coach?.shiten) ? `<p><b>判断のズレ</b> ${esc(a.coach.zure || '—')}</p><p><b>不足している視点</b> ${esc(a.coach.shiten || '—')}</p>` : '<p class="mut">なし</p>'}</div>
     <div><h4>決定</h4>${a.decisionId ? `<p>${esc(S.decisions[a.decisionId].title)}</p><p class="mut sm">担当 ${esc(uname(S.decisions[a.decisionId].owner))}・期限 ${md(S.decisions[a.decisionId].due)}・確認日 ${md(S.decisions[a.decisionId].verifyDate)}</p>` : '<p class="mut">未決定</p>'}</div>
-  </div>` : ''}
+  </div></details>` : ''}
   ${ds.filter((d) => d.reviews?.[w]?.ok).map((d) => `<div class="rvw"><h4>行動の変化と結果（${esc(d.title.slice(0, 30))}…）</h4>${reviewSummary(d.reviews[w], w)}</div>`).join('')}
 </article>`;
   }
 
-  function handoverDraft(t, w) {
+  function hoParts(t, w) {
     const ds = decs().filter((d) => d.tid === t.id);
     const ok = ds.filter((d) => Object.values(d.reviews || {}).some((v) => v.ok && (v.effect === 'improved' || v.effect === 'partial')));
     const open = ds.filter((d) => !st(d, w).closed);
@@ -756,6 +884,10 @@ ${ws.slice().reverse().map((w) => weekHistory(t, w)).join('')}`;
     const last = ds.filter((d) => Object.values(d.reviews || {}).some((v) => v.ok)).sort((a, b) => (a.wk < b.wk ? 1 : -1))[0];
     const lastRv = last ? Object.values(last.reviews).filter((v) => v.ok).pop() : null;
     const rest = open.map((d) => st(d, w).plan).concat(!open.length && lastRv?.effect && lastRv.effect !== 'improved' ? [lastRv.rethink || last.title] : []);
+    return { ds, ok, okTitles: ok.map((d) => d.title), strengths, rest, nexts };
+  }
+  function handoverDraft(t, w) {
+    const { ds, ok, strengths, rest, nexts } = hoParts(t, w);
     const text = !ds.length ? [
       `【引き継ぎ下書き】${t.name}（入社 ${md(t.join)}）`,
       '過去の指導記録がないため、下書きできません。手で記入してください',
@@ -818,23 +950,26 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     if (id && !t) return '<p class="empty">該当する新人が見つかりません。</p>';
     const key = id || 'new';
     if (!S.ui.form || S.ui.form.key !== key) {
-      S.ui.form = t ? { key, name: t.name, join: t.join, mainId: t.mainId || '', subId: t.subId || '', orgId: t.orgId || '' }
-        : { key, name: '', join: '', mainId: rec(wk()).managerId, subId: '', orgId: '' };
+      S.ui.form = t ? { key, name: t.name, join: t.join, start: t.start || '', mainId: t.mainId || '', subId: t.subId || '', orgId: t.orgId || '' }
+        : { key, name: '', join: '', start: '', mainId: rec(wk()).managerId, subId: '', orgId: '' };
     }
     const p = 'ui.form', uo = DS.users().map((u) => [u.id, u.name]);
-    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
-<h2>${t ? esc(t.name) + 'さんの登録内容を編集' : '新人を追加'}</h2>
+    return `<div class="thead"><a class="btn ghost sm" href="#${t ? 'trainee-' + t.id : 'boxes'}">${t ? esc(t.name) + 'さんの箱に戻る' : '新人の箱の一覧に戻る'}</a></div>
+<h2>${t ? esc(t.name) + 'さんの登録内容を編集' : '新しい箱を作る'}</h2>
 <p class="mut">${REQ}の項目だけで保存できます。${OPT}の項目はあとから編集できます。</p>
 <div class="card frm">
   ${field('氏名', inp(`${p}.name`, { ph: '例：山田 太郎', x: 'autocomplete="off"' }), '', 1)}
-  ${field('入社日', inp(`${p}.join`, { type: 'date' }), '', 1)}
+  <div class="grid2">
+    ${field('入社日', inp(`${p}.join`, { type: 'date' }), '', 1)}
+    ${field('稼働開始日', inp(`${p}.start`, { type: 'date' }), '', 0)}
+  </div>
   <div class="grid3">
     ${field('主担当', sel(`${p}.mainId`, uo, { empty: '未設定', r: false }), '', 0)}
     ${field('サブ担当', sel(`${p}.subId`, uo, { empty: '未設定', r: false }), '', 0)}
     ${field('所属', sel(`${p}.orgId`, DS.orgs().map((o) => [o.id, o.name]), { empty: '未設定', r: false }), '', 0)}
   </div>
-  <p class="foot">担当者と所属は、名前ではなくIDで関連づけて保存します。試作では、このブラウザ内にだけ保存されます。</p>
-  <div class="acts"><button type="button" class="btn" data-a="saveT">${t ? '変更を保存' : '追加する'}</button><a class="btn ghost" href="#status">キャンセル</a></div>
+  <p class="foot">担当者と所属は、名前ではなくIDで関連づけて保存します。</p>
+  <div class="acts"><button type="button" class="btn" data-a="saveT">${t ? '変更を保存' : '箱を作る'}</button><a class="btn ghost" href="#${t ? 'trainee-' + t.id : 'boxes'}">やめる</a></div>
 </div>`;
   }
 
@@ -846,7 +981,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
     if (!months.includes(S.ui.tgm)) S.ui.tgm = month(wk());
     const mo = S.ui.tgm, pm = shiftM(mo, -1), mEnd = iso(new Date(+mo.slice(0, 4), +mo.slice(5), 0));
     const mgr = rec(wk()).managerId;
-    const list = DS.trainees().filter((t) => (t.mainId ? t.mainId === mgr : true) && t.join <= mEnd && !isArch(t.id))
+    const list = DS.trainees().filter((t) => (t.mainId ? t.mainId === mgr : true) && t.join <= mEnd && !isEnded(t.id))
       .sort((a, b) => a.code.localeCompare(b.code));
     if (!S.ui.tg || S.ui.tg.m !== mo) S.ui.tg = { m: mo, v: {} };
     list.forEach((t) => { if (S.ui.tg.v[t.id] === undefined) S.ui.tg.v[t.id] = DS.target(t.id, mo) ?? DS.target(t.id, pm) ?? ''; });
@@ -864,7 +999,7 @@ ${list.map(caseCard).join('') || '<p class="empty">該当する事例はあり�
   <span data-l="状態">${state}</span>
 </div>`;
     }).join('');
-    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
+    return `<div class="thead"><a class="btn ghost sm" href="#status">今週の画面に戻る</a></div>
 <h2>月間目標の設定 <small>対象者×対象月</small></h2>
 <div class="tools"><label class="inl">対象月 ${sel('ui.tgm', months.map((m) => [m, ym(m)]))}</label>
 <span class="mut sm">前月の値を初期値として入れています。変える人だけ直して、まとめて保存してください。Enterで次の人へ移動します。</span></div>
@@ -945,7 +1080,7 @@ ${R ? '<p class="hint">この週は確定済みのため編集できません。
     saveT() {
       const f = S.ui.form;
       if (!f || !demand([['ui.form.name', '氏名'], ['ui.form.join', '入社日']])) return;
-      const data = { name: f.name.trim(), join: f.join, mainId: f.mainId || '', subId: f.subId || '', orgId: f.orgId || '' };
+      const data = { name: f.name.trim(), join: f.join, start: f.start || '', mainId: f.mainId || '', subId: f.subId || '', orgId: f.orgId || '' };
       let id;
       if (f.key === 'new') {
         id = 'n' + ++S.seq;
@@ -957,23 +1092,40 @@ ${R ? '<p class="hint">この週は確定済みのため編集できません。
       }
       const w = wk(), isNew = f.key === 'new';
       S.ui.form = null; S.ui.sel = id; S.ui.mdet = false; Object.assign(S.ui, { chip: '', cls: '', concern: false, q: '' });
-      save(); go('status');
+      save(); go('trainee-' + id);
       const t = DS.trainee(id);
       const notes = [];
       if (t.join > add(w, 4)) notes.push(`入社日が選択中の週より後のため、${md(t.join)}以降の週に表示されます`);
       if (t.mainId && t.mainId !== rec(w).managerId) notes.push(`主担当が${uname(t.mainId)}のため、担当者を切り替えると表示されます`);
-      toast(`${t.name}さんを${isNew ? '追加' : '更新'}しました${notes.length ? '（' + notes.join('。') + '）' : ''}`, null, true);
+      toast(`${t.name}さんの${isNew ? '箱を作りました' : '登録内容を更新しました'}${notes.length ? '（' + notes.join('。') + '）' : ''}`, null, true);
     },
-    arch(el) {
-      const id = el.dataset.id, t = DS.trainee(id);
-      modal('アーカイブしますか？', `${t.name}さんを一覧と集計から外します。育成履歴は残り、「アーカイブを表示」から確認・一覧に戻すことができます。`, 'アーカイブする', () => {
+    openWeek(el) { S.ui.sel = el.dataset.id; S.ui.mdet = true; Object.assign(S.ui, { chip: '', cls: '', concern: false, q: '' }); save(); go('status'); },
+    addMemo(el) {
+      const tid = el.dataset.id, txt = String(getP(`ui.memo.${tid}`) || '').trim();
+      if (!txt) { demand([[`ui.memo.${tid}`, 'メモ']]); return; }
+      (S.master.memos[tid] = S.master.memos[tid] || []).push({ at: nowIso(), text: txt });
+      setP(`ui.memo.${tid}`, ''); save(); render(); toast('メモを追記しました');
+    },
+    endSave(el) {
+      const tid = el.dataset.id, t = DS.trainee(tid), f = S.ui.endf;
+      if (!f || !demand([['ui.endf.end', '管理終了日'], ['ui.endf.reason', '終了の理由'], ['ui.endf.summary', '総評']])) return;
+      modal('管理を終了しますか？', `${t.name}さんを「今週」「週次MTG」「新人の箱」の一覧と件数から外し、「管理終了」に保管します。あとから「管理に戻す」で戻せます。`, '管理を終了する', () => {
         const snap = JSON.stringify(S);
-        S.master.archived[id] = { at: TODAY, wk: wk() };
-        S.ui.mdet = false; S.ui.sel = null; save(); render();
-        toast(`${t.name}さんをアーカイブしました`, () => restore(snap));
+        S.master.ended[tid] = { start: f.start || '', end: f.end, reason: f.reason, summary: f.summary.trim(), strengths: (f.strengths || '').trim(), remaining: (f.remaining || '').trim(), support: (f.support || '').trim(), final: finalLine(t), at: nowIso() };
+        if ((f.start || '') !== (t.start || '')) { if (S.master.added[tid]) S.master.added[tid].start = f.start; else S.master.edits[tid] = Object.assign(S.master.edits[tid] || {}, { start: f.start }); }
+        S.ui.endf = null; if (S.ui.sel === tid) S.ui.sel = null; S.ui.mdet = false;
+        save(); go('ended');
+        toast(`${t.name}さんの管理を終了しました`, () => restore(snap), true);
       });
     },
-    unarch(el) { const t = DS.trainee(el.dataset.id); delete S.master.archived[el.dataset.id]; save(); render(); toast(`${t.name}さんを一覧に戻しました`); },
+    unend(el) {
+      const tid = el.dataset.id, t = DS.trainee(tid);
+      modal('管理に戻しますか？', `${t.name}さんを「今週」「週次MTG」「新人の箱」の一覧と件数に戻します。終了時の記録は消えます。`, '管理に戻す', () => {
+        const snap = JSON.stringify(S);
+        delete S.master.ended[tid]; save(); go('trainee-' + tid);
+        toast(`${t.name}さんを管理に戻しました`, () => restore(snap), true);
+      });
+    },
     qadd(el) {
       const path = el.dataset.p, v = el.dataset.v, cur = String(getP(path) || '');
       if (!cur.includes(v)) setP(path, cur.trim() ? cur.trim().replace(/[。．.、\s]+$/, '') + '。' + v : v);
@@ -1238,12 +1390,13 @@ ${R ? '<p class="hint">この週は確定済みのため編集できません。
     if (h.startsWith('trainee-')) { view = 'trainee'; vtid = h.slice(8); }
     else if (h === 'add-trainee') { view = 'form'; vtid = null; }
     else if (h.startsWith('edit-')) { view = 'form'; vtid = h.slice(5); }
-    else view = ['status', 'mtg', 'cases', 'targets', 'forecasts'].includes(h) ? h : 'status';
+    else if (h.startsWith('end-')) { view = 'endform'; vtid = h.slice(4); }
+    else view = ['status', 'mtg', 'cases', 'targets', 'forecasts', 'boxes', 'ended'].includes(h) ? h : 'status';
   }
   function go(v) { if (location.hash === '#' + v) render(); else location.hash = v; }
   function render() {
     const act = document.activeElement, aid = act && act.id, ss = act && act.selectionStart, se = act && act.selectionEnd;
-    const V = { mtg: viewMtg, cases: viewCases, trainee: () => viewTrainee(vtid), form: () => viewForm(vtid), targets: viewTargets, forecasts: viewForecasts };
+    const V = { mtg: viewMtg, cases: viewCases, trainee: () => viewTrainee(vtid), form: () => viewForm(vtid), targets: viewTargets, forecasts: viewForecasts, boxes: viewBoxes, ended: viewEnded, endform: () => viewEndForm(vtid) };
     const inner = (V[view] || viewStatus)();
     document.getElementById('app').innerHTML = shell(inner);
     paintSave();

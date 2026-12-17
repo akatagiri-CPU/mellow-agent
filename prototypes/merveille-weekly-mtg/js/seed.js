@@ -45,7 +45,7 @@
     const [code, name, join, tg, rate, prod, face, inHome, sub] = r;
     const id = 't' + String(i + 1).padStart(2, '0');
     trainees.push({
-      id, code, name, join, orgId: 'o1', mainId: 'u2', subId: sub,
+      id, code, name, join, start: (() => { const d = new Date(join + 'T00:00'); d.setDate(d.getDate() + 14); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(), orgId: 'o1', mainId: 'u2', subId: sub,
       next: code === 'A' ? '同行でのトーク確認' : '週次面談', nextDue: '2026-12-18',
       kpi: { label: '宅内商談率', std: 0.05, provisional: true },
     });
@@ -352,6 +352,6 @@
       },
     };
 
-    return { v: 1, seq: 10, weeks, analyses, decisions, cases, ui: {}, master: { added: {}, edits: {}, targets: {}, archived: {} } };
+    return { v: 1, seq: 10, weeks, analyses, decisions, cases, ui: {}, master: { added: {}, edits: {}, targets: {}, archived: {}, ended: {}, memos: {} } };
   };
 })();
