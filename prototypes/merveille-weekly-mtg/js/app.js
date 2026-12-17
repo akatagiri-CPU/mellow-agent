@@ -1,0 +1,949 @@
+/* 新人育成・週次MTG 試作版 画面ロジック */
+(function () {
+  'use strict';
+  const MV = window.MV, DS = MV.DataSource, Store = MV.Store;
+
+  /* ---------- 定数 ---------- */
+  const EXEC = { notStarted: '未着手', partial: '一部実行', done: '実行済' };
+  const EFF = { pending: '検証待ち', improved: '改善あり', partial: '一部改善', none: '改善なし', hold: '判断保留' };
+  const EFF_C = { pending: 'warn', improved: 'good', partial: 'good', none: 'bad', hold: 'warn' };
+  const CLS = { normal: '通常管理', watch: '要注意', focus: '重点管理' };
+  const REASONS = [
+    ['under', '月末着地が目標未満'], ['assist', '先輩の補助への依存'], ['volume', '行動量の不足'],
+    ['skill', '商談の進め方'], ['habit', '定着・意欲面'], ['other', 'その他'],
+  ];
+  const FIELDS = [
+    ['gap', '現状と理想の差', '何がどれだけ足りないか（既存の数値は上に表示済み）'],
+    ['hyp', '原因の仮説', 'どこでつまずいていると考えたか'],
+    ['evid', '定量・定性の根拠', 'どの数字に差があり、現場で何を見聞きしたか。未観察なら確認方法を記入'],
+    ['plan', '改善施策', '誰が、どの場面で、何をどう教えるか'],
+    ['expect', '期待する変化と期限', 'いつまでに、どんな行動や数値になればよいか'],
+    ['verify', '効果検証・再改善', '前回施策の結果と次の判断'],
+  ];
+  const DRAFT_REQ = ['gap', 'hyp', 'evid', 'plan', 'expect'];
+  const STEPS = [
+    ['s1', 3, '前週の決定事項'], ['s2', 3, '全員の着地予測'], ['s3', 15, '重点対象の分析'],
+    ['s4', 3, '教育事例'], ['s5', 3, '振り返り'], ['s6', 3, '合意事項'],
+  ];
+
+  /* ---------- 小道具 ---------- */
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pd = (s) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const add = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
+  const WD = '日月火水木金土';
+  const md = (s) => { if (!s) return '—'; const d = pd(s); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+  const hm = (s) => (s ? s.slice(11, 16) : '');
+  const month = (wk) => wk.slice(0, 7);
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const f1 = (v) => (v == null ? null : r1(v).toFixed(1));
+  const sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(r1(v)).toFixed(1);
+  const nowIso = () => { const d = new Date(); return iso(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const TODAY = iso(new Date());
+  const blank = (v) => v == null || String(v).trim() === '';
+  const uname = (id) => (DS.user(id) || {}).name || '未設定';
+  const pct = (a, b) => (a == null || !b ? null : (a / b) * 100);
+
+  /* ---------- 状態 ---------- */
+  let S = Store.load();
+  if (!S || S.v !== 1) S = MV.initialState();
+  const WEEKS = DS.weeks();
+  const CUR = WEEKS.filter((w) => w <= TODAY).pop() || WEEKS[0];
+  S.ui = Object.assign({ week: CUR, sel: null, chip: '', cls: '', concern: false, q: '', mdet: false, scroll: 0, step: null, ftid: null, cq: '', cout: '' }, S.ui || {});
+  if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
+  let view = 'status', vtid = null;
+
+  const wk = () => S.ui.week;
+  const idx = (w) => WEEKS.indexOf(w);
+  const prevW = (w) => WEEKS[idx(w) - 1] || null;
+  const nextW = (w) => WEEKS[idx(w) + 1] || null;
+  const refDate = (w) => add(w, 3); // MTG実施日（木）を基準日とする
+  const relLabel = (w) => (w === CUR ? '今週' : w === prevW(CUR) ? '前週' : w === nextW(CUR) ? '翌週' : '');
+
+  function rec(w) {
+    if (!S.weeks[w]) {
+      const as = DS.assignments()[0];
+      S.weeks[w] = { status: 'prep', managerId: as.managerId, coachId: as.coachId, participants: [as.coachId, as.managerId], forecasts: {}, cls: {}, done: {}, reflection: {} };
+    }
+    return S.weeks[w];
+  }
+  const ro = (w) => rec(w).status === 'done';
+  const mgrName = (w) => uname(rec(w).managerId);
+  const coachName = (w) => uname(rec(w).coachId);
+
+  function getP(path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), S); }
+  function setP(path, val) {
+    const ks = path.split('.'); let o = S;
+    ks.slice(0, -1).forEach((k) => { if (o[k] == null || typeof o[k] !== 'object') o[k] = {}; o = o[k]; });
+    o[ks[ks.length - 1]] = val;
+  }
+
+  /* ---------- 計算 ---------- */
+  function refF(m) {
+    if (!m || m.cum == null || m.worked == null || m.planned == null || m.worked <= 0) return null;
+    return (m.cum / m.worked) * m.planned;
+  }
+  function fcVal(tid, w) {
+    const f = (S.weeks[w] || {}).forecasts?.[tid];
+    if (f && !blank(f.value) && !isNaN(+f.value)) return +f.value;
+    return null;
+  }
+  function trainees(w) {
+    const r = rec(w);
+    const as = DS.assignments().filter((a) => a.managerId === r.managerId && a.from <= add(w, 4) && (!a.to || a.to >= w));
+    const ids = new Set(as.flatMap((a) => a.traineeIds));
+    return DS.trainees().filter((t) => ids.has(t.id) && t.join <= add(w, 4) && DS.metric(t.id, w) !== undefined);
+  }
+  const days = (t, w) => Math.floor((pd(refDate(w)) - pd(t.join)) / 86400000);
+  const handover = (t, w) => days(t, w) >= 80;
+  function cls(tid, w) { const c = (S.weeks[w] || {}).cls?.[tid]; return Object.assign({ c: 'normal' }, c || {}); }
+
+  function row(t, w) {
+    const m = DS.metric(t.id, w), tg = DS.target(t.id, month(w));
+    const ref = refF(m), fv = fcVal(t.id, w);
+    const use = fv != null ? fv : ref != null ? r1(ref) : null;
+    const gap = use != null && tg != null ? use - tg : null;
+    const pw = prevW(w);
+    let wow = null, wowNote = '';
+    if (!pw || !DS.metric(t.id, pw)) wowNote = '前週なし';
+    else if (month(pw) !== month(w)) wowNote = '月替わり';
+    else {
+      const pf = fcVal(t.id, pw) ?? (refF(DS.metric(t.id, pw)) != null ? r1(refF(DS.metric(t.id, pw))) : null);
+      if (pf != null && use != null) wow = use - pf; else wowNote = '算出不可';
+    }
+    const c = cls(t.id, w);
+    const auto = gap != null && gap < 0;
+    return { t, m, tg, ref, fv, use, gap, wow, wowNote, c, auto, cand: auto || !!c.concern, prod: m ? m.prod : null, months: (days(t, w) / 30.44).toFixed(1) };
+  }
+
+  /* 決定事項の、週 w 時点の状態（同じ決定に経過を追記していく） */
+  function st(d, w) {
+    const s = { exec: 'notStarted', effect: 'pending', due: d.due, plan: d.title, closed: false, cur: null, closedWk: null };
+    Object.keys(d.reviews || {}).sort().forEach((k) => {
+      if (k > w) return;
+      const v = d.reviews[k];
+      if (k === w) { s.cur = v; if (v.exec) s.exec = v.exec; if (v.effect) s.effect = v.effect; return; }
+      if (!v.ok) return;
+      s.exec = v.exec || s.exec; s.effect = v.effect || s.effect;
+      if (v.resched) s.due = v.resched;
+      if (v.newPlan) { s.plan = v.newPlan; s.exec = 'notStarted'; s.effect = 'pending'; if (v.newDue) s.due = v.newDue; }
+      if (v.close) { s.closed = true; s.closedWk = k; }
+    });
+    return s;
+  }
+  const decs = () => Object.values(S.decisions);
+  const carried = (w) => decs().filter((d) => d.wk < w && !st(d, w).closed);
+  const openAt = (w) => decs().filter((d) => d.wk <= w && !st(d, w).closed);
+  const isOver = (d, w) => { const s = st(d, w); return s.exec !== 'done' && s.due && s.due < refDate(w); };
+  const isWait = (d, w) => { const s = st(d, w); return s.exec === 'done' && s.effect === 'pending'; };
+
+  function analysis(w, tid) {
+    const id = `${w}:${tid}`;
+    if (!S.analyses[id]) S.analyses[id] = { wk: w, tid, draft: {}, coach: {}, final: {}, dec: { owner: rec(w).managerId }, decisionId: null };
+    const a = S.analyses[id];
+    if (rec(w).status !== 'prep' && !a.snap) lockDraft(a);
+    return a;
+  }
+  function lockDraft(a) {
+    a.snap = JSON.parse(JSON.stringify(a.draft || {}));
+    a.snapAt = nowIso();
+    FIELDS.forEach(([k]) => { if (blank(a.final[k])) a.final[k] = a.snap[k] || ''; });
+  }
+  const draftDone = (a) => DRAFT_REQ.every((k) => !blank((a.snap || a.draft)[k]));
+  const prevAnalysis = (tid, w) => Object.values(S.analyses).filter((a) => a.tid === tid && a.wk < w && (a.decisionId || a.snap)).sort((a, b) => (a.wk < b.wk ? 1 : -1))[0] || null;
+  const lastDecision = (tid, w) => decs().filter((d) => d.tid === tid && d.wk < w).sort((a, b) => (a.wk < b.wk ? 1 : -1))[0] || null;
+
+  function focusIds(w) { return trainees(w).filter((t) => cls(t.id, w).c === 'focus').map((t) => t.id); }
+
+  function prep(w) {
+    const ts = trainees(w);
+    const fc = ts.filter((t) => fcVal(t.id, w) != null).length;
+    const fids = focusIds(w);
+    const dr = fids.filter((id) => draftDone(S.analyses[`${w}:${id}`] || { draft: {} })).length;
+    return { fc, total: ts.length, focus: fids.length, dr };
+  }
+
+  function stepDone(k, w) {
+    const r = rec(w);
+    if (k === 's1') return carried(w).every((d) => d.reviews?.[w]?.ok);
+    if (k === 's3') return focusIds(w).every((id) => (S.analyses[`${w}:${id}`] || {}).decisionId);
+    if (k === 's6') return r.status === 'done';
+    return !!r.done[k];
+  }
+  const firstOpen = (w) => (STEPS.find(([k]) => !stepDone(k, w)) || STEPS[5])[0];
+
+  /* ---------- 保存 ---------- */
+  let saveTimer = null, saveState = Store.memoryOnly ? 'mem' : 'saved', savedAt = '';
+  function save() {
+    saveState = 'saving'; paintSave();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, 350);
+  }
+  function doSave() {
+    try { Store.save(S); saveState = 'saved'; savedAt = nowIso(); }
+    catch (e) { saveState = Store.memoryOnly ? 'mem' : 'fail'; }
+    paintSave();
+  }
+  function paintSave() {
+    const el = document.getElementById('save');
+    if (!el) return;
+    el.className = 'save ' + saveState;
+    el.innerHTML = saveState === 'saving' ? '保存中…'
+      : saveState === 'saved' ? `保存済み${savedAt ? ' ' + hm(savedAt) : ''}`
+      : saveState === 'mem' ? 'このブラウザでは保存できません（再読込で消えます）'
+      : '保存に失敗しました <button class="btn sm" data-a="retry">再試行</button>';
+  }
+
+  /* ---------- 共通部品 ---------- */
+  const pid = (p) => 'f_' + p.replace(/[^\w]/g, '_');
+  function inp(path, o = {}) {
+    const v = getP(path) ?? '';
+    const at = `id="${pid(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : ''}${o.r ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}`;
+    if (o.area) return `<textarea ${at} rows="${o.rows || 2}" placeholder="${esc(o.ph || '')}">${esc(v)}</textarea>`;
+    return `<input ${at} type="${o.type || 'text'}" ${o.num ? 'inputmode="decimal" step="0.1"' : ''} value="${esc(v)}" placeholder="${esc(o.ph || '')}">`;
+  }
+  function sel(path, opts, o = {}) {
+    const v = getP(path) ?? '';
+    return `<select id="${pid(path)}" data-b="${esc(path)}"${o.r !== false ? ' data-r="1"' : ''}${o.dis ? ' disabled' : ''}>${o.empty ? `<option value="">${esc(o.empty)}</option>` : ''}${opts.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  }
+  const field = (label, ctl, hint) => `<label class="fld"><span>${label}</span>${ctl}${hint ? `<small>${hint}</small>` : ''}</label>`;
+  const badge = (txt, c) => `<span class="bd ${c || ''}">${esc(txt)}</span>`;
+  const clsBadge = (c) => badge(CLS[c] || CLS.normal, c === 'focus' ? 'focus' : c === 'watch' ? 'warn' : 'plain');
+  const users = () => DS.users().map((u) => [u.id, u.name]);
+  const missing = (txt) => `<span class="na">${esc(txt)}</span>`;
+  function rateLine(t, m) {
+    if (!m || m.face == null || m.inHome == null) return '';
+    const p = pct(m.inHome, m.face);
+    const std = t.kpi?.std != null ? t.kpi.std * 100 : null;
+    const d = std != null && p != null ? p - std : null;
+    return `${esc(t.kpi.label)} ${p.toFixed(1)}%（対面${m.face}件・宅内${m.inHome}件）${std != null ? `／${t.kpi.provisional ? '仮の' : ''}基準${std}%${d != null ? `・差${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}pt` : ''}` : ''}`;
+  }
+
+  /* ---------- 画面：外枠 ---------- */
+  function shell(inner) {
+    const tabs = [['status', '今週の育成状況'], ['mtg', '週次MTG'], ['cases', '教育事例集']];
+    return `
+<header class="hd"><div class="wrap hdin">
+  <div class="brand">研修管理 <small>新人育成・週次MTG 試作版</small></div>
+  <nav class="gnav" aria-label="既存メニュー">
+    <span class="dim" title="既存機能（この試作には含みません）">新人一覧</span>
+    <span class="on">稼働開始後</span>
+    <span class="dim" title="既存機能（この試作には含みません）">進捗マップ</span>
+  </nav>
+</div></header>
+<div class="notice"><div class="wrap ntin">
+  <span>試作版：架空データのみ。入力内容はこのブラウザ内に自動保存され、他の端末・他の人とは共有されません。</span>
+  <span class="nr"><span id="save" class="save"></span><button class="btn sm ghost" data-a="reset">デモを初期化</button></span>
+</div></div>
+<nav class="snav"><div class="wrap">${tabs.map(([k, l]) => `<a href="#${k}" class="${view === k || (k === 'status' && view === 'trainee') ? 'on' : ''}">${l}</a>`).join('')}</div></nav>
+<main class="wrap">${inner}</main>
+<div id="modal"></div>`;
+  }
+
+  function weekBar(extra) {
+    const w = wk(), r = rec(w), p = prep(w);
+    const status = r.status === 'done' ? badge(`確定済み ${md(r.confirmedAt)} ${hm(r.confirmedAt)}`, 'good')
+      : r.status === 'mtg' ? badge('MTG中', 'focus')
+      : badge(`準備中：着地予測 ${p.fc}/${p.total}名・原案 ${p.dr}/${p.focus}名`, p.fc === p.total && p.dr === p.focus ? 'good' : 'warn');
+    return `<div class="wbar">
+  <div class="wsel">
+    <button class="btn ghost ic" data-a="week" data-d="-1" ${prevW(w) ? '' : 'disabled'} aria-label="前の週">‹</button>
+    <select id="weekSel" data-a2="weeksel" aria-label="対象週">${WEEKS.map((x) => `<option value="${x}"${x === w ? ' selected' : ''}>${md(x)}〜${md(add(x, 4))}${relLabel(x) ? '（' + relLabel(x) + '）' : ''}</option>`).join('')}</select>
+    <button class="btn ghost ic" data-a="week" data-d="1" ${nextW(w) ? '' : 'disabled'} aria-label="次の週">›</button>
+  </div>
+  <div class="wmeta">
+    <label class="inl">担当者 ${sel(`weeks.${w}.managerId`, DS.users().filter((u) => u.role === 'manager').map((u) => [u.id, u.name]), { dis: ro(w) })}</label>
+    <span>${status}</span>
+  </div>
+  <div class="wact">${extra || ''}</div>
+</div>`;
+  }
+
+  function mtgButtons(w) {
+    const r = rec(w);
+    if (r.status === 'done') return `<a class="btn" href="#mtg">確定した記録を見る</a>`;
+    if (r.status === 'mtg') return `<a class="btn" href="#mtg">MTGを再開</a>`;
+    return `<button class="btn ghost" data-a="continuePrep">準備を続ける</button><button class="btn" data-a="startMtg">MTGを開始</button>`;
+  }
+
+  /* ---------- 画面1：今週の育成状況 ---------- */
+  function viewStatus() {
+    const w = wk(), r = rec(w);
+    const rows = trainees(w).map((t) => row(t, w));
+    const ds = openAt(w);
+    const cnt = {
+      under: rows.filter((x) => x.auto).length,
+      focus: rows.filter((x) => x.c.c === 'focus').length,
+      wait: ds.filter((d) => isWait(d, w)).length,
+      over: ds.filter((d) => isOver(d, w)).length,
+      unentered: rows.filter((x) => x.fv == null).length,
+    };
+    const has = (fn) => new Set(ds.filter(fn).map((d) => d.tid));
+    const waitT = has((d) => isWait(d, w)), overT = has((d) => isOver(d, w));
+    const selfN = (fn) => ds.filter((d) => !d.tid && fn(d)).length;
+    const u = S.ui;
+    let list = rows.filter((x) => {
+      if (u.chip === 'under' && !x.auto) return false;
+      if (u.chip === 'focus' && x.c.c !== 'focus') return false;
+      if (u.chip === 'wait' && !waitT.has(x.t.id)) return false;
+      if (u.chip === 'over' && !overT.has(x.t.id)) return false;
+      if (u.chip === 'unentered' && x.fv != null) return false;
+      if (u.cls && x.c.c !== u.cls) return false;
+      if (u.concern && !x.c.concern) return false;
+      if (u.q) { const q = u.q.trim(); const names = [x.t.name, x.t.code, uname(x.t.mainId), uname(x.t.subId)].join(' '); if (q && !names.includes(q)) return false; }
+      return true;
+    });
+    list.sort((a, b) => (a.prod == null) - (b.prod == null) || (a.prod ?? 0) - (b.prod ?? 0) || a.t.code.localeCompare(b.t.code));
+    if (!u.sel || !rows.find((x) => x.t.id === u.sel)) u.sel = (list[0] || rows[0] || {}).t?.id || null;
+    const cur = rows.find((x) => x.t.id === u.sel);
+    const bulk = rows.filter((x) => x.fv == null && x.ref != null).length;
+    const chip = (k, label, n, unit, note) => `<button class="chip ${k}${u.chip === k ? ' on' : ''}" data-a="chip" data-k="${k}" aria-pressed="${u.chip === k}"><b>${n}</b>${unit}<span>${label}${note || ''}</span></button>`;
+    const focusNote = cnt.focus > 3 ? '（目安2〜3名を超えています）' : '（目安2〜3名）';
+
+    return `${weekBar(mtgButtons(w))}
+<div class="chips">
+  ${chip('under', '未達見込み', cnt.under, '名')}
+  ${chip('focus', '重点選定済み', cnt.focus, '名', `<em>${focusNote}</em>`)}
+  ${chip('wait', '検証待ち', cnt.wait, '件', selfN((d) => isWait(d, w)) ? `<em>（うち${esc(mgrName(w))}自身 ${selfN((d) => isWait(d, w))}件）</em>` : '')}
+  ${chip('over', '期限超過', cnt.over, '件', selfN((d) => isOver(d, w)) ? `<em>（うち${esc(mgrName(w))}自身 ${selfN((d) => isOver(d, w))}件）</em>` : '')}
+  ${chip('unentered', '着地予測 未入力', cnt.unentered, '名')}
+</div>
+<div class="split${u.mdet ? ' mdet' : ''}">
+  <section class="lst" aria-label="新人一覧">
+    <div class="tools">
+      <input id="q" type="search" data-b="ui.q" data-r="1" value="${esc(u.q)}" placeholder="氏名・担当者で検索" aria-label="検索">
+      ${sel('ui.cls', Object.entries(CLS), { empty: '管理区分：すべて' })}
+      <label class="ck"><input type="checkbox" id="concernF" data-b="ui.concern" data-r="1"${u.concern ? ' checked' : ''}> 課題ありのみ</label>
+      ${u.chip || u.cls || u.concern || u.q ? '<button class="btn sm ghost" data-a="clearF">絞り込み解除</button>' : ''}
+    </div>
+    ${bulk && !ro(w) ? `<div class="bulk"><span>参考値がある未入力者 ${bulk}名</span><button class="btn sm ghost" data-a="bulk">参考値をそのまま着地予測にする</button></div>` : ''}
+    <div class="tbl" role="table">
+      <div class="th" role="row"><span>氏名</span><span>入社後</span><span>${esc(DS.productivity.label)}</span><span>月間目標</span><span>月末着地予測（目標差）</span><span>前週比</span><span>管理区分</span></div>
+      ${list.map((x) => listRow(x, w)).join('') || '<p class="empty">条件に合う新人はいません。</p>'}
+    </div>
+    <p class="foot">並び順：${esc(DS.productivity.label)}の低い順（未連携は末尾）。${esc(DS.productivity.label)}の定義・単位は未確認のため、表示値は${esc(DS.sourceLabel)}です。</p>
+  </section>
+  <aside class="det" aria-label="詳細">${cur ? detail(cur, w) : '<p class="empty">新人を選んでください。</p>'}</aside>
+</div>`;
+  }
+
+  function listRow(x, w) {
+    const t = x.t, on = S.ui.sel === t.id;
+    const fc = x.use == null ? missing(x.ref == null && x.fv == null ? '未算出' : '未入力')
+      : `<b>${f1(x.use)}</b>件${x.fv == null ? '<small class="mut">（参考値・未確認）</small>' : ''}${x.gap != null ? ` <span class="${x.gap < 0 ? 'neg' : 'pos'}">${sgn(x.gap)}</span>` : ''}`;
+    const tags = [
+      x.auto && x.c.c !== 'focus' ? badge('未達見込み', 'warn') : '',
+      x.c.concern ? badge('課題あり', 'warn') : '',
+      handover(t, w) ? badge('引き継ぎ候補', 'plain') : '',
+      x.cand && x.c.c === 'normal' && x.c.next ? badge(`次回確認 ${md(x.c.next)}`, 'plain') : '',
+    ].join('');
+    return `<button class="tr${on ? ' on' : ''}" role="row" data-a="pick" data-id="${t.id}">
+  <span class="nm" data-l="氏名"><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}</small>${tags ? `<span class="tags">${tags}</span>` : ''}</span>
+  <span data-l="入社後">${x.months}ヶ月</span>
+  <span data-l="${esc(DS.productivity.label)}">${x.prod == null ? missing('未連携') : esc(x.prod.toFixed(2))}</span>
+  <span data-l="月間目標">${x.tg == null ? missing('未設定') : x.tg + '件'}</span>
+  <span data-l="着地（目標差）">${fc}</span>
+  <span data-l="前週比">${x.wow == null ? `<small class="mut">${x.wowNote}</small>` : `<span class="${x.wow < 0 ? 'neg' : x.wow > 0 ? 'pos' : ''}">${sgn(x.wow)}</span>`}</span>
+  <span data-l="管理区分">${clsBadge(x.c.c)}</span>
+</button>`;
+  }
+
+  function detail(x, w) {
+    const t = x.t, m = x.m, p = `weeks.${w}`, R = ro(w), c = x.c, mg = mgrName(w);
+    const fpath = `${p}.forecasts.${t.id}`;
+    const ref = x.ref != null ? f1(x.ref) : null;
+    const differs = x.fv != null && ref != null && Math.abs(x.fv - +ref) >= 0.05;
+    const reasons = c.reasons || [];
+    return `<button class="btn ghost sm back" data-a="back">‹ 一覧に戻る</button>
+<div class="dhead">
+  <h2>${esc(t.name)} <small>新人${esc(t.code)}</small></h2>
+  <p class="mut">入社 ${md(t.join)}・入社後${x.months}ヶ月 ・ 主担当 ${esc(uname(t.mainId))} ・ サブ担当 ${esc(uname(t.subId))}</p>
+  <a class="lnk" href="#trainee-${t.id}">育成履歴を見る</a> ${badge('管理者限定', 'lock')}
+  ${handover(t, w) ? `<p class="hint">入社から約3ヶ月です。育成履歴に引き継ぎの下書きがあります。</p>` : ''}
+</div>
+<dl class="kv">
+  <div><dt>${esc(DS.productivity.label)}</dt><dd>${x.prod == null ? missing('未連携') : x.prod.toFixed(2)}</dd></div>
+  <div><dt>月間目標（${+month(w).slice(5)}月）</dt><dd>${x.tg == null ? missing('未設定') : x.tg + '件'}</dd></div>
+  <div><dt>当月累計獲得</dt><dd>${m?.cum == null ? missing('未連携') : m.cum + '件'}</dd></div>
+  <div><dt>実稼働／予定</dt><dd>${m?.worked == null ? missing('未連携') : m.worked + '日'}／${m?.planned == null ? missing('未連携') : m.planned + '日'}</dd></div>
+  <div class="w2"><dt>月末着地の参考値</dt><dd>${ref == null ? missing('未算出（日報の値が揃っていません）') : `<b>${ref}件</b> <small class="mut">＝ 当月累計${m.cum} ÷ 実稼働${m.worked}日 × 予定${m.planned}日</small>`}</dd></div>
+  ${rateLine(t, m) ? `<div class="w2"><dt>前週の行動指標</dt><dd>${esc(rateLine(t, m))}</dd></div>` : ''}
+</dl>
+<p class="src">日報の値：${DS.linked ? '連携済み' : '未連携（' + esc(DS.sourceLabel) + '）'}${m?.updatedAt ? `・取得 ${md(m.updatedAt)} ${hm(m.updatedAt)}` : ''}</p>
+
+<h3>月末着地予測 <small>${esc(mg)}の見込み</small></h3>
+<div class="row">
+  ${field('着地予測（件）', inp(`${fpath}.value`, { num: 1, type: 'number', r: 1, dis: R, ph: ref ?? '' }))}
+  ${!R && ref != null && x.fv == null ? `<button class="btn ghost sm" data-a="useRef" data-id="${t.id}">参考値 ${ref}件を採用</button>` : ''}
+</div>
+${differs ? field('参考値と変えた根拠（一言）', inp(`${fpath}.reason`, { dis: R, ph: '例：月末に研修日が入る' })) : ''}
+
+<h3>管理区分</h3>
+<div class="seg" role="radiogroup">${Object.entries(CLS).map(([k, l]) => `<button class="${c.c === k ? 'on' : ''}" data-a="setCls" data-id="${t.id}" data-c="${k}" role="radio" aria-checked="${c.c === k}" ${R ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+<label class="ck"><input type="checkbox" id="${pid(`${p}.cls.${t.id}.concern`)}" data-b="${p}.cls.${t.id}.concern" data-r="1" ${c.concern ? 'checked' : ''} ${R ? 'disabled' : ''}> ${esc(mg)}が課題ありと判断（達成見込みでも重点候補にする）</label>
+<p class="cand">${x.auto ? badge('自動候補', 'warn') + ' 月末着地が目標未満' : x.c.concern ? badge(`${mg}の判断で候補`, 'warn') : '重点候補ではありません'}</p>
+${c.c === 'focus' ? `
+  <h4>選定理由</h4>
+  <div class="rs">${REASONS.map(([k, l]) => `<button class="tog${reasons.includes(k) ? ' on' : ''}" data-a="reason" data-id="${t.id}" data-k="${k}" aria-pressed="${reasons.includes(k)}" ${R ? 'disabled' : ''}>${l}</button>`).join('')}</div>
+  ${field('補足（任意）', inp(`${p}.cls.${t.id}.note`, { dis: R, ph: '例：先輩が同席しないと商談を進められない' }))}
+  <button class="btn" data-a="goDraft" data-id="${t.id}">${rec(w).status === 'prep' ? '原案を記入する' : '分析を開く'}</button>`
+  : c.c === 'watch' ? `
+  <div class="row">${field('次回確認日', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }))}</div>
+  ${field('短いメモ', inp(`${p}.cls.${t.id}.memo`, { dis: R }))}`
+  : x.cand ? `<div class="row">${field('次に確認する日（任意）', inp(`${p}.cls.${t.id}.next`, { type: 'date', dis: R }), '今週は重点にしない場合も、確認日を残せます')}</div>`
+  : `<p class="mut">通常管理のため、詳細の入力は不要です。</p>`}`;
+  }
+
+  /* ---------- 画面2：週次MTG ---------- */
+  function viewMtg() {
+    const w = wk(), r = rec(w);
+    if (!S.ui.step || !STEPS.find(([k]) => k === S.ui.step)) S.ui.step = firstOpen(w);
+    const step = S.ui.step;
+    const mode = r.status === 'done' ? '確定後' : r.status === 'mtg' ? 'MTG中' : '事前準備';
+    const next = nextAction(w, step);
+    const extra = r.status === 'prep' ? `<button class="btn" data-a="startMtg">MTGを開始</button>`
+      : r.status === 'mtg' ? `<span class="mut">開始 ${hm(r.startedAt)}・経過 <b id="elapsed">${elapsed(r)}</b>分／30分</span>`
+      : `<button class="btn ghost" data-a="reopen">修正する</button>`;
+    return `${weekBar(extra)}
+<div class="mode ${r.status}">${esc(mode)}<span>参加者：${(r.participants || []).map(uname).map(esc).join('・')}</span></div>
+<ol class="steps">${STEPS.map(([k, min, l], i) => `<li><button class="${k === step ? 'on' : ''}${stepDone(k, w) ? ' ok' : ''}" data-a="step" data-k="${k}"><i>${stepDone(k, w) ? '✓' : i + 1}</i><span>${k === 's5' ? esc(mgrName(w)) + 'の' : ''}${l}</span><small>${min}分</small></button></li>`).join('')}</ol>
+${next ? `<p class="next"><b>次の操作</b>${esc(next)}</p>` : ''}
+<section class="stepc">${({ s1, s2, s3, s4, s5, s6 })[step](w)}</section>`;
+  }
+  function elapsed(r) { if (!r.startedAt) return 0; return Math.max(0, Math.round((Date.now() - new Date(r.startedAt).getTime()) / 60000)); }
+
+  function nextAction(w, step) {
+    const r = rec(w);
+    if (r.status === 'done') return '';
+    if (step === 's1') { const d = carried(w).find((d) => !d.reviews?.[w]?.ok); return d ? `「${d.title.slice(0, 24)}…」の実行結果と効果を記録する` : '前週の決定事項は確認済みです。次の段階へ進んでください'; }
+    if (step === 's2') return r.done.s2 ? '確認済みです' : '前週からの変化と重点対象の選定理由を確認し、「確認した」を押す';
+    if (step === 's3') {
+      const ids = focusIds(w);
+      if (!ids.length) return '今週の重点対象はいません。次の段階へ進んでください';
+      if (r.status === 'prep') { const id = ids.find((id) => !draftDone(analysis(w, id))); return id ? `${DS.trainee(id).name}さんの原案を記入する` : '原案はそろっています。MTGを開始してください'; }
+      const id = ids.find((id) => !analysis(w, id).decisionId);
+      return id ? `${DS.trainee(id).name}さんの最終決定を入力し、「この施策で決定」を押す` : '全員の施策を決定済みです';
+    }
+    if (step === 's4') return r.done.s4 ? '記録済みです' : '新しい発見があれば「事例に残す」、なければ「今週は該当なし」を押す';
+    if (step === 's5') return r.done.s5 ? '保存済みです' : '3項目を記入して「振り返りを保存」を押す';
+    if (step === 's6') return '担当・期限・完了条件・検証日を確認して「合意事項を確定」を押す';
+    return '';
+  }
+
+  function stepNav(w, k) {
+    const i = STEPS.findIndex(([x]) => x === k);
+    const nx = STEPS[i + 1];
+    return `<div class="snext">${i > 0 ? `<button class="btn ghost" data-a="step" data-k="${STEPS[i - 1][0]}">‹ 戻る</button>` : '<span></span>'}${nx ? `<button class="btn ghost" data-a="step" data-k="${nx[0]}">次へ：${nx[0] === 's5' ? esc(mgrName(w)) + 'の' : ''}${nx[2]} ›</button>` : ''}</div>`;
+  }
+
+  /* s1 前週の決定事項 */
+  function s1(w) {
+    const list = carried(w);
+    return `<h2>前週までの決定事項 <small>${list.length}件</small></h2>
+<p class="mut">実行（未着手・一部実行・実行済）と効果（検証待ち・改善あり・一部改善・改善なし・判断保留）を分けて記録します。検証が済むまで翌週以降も表示されます。</p>
+${list.map((d) => decisionReview(d, w)).join('') || '<p class="empty">確認する決定事項はありません。</p>'}
+${stepNav(w, 's1')}`;
+  }
+
+  function decisionReview(d, w) {
+    const s0 = st(d, w), R = ro(w);
+    if (!R && !d.reviews?.[w] && s0.exec === 'done') { d.reviews = d.reviews || {}; d.reviews[w] = { exec: 'done', effect: 'pending' }; }
+    const s = st(d, w), p = `decisions.${d.id}.reviews.${w}`, v = d.reviews?.[w] || {};
+    const t = d.tid ? DS.trainee(d.tid) : null;
+    const m = t ? DS.metric(t.id, w) : null;
+    const exec = v.exec || s.exec, eff = v.effect || 'pending';
+    const over = isOver(d, w);
+    const err = v._err ? `<p class="err">${esc(v._err)}</p>` : '';
+    const history = Object.keys(d.reviews || {}).filter((k) => k < w && d.reviews[k].ok).sort();
+    return `<article class="card dec${v.ok ? ' ok' : ''}">
+  <header>
+    <div><b>${t ? esc(t.name) + ' <small class="mut">新人' + esc(t.code) + '</small>' : esc(uname(d.owner)) + '自身の改善'}</b>
+    <span class="mut">決定 ${md(d.wk)}の週</span></div>
+    <div class="tags">${badge(EXEC[s.exec], s.exec === 'done' ? 'good' : 'plain')}${badge(EFF[s.effect], EFF_C[s.effect])}${over ? badge(`期限超過（${md(s.due)}）`, 'bad') : ''}</div>
+  </header>
+  <p class="plan">${esc(s.plan)}</p>
+  <p class="mut sm">担当 ${esc(uname(d.owner))}・期限 ${md(s.due)}・完了条件 ${esc(d.cond || '—')}・効果の確認日 ${md(d.verifyDate)}・判断基準 ${esc(d.criteria || '—')}</p>
+  ${history.length ? `<details><summary>これまでの経過（${history.length}回）</summary>${history.map((k) => reviewSummary(d.reviews[k], k)).join('')}</details>` : ''}
+  ${t && rateLine(t, m) ? `<p class="hint">今週の日報値（${esc(DS.sourceLabel)}）：${esc(rateLine(t, m))}</p>` : ''}
+  <div class="grid2">
+    ${field('実行', sel(`${p}.exec`, Object.entries(EXEC), { empty: '選択', dis: R }))}
+    ${exec === 'done' || exec === 'partial' ? field('実施日（指導日）', inp(`${p}.date`, { type: 'date', dis: R })) : ''}
+  </div>
+  ${exec && exec !== 'done' ? `<div class="grid2">${field('未実行の理由', inp(`${p}.reason`, { dis: R }))}${field('再予定日', inp(`${p}.resched`, { type: 'date', dis: R }))}</div>` : ''}
+  ${exec === 'done' || exec === 'partial' ? `
+  <div class="grid2">
+    ${field('効果', sel(`${p}.effect`, Object.entries(EFF), { dis: R }))}
+    ${field('行動の変化', inp(`${p}.behavior`, { area: 1, dis: R, ph: '例：同行時、質問の後に返答を待てていた' }))}
+    ${field('数値の結果', inp(`${p}.result`, { area: 1, dis: R, ph: '例：宅内商談率 2.0%（変化なし）' }))}
+  </div>
+  ${eff === 'pending' && exec === 'done' ? '<p class="hint">実行済みでも、効果を検証するまで「検証待ち」として翌週も表示されます。</p>' : ''}
+  ${eff === 'none' ? `<p class="hint warn">行動が変わっても数字が変わらない場合は、原因の仮説そのものを見直します。</p>
+    <div class="grid2">${field('仮説の見直し', inp(`${p}.rethink`, { area: 1, dis: R }))}${field('次の施策（この決定に追記）', inp(`${p}.newPlan`, { area: 1, dis: R }))}${field('次の施策の期限', inp(`${p}.newDue`, { type: 'date', dis: R }))}</div>` : ''}
+  ${eff === 'hold' ? `<div class="grid2">${field('次回確認日', inp(`${p}.nextCheck`, { type: 'date', dis: R }))}</div>` : ''}` : ''}
+  ${err}
+  ${R ? '' : `<div class="acts">
+    <button class="btn${v.ok ? ' ghost' : ''}" data-a="reviewOk" data-id="${d.id}">${v.ok ? '記録済み（更新）' : 'この内容で記録'}</button>
+    ${v.ok && exec === 'done' && (eff === 'improved' || eff === 'partial') ? `<button class="btn ghost" data-a="closeDec" data-id="${d.id}">${v.close ? '完了を取り消す' : 'この決定を完了にする'}</button>` : ''}
+    ${v.ok && eff !== 'pending' && d.tid ? caseBtn(d, w) : ''}
+  </div>`}
+</article>`;
+  }
+  function reviewSummary(v, k) {
+    return `<div class="rv"><b>${md(k)}の週</b> ${badge(EXEC[v.exec] || '—', 'plain')}${badge(EFF[v.effect] || '—', EFF_C[v.effect] || 'plain')}
+${v.date ? `<span class="mut">実施 ${md(v.date)}</span>` : ''}${v.reason ? `<p>未実行理由：${esc(v.reason)}（再予定 ${md(v.resched)}）</p>` : ''}
+${v.behavior ? `<p>行動の変化：${esc(v.behavior)}</p>` : ''}${v.result ? `<p>結果：${esc(v.result)}</p>` : ''}
+${v.rethink ? `<p>仮説の見直し：${esc(v.rethink)}</p>` : ''}${v.newPlan ? `<p>次の施策：${esc(v.newPlan)}（期限 ${md(v.newDue)}）</p>` : ''}
+${v.nextCheck ? `<p>次回確認日：${md(v.nextCheck)}</p>` : ''}${v.close ? '<p>この週で完了</p>' : ''}</div>`;
+  }
+  function caseBtn(d, w) {
+    const has = Object.values(S.cases).find((c) => c.src === d.id && c.srcWk === w);
+    return has ? `<a class="btn ghost" href="#cases">事例に登録済み</a>` : `<button class="btn ghost" data-a="toCase" data-id="${d.id}">事例に残す</button>`;
+  }
+
+  /* s2 全員の着地予測 */
+  function s2(w) {
+    const r = rec(w), rows = trainees(w).map((t) => row(t, w)).sort((a, b) => (a.gap ?? 99) - (b.gap ?? 99));
+    return `<h2>全員の着地予測 <small>${rows.length}名</small></h2>
+<div class="tbl t2">
+  <div class="th"><span>氏名</span><span>着地（目標差）</span><span>前週比</span><span>管理区分</span><span>選定理由・メモ</span></div>
+  ${rows.map((x) => `<div class="tr static">
+    <span data-l="氏名"><b>${esc(x.t.name)}</b> <small class="mut">新人${esc(x.t.code)}</small></span>
+    <span data-l="着地（目標差）">${x.use == null ? missing(x.ref == null ? '未算出' : '未入力') : `${f1(x.use)}件 ${x.gap != null ? `<span class="${x.gap < 0 ? 'neg' : 'pos'}">${sgn(x.gap)}</span>` : ''}`}${x.fv == null && x.use != null ? '<small class="mut">（参考値）</small>' : ''}</span>
+    <span data-l="前週比">${x.wow == null ? `<small class="mut">${x.wowNote}</small>` : sgn(x.wow)}</span>
+    <span data-l="管理区分">${clsBadge(x.c.c)}${x.auto && x.c.c !== 'focus' ? badge('未選定', 'warn') : ''}</span>
+    <span data-l="理由・メモ">${x.c.c === 'focus' ? esc((x.c.reasons || []).map((k) => (REASONS.find((y) => y[0] === k) || [])[1]).filter(Boolean).join('・') + (x.c.note ? '／' + x.c.note : '')) : x.c.c === 'watch' ? `次回 ${md(x.c.next)}・${esc(x.c.memo || '')}` : x.c.next ? `次回確認 ${md(x.c.next)}` : ''}</span>
+  </div>`).join('')}
+</div>
+${ro(w) ? '' : `<div class="acts"><button class="btn${r.done.s2 ? ' ghost' : ''}" data-a="doneStep" data-k="s2">${r.done.s2 ? '確認済み' : '確認した'}</button><a class="btn ghost" href="#status">区分・選定を変更する</a></div>`}
+${stepNav(w, 's2')}`;
+  }
+
+  /* s3 重点対象の分析 */
+  function s3(w) {
+    const r = rec(w), ids = focusIds(w);
+    if (!ids.length) return `<h2>重点対象の分析</h2><p class="empty">今週の重点対象はいません。人数が少ない週は無理に選ぶ必要はありません。</p>${stepNav(w, 's3')}`;
+    if (!ids.includes(S.ui.ftid)) S.ui.ftid = ids.find((id) => !(r.status === 'prep' ? draftDone(analysis(w, id)) : analysis(w, id).decisionId)) || ids[0];
+    const tid = S.ui.ftid, t = DS.trainee(tid), a = analysis(w, tid), x = row(t, w);
+    const prepMode = r.status === 'prep', R = ro(w), ap = `analyses.${w}:${tid}`;
+    const pd0 = lastDecision(tid, w), pa = prevAnalysis(tid, w);
+    const ps = pd0 ? st(pd0, w) : null;
+    const src = a.snap || a.draft || {};
+    const fieldsUse = FIELDS.filter(([k]) => k !== 'verify' || pa);
+    return `<h2>重点対象の分析</h2>
+<div class="ftabs">${ids.map((id) => { const aa = analysis(w, id); const ok = prepMode ? draftDone(aa) : !!aa.decisionId; return `<button class="${id === tid ? 'on' : ''}" data-a="ftid" data-id="${id}">${ok ? '✓ ' : ''}${esc(DS.trainee(id).name)}</button>`; }).join('')}</div>
+<div class="fixed">
+  <div><b>${esc(t.name)}</b> <small class="mut">新人${esc(t.code)}・${x.months}ヶ月</small></div>
+  <div>着地 ${x.use == null ? missing('未入力') : `<b>${f1(x.use)}件</b>`}／目標 ${x.tg ?? '—'}件 ${x.gap != null ? `<span class="${x.gap < 0 ? 'neg' : 'pos'}">${sgn(x.gap)}</span>` : ''}</div>
+  ${rateLine(t, x.m) ? `<div class="mut sm">${esc(rateLine(t, x.m))}</div>` : ''}
+  <div class="sm">前週の施策：${pd0 ? `${esc(ps.plan)} ${badge(EXEC[ps.exec], 'plain')}${badge(EFF[ps.effect], EFF_C[ps.effect])}${ps.cur?.result ? `<br>結果：${esc(ps.cur.result)}` : ''}` : '<span class="mut">なし（初回）</span>'}</div>
+</div>
+${pa ? `<details class="prev"><summary>前回（${md(pa.wk)}の週）の分析全文を開く</summary>${FIELDS.filter(([k]) => !blank((pa.final || {})[k]) || !blank((pa.snap || pa.draft || {})[k])).map(([k, l]) => `<p><b>${l}</b><br>${esc(pa.final?.[k] || (pa.snap || pa.draft)[k])}</p>`).join('')}${!blank(pa.coach?.zure) || !blank(pa.coach?.shiten) ? `<p><b>${esc(coachName(pa.wk))}の指摘</b><br>${esc(pa.coach.zure || '')} ${esc(pa.coach.shiten || '')}</p>` : ''}</details>` : ''}
+
+<div class="cmp${prepMode ? ' prep' : ''}">
+  <div class="ch"><span>${esc(mgrName(w))}の原案${a.snapAt ? `<small>（${md(a.snapAt)} ${hm(a.snapAt)} 時点で保存）</small>` : ''}</span>${prepMode ? '' : '<span>最終決定（原案から引き継ぎ、変更箇所のみ編集）</span>'}</div>
+  ${fieldsUse.map(([k, l, q]) => {
+    const changed = !prepMode && (a.final[k] || '').trim() !== (src[k] || '').trim();
+    return `<div class="cr">
+      <div class="cl"><b>${l}</b><small>${esc(k === 'verify' && !pa ? '初回は入力不要' : q)}</small>
+        ${prepMode ? inp(`${ap}.draft.${k}`, { area: 1, rows: 2, r: 1 }) : `<p class="ro">${blank(src[k]) ? '<span class="mut">（未記入）</span>' : esc(src[k])}</p>`}
+      </div>
+      ${prepMode ? '' : `<div class="cl fin${changed ? ' chg' : ''}"><b>${l} ${changed ? badge('変更', 'focus') : ''}</b>${inp(`${ap}.final.${k}`, { area: 1, rows: 2, dis: R, r: 1 })}</div>`}
+    </div>`;
+  }).join('')}
+</div>
+${prepMode ? `<p class="hint">${esc(coachName(w))}の指摘と最終決定はMTG中に記入します。原案はMTG開始時点の内容で保存され、その後の指摘で書き換わりません。</p>` : `
+<div class="coach">
+  <h3>${esc(coachName(w))}の指摘</h3>
+  <div class="grid2">
+    ${field('判断のズレ', inp(`${ap}.coach.zure`, { area: 1, dis: R, ph: '例：対面数は計画（週100件）を満たしている。母数ではなく商談の進め方に課題がある' }))}
+    ${field('不足している視点', inp(`${ap}.coach.shiten`, { area: 1, dis: R, ph: '例：同行で、顧客が答える前に説明を続けている。質問後に返答を待つ練習が必要' }))}
+  </div>
+</div>
+<div class="decide">
+  <h3>決定事項</h3>
+  <div class="grid3">
+    ${field('担当', sel(`${ap}.dec.owner`, users(), { dis: R, r: false }))}
+    ${field('実施期限', inp(`${ap}.dec.due`, { type: 'date', dis: R }))}
+    ${field('効果の確認日', inp(`${ap}.dec.verifyDate`, { type: 'date', dis: R }))}
+  </div>
+  <div class="grid2">
+    ${field('実施の完了条件', inp(`${ap}.dec.cond`, { dis: R, ph: '例：返答を待つロープレを3回、同行1回' }))}
+    ${field('効果の判断基準', inp(`${ap}.dec.criteria`, { dis: R, ph: '例：同行時に質問後3秒待てる／宅内商談率' }))}
+  </div>
+  ${a._err ? `<p class="err">${esc(a._err)}</p>` : ''}
+  ${R ? '' : `<div class="acts"><button class="btn" data-a="decide" data-id="${tid}">${a.decisionId ? '決定内容を更新' : 'この施策で決定'}</button>${a.decisionId ? badge('決定済み・実行管理に登録', 'good') : ''}</div>`}
+</div>`}
+${stepNav(w, 's3')}`;
+  }
+
+  /* s4 教育事例 */
+  function s4(w) {
+    const r = rec(w);
+    const cand = decs().filter((d) => d.tid && d.reviews?.[w]?.ok && d.reviews[w].effect && d.reviews[w].effect !== 'pending');
+    return `<h2>教育事例 <small>新しい発見があった場合だけ保存</small></h2>
+${cand.length ? cand.map((d) => { const v = d.reviews[w]; return `<article class="card"><p class="plan">${esc(st(d, w).plan)}</p><p>${badge(EFF[v.effect], EFF_C[v.effect])} ${esc(v.behavior || '')} ${esc(v.result || '')}</p>${ro(w) ? '' : `<div class="acts">${caseBtn(d, w)}</div>`}</article>`; }).join('') : '<p class="empty">今週、効果を検証した決定事項はありません。</p>'}
+${ro(w) ? '' : `<div class="acts"><button class="btn${r.done.s4 ? ' ghost' : ''}" data-a="doneStep" data-k="s4">${r.done.s4 ? '記録済み' : '今週は該当なし'}</button><a class="btn ghost" href="#cases">教育事例集を開く</a></div>`}
+${stepNav(w, 's4')}`;
+  }
+
+  /* s5 振り返り */
+  function s5(w) {
+    const r = rec(w), R = ro(w), p = `weeks.${w}.reflection`, mg = mgrName(w);
+    const dd = r.reflDec ? S.decisions[r.reflDec] : null;
+    return `<h2>${esc(mg)}の振り返り ${badge('非公開', 'lock')}</h2>
+<p class="mut">新人本人や担当替え先には共有されません。評価点やランキングには使いません。</p>
+${field('今週変えた指導', inp(`${p}.changed`, { area: 1, dis: R }))}
+${field('自分に足りなかったこと', inp(`${p}.lacking`, { area: 1, dis: R }))}
+${field('翌週変える行動', inp(`${p}.next`, { area: 1, dis: R, ph: '例：同行では、新人が質問した後に口を挟まない' }))}
+${r._err ? `<p class="err">${esc(r._err)}</p>` : ''}
+${R ? '' : `<div class="acts">
+  <button class="btn${r.done.s5 ? ' ghost' : ''}" data-a="saveRefl">${r.done.s5 ? '保存済み（更新）' : '振り返りを保存'}</button>
+  <button class="btn ghost" data-a="reflAct">${dd ? '実行項目を更新' : '翌週の行動を実行項目にする'}</button>
+  ${dd ? badge('実行項目に登録済み', 'good') : ''}
+</div>`}
+${stepNav(w, 's5')}`;
+  }
+
+  /* s6 合意事項 */
+  function s6(w) {
+    const r = rec(w), R = ro(w);
+    const list = decs().filter((d) => d.wk === w);
+    const carriedChanged = carried(w).filter((d) => { const v = d.reviews?.[w]; return v?.ok && (v.newPlan || v.resched || v.nextCheck); });
+    const lacks = list.filter((d) => ['owner', 'due', 'cond', 'verifyDate', 'criteria'].some((k) => blank(d[k])));
+    const notes = [];
+    if (!stepDone('s1', w)) notes.push('前週の決定事項に未記録があります');
+    if (!stepDone('s3', w)) notes.push('施策が未決定の重点対象がいます');
+    return `<h2>合意事項 <small>今週決めたこと ${list.length}件</small></h2>
+${list.map((d) => { const t = d.tid ? DS.trainee(d.tid) : null, p = `decisions.${d.id}`; return `<article class="card${lacks.includes(d) ? ' lack' : ''}">
+  <header><b>${t ? esc(t.name) : esc(uname(d.owner)) + '自身の改善'}</b>${lacks.includes(d) ? badge('未入力あり', 'bad') : badge('そろっています', 'good')}</header>
+  <p class="plan">${esc(d.title)}</p>
+  <div class="grid3">${field('担当', sel(`${p}.owner`, users(), { dis: R }))}${field('実施期限', inp(`${p}.due`, { type: 'date', dis: R, r: 1 }))}${field('効果の確認日', inp(`${p}.verifyDate`, { type: 'date', dis: R, r: 1 }))}</div>
+  <div class="grid2">${field('完了条件', inp(`${p}.cond`, { dis: R, r: 1 }))}${field('判断基準', inp(`${p}.criteria`, { dis: R, r: 1 }))}</div>
+</article>`; }).join('') || '<p class="empty">今週新たに決めた事項はありません。</p>'}
+${carriedChanged.length ? `<h3>前週からの継続（経過を追記済み）</h3>${carriedChanged.map((d) => { const v = d.reviews[w]; return `<p class="card sm"><b>${d.tid ? esc(DS.trainee(d.tid).name) : esc(uname(d.owner)) + '自身'}</b>：${esc(v.newPlan || st(d, w).plan)} ${v.resched ? `（再予定 ${md(v.resched)}）` : ''}${v.newDue ? `（期限 ${md(v.newDue)}）` : ''}${v.nextCheck ? `（次回確認 ${md(v.nextCheck)}）` : ''}</p>`; }).join('')}` : ''}
+${notes.length && !R ? `<p class="hint warn">${notes.map(esc).join('／')}（確定はできます）</p>` : ''}
+${R ? `<p class="hint">${md(r.confirmedAt)} ${hm(r.confirmedAt)} に確定しました。修正する場合は上の「修正する」を押してください。</p>` : `<div class="acts"><button class="btn" data-a="confirm" ${lacks.length || r.status === 'prep' ? 'disabled' : ''}>合意事項を確定</button>${r.status === 'prep' ? '<span class="mut">MTGを開始すると確定できます</span>' : lacks.length ? '<span class="mut">未入力の項目を埋めると確定できます</span>' : ''}</div>`}
+${stepNav(w, 's6')}`;
+  }
+
+  /* ---------- 画面3：個人の育成履歴 ---------- */
+  function viewTrainee(tid) {
+    const t = DS.trainee(tid);
+    if (!t) return '<p class="empty">該当する新人が見つかりません。</p>';
+    const ws = WEEKS.filter((w) => DS.metric(tid, w));
+    const rows = ws.map((w) => ({ w, ...row(t, w) }));
+    const maxV = Math.max(1, ...rows.map((x) => Math.max(x.use || 0, x.tg || 0)));
+    const lastW = ws.filter((w) => w <= wk()).pop() || ws[ws.length - 1];
+    const ho = handover(t, lastW);
+    return `<div class="thead"><a class="btn ghost sm" href="#status">‹ 今週の育成状況へ</a></div>
+<div class="dhead">
+  <h2>${esc(t.name)} <small>新人${esc(t.code)}</small> ${badge('育成履歴・管理者限定', 'lock')}</h2>
+  <p class="mut">入社 ${md(t.join)}・主担当 ${esc(uname(t.mainId))}・サブ担当 ${esc(uname(t.subId))}・次にやること ${esc(t.next)}（期限 ${md(t.nextDue)}）<small>※既存画面の項目（試作データ）</small></p>
+  <p class="mut sm">新人本人には、この画面の分析・指摘・振り返りは公開しません（本運用ではサーバー側で閲覧を制限）。</p>
+</div>
+<h3>週別の着地予測と${esc(DS.productivity.label)}</h3>
+<div class="trend">${rows.map((x) => `<div class="trow">
+  <span class="tw">${md(x.w)}の週</span>
+  <span class="tb"><i class="bar ${x.gap != null && x.gap < 0 ? 'neg' : 'pos'}" style="width:${x.use ? (x.use / maxV) * 100 : 0}%"></i>${x.tg ? `<i class="tgt" style="left:${(x.tg / maxV) * 100}%" title="目標"></i>` : ''}</span>
+  <span class="tv">${x.use == null ? missing('未入力') : f1(x.use) + '件'}／目標${x.tg ?? '—'}件 ${x.wow == null ? `<small class="mut">前週比：${x.wowNote}</small>` : `<small>前週比 ${sgn(x.wow)}</small>`}</span>
+  <span class="tp">${esc(DS.productivity.label)} ${x.prod == null ? missing('未連携') : x.prod.toFixed(2)}</span>
+</div>`).join('')}</div>
+<p class="foot">月が替わった週は目標が異なるため、前週比を表示しません。縦線は月間目標です。</p>
+
+${ho ? handoverDraft(t, lastW) : ''}
+
+<h3>時系列の記録</h3>
+${ws.slice().reverse().map((w) => weekHistory(t, w)).join('')}`;
+  }
+
+  function weekHistory(t, w) {
+    const r = S.weeks[w];
+    const a = S.analyses[`${w}:${t.id}`];
+    const c = cls(t.id, w);
+    const ds = decs().filter((d) => d.tid === t.id && (d.wk === w || d.reviews?.[w]?.ok));
+    if (!r && !a && !ds.length) return '';
+    const src = a ? a.snap || a.draft : null;
+    return `<article class="card hist">
+  <header><b>${md(w)}の週</b> ${clsBadge(c.c)} ${r ? badge(r.status === 'done' ? '確定済み' : r.status === 'mtg' ? 'MTG中' : '準備中', 'plain') : ''}</header>
+  ${c.c === 'focus' ? `<p class="sm">選定理由：${esc((c.reasons || []).map((k) => (REASONS.find((y) => y[0] === k) || [])[1]).filter(Boolean).join('・'))}${c.note ? '／' + esc(c.note) : ''}</p>` : ''}
+  ${a ? `<div class="h3col">
+    <div><h4>${esc(mgrName(w))}の原案</h4>${FIELDS.filter(([k]) => !blank(src?.[k])).map(([k, l]) => `<p><b>${l}</b> ${esc(src[k])}</p>`).join('') || '<p class="mut">未記入</p>'}</div>
+    <div><h4>${esc(coachName(w))}の指摘</h4>${!blank(a.coach?.zure) || !blank(a.coach?.shiten) ? `<p><b>判断のズレ</b> ${esc(a.coach.zure || '—')}</p><p><b>不足している視点</b> ${esc(a.coach.shiten || '—')}</p>` : '<p class="mut">なし</p>'}</div>
+    <div><h4>決定</h4>${a.decisionId ? `<p>${esc(S.decisions[a.decisionId].title)}</p><p class="mut sm">担当 ${esc(uname(S.decisions[a.decisionId].owner))}・期限 ${md(S.decisions[a.decisionId].due)}・確認日 ${md(S.decisions[a.decisionId].verifyDate)}</p>` : '<p class="mut">未決定</p>'}</div>
+  </div>` : ''}
+  ${ds.filter((d) => d.reviews?.[w]?.ok).map((d) => `<div class="rvw"><h4>行動の変化と結果（${esc(d.title.slice(0, 30))}…）</h4>${reviewSummary(d.reviews[w], w)}</div>`).join('')}
+</article>`;
+  }
+
+  function handoverDraft(t, w) {
+    const ds = decs().filter((d) => d.tid === t.id);
+    const ok = ds.filter((d) => Object.values(d.reviews || {}).some((v) => v.ok && (v.effect === 'improved' || v.effect === 'partial')));
+    const open = ds.filter((d) => !st(d, w).closed);
+    const nexts = [...open.map((d) => d.verifyDate), cls(t.id, w).next].filter(Boolean).sort();
+    const strengths = ok.map((d) => Object.values(d.reviews).filter((v) => v.ok && v.behavior).map((v) => v.behavior).pop()).filter(Boolean);
+    const text = [
+      `【引き継ぎ下書き】${t.name}（入社 ${md(t.join)}）`,
+      `■強み：${strengths.join(' ') || '（履歴から抽出できる記録がありません）'}`,
+      `■残課題：${open.map((d) => st(d, w).plan).join(' ') || 'なし'}`,
+      `■効果のあった支援：${ok.map((d) => d.title).join(' ') || '（記録なし）'}`,
+      `■次の確認日：${nexts.length ? md(nexts[0]) : '未設定'}`,
+    ].join('\n');
+    return `<div class="card ho"><h3>引き継ぎ候補 <small>入社から約3ヶ月</small></h3>
+<p class="mut sm">履歴から自動で下書きしました。${esc(mgrName(w))}と${esc(coachName(w))}の指摘・非公開の振り返りは含めていません（担当替え時も自動共有しません）。</p>
+<textarea id="hoText" rows="6">${esc(text)}</textarea>
+<div class="acts"><button class="btn ghost" data-a="copy" data-t="hoText">下書きをコピー</button><span id="copyMsg" class="mut"></span></div></div>`;
+  }
+
+  /* ---------- 画面4：教育事例集 ---------- */
+  function viewCases() {
+    const q = (S.ui.cq || '').trim(), o = S.ui.cout;
+    const list = Object.values(S.cases).filter((c) => (!q || [c.issue, c.guidance, c.conditions, c.factors].join(' ').includes(q)) && (!o || (o === 'multi' ? scope(c) === 'multi' : c.outcome === o)))
+      .sort((a, b) => (a.at < b.at ? 1 : -1));
+    return `<h2>教育事例集 <small>${Object.keys(S.cases).length}件</small></h2>
+<p class="mut">成功・失敗の両方を残します。共有用の記録のため、個人名は表示しません。</p>
+<div class="tools">
+  <input id="cq" type="search" data-b="ui.cq" data-r="1" value="${esc(S.ui.cq)}" placeholder="課題・指導内容で検索" aria-label="事例を検索">
+  ${sel('ui.cout', [['improved', '改善あり'], ['partial', '一部改善'], ['none', '改善なし（失敗）'], ['multi', '複数人で効果確認']], { empty: '結果：すべて' })}
+</div>
+${list.map(caseCard).join('') || '<p class="empty">該当する事例はありません。</p>'}`;
+  }
+  function scope(c) {
+    const ok = new Set((c.outcome === 'improved' || c.outcome === 'partial' ? c.tids.slice(0, 1) : []));
+    (c.trials || []).forEach((x) => { if (x.result === 'improved' || x.result === 'partial') ok.add(x.tid || x.id); });
+    return ok.size >= 2 ? 'multi' : 'single';
+  }
+  function caseCard(c) {
+    const p = `cases.${c.id}`, sc = scope(c);
+    return `<article class="card case">
+  <header><b>${esc(c.issue)}</b><span class="tags">${badge(EFF[c.outcome] || c.outcome, EFF_C[c.outcome])}${badge(sc === 'multi' ? '複数人で効果を確認' : '1人で改善した方法', sc === 'multi' ? 'good' : 'plain')}${badge('マニュアル：' + (c.manual || '未反映'), 'plain')}</span></header>
+  <dl class="kv">
+    <div class="w2"><dt>指導</dt><dd>${esc(c.guidance)}</dd></div>
+    <div><dt>期間</dt><dd>${esc(c.period)}</dd></div>
+    <div><dt>前</dt><dd>${esc(c.before)}</dd></div>
+    <div class="w2"><dt>後</dt><dd>${esc(c.after)}</dd></div>
+  </dl>
+  <details><summary>要因・適用条件・他の新人での結果を追記</summary>
+    ${field('要因', inp(`${p}.factors`, { area: 1 }))}
+    ${field('適用条件', inp(`${p}.conditions`, { area: 1 }))}
+    ${field('マニュアル反映状況', sel(`${p}.manual`, [['未反映', '未反映'], ['検討中', '検討中'], ['反映済み', '反映済み']]))}
+    <h4>他の新人に試した結果</h4>
+    ${(c.trials || []).map((x, i) => `<div class="grid3">${field('試した時期', inp(`${p}.trials.${i}.when`, { ph: '例：1月第2週' }))}${field('結果', sel(`${p}.trials.${i}.result`, Object.entries(EFF).filter(([k]) => k !== 'pending'), { empty: '選択' }))}${field('メモ', inp(`${p}.trials.${i}.memo`))}</div>`).join('')}
+    <button class="btn ghost sm" data-a="addTrial" data-id="${c.id}">試した結果を追加</button>
+  </details>
+</article>`;
+  }
+
+  /* ---------- 操作 ---------- */
+  function anonymize(text, tids) {
+    let s = String(text || '');
+    tids.forEach((id) => {
+      const t = DS.trainee(id); if (!t) return;
+      const [sn, gn] = t.name.split(' ');
+      [t.name, t.name.replace(' ', ''), sn, gn, '新人' + t.code].filter(Boolean).forEach((n) => { s = s.split(n).join('新人'); });
+    });
+    return s;
+  }
+
+  const A = {
+    retry() { doSave(); },
+    reset() {
+      modal('デモを初期化しますか？', 'このブラウザに保存した入力内容をすべて消し、架空データの初期状態に戻します。元に戻せません。', '初期化する', () => {
+        Store.clear(); S = MV.initialState();
+        S.ui = { week: CUR, sel: null, chip: '', cls: '', concern: false, q: '', mdet: false, scroll: 0, step: null, ftid: null, cq: '', cout: '' };
+        save(); go('status');
+      });
+    },
+    week(el) { const n = el.dataset.d === '1' ? nextW(wk()) : prevW(wk()); if (n) { S.ui.week = n; S.ui.step = null; S.ui.ftid = null; save(); render(); } },
+    chip(el) { S.ui.chip = S.ui.chip === el.dataset.k ? '' : el.dataset.k; save(); render(); },
+    clearF() { Object.assign(S.ui, { chip: '', cls: '', concern: false, q: '' }); save(); render(); },
+    pick(el) {
+      S.ui.sel = el.dataset.id;
+      if (narrow()) { S.ui.scroll = window.scrollY; S.ui.mdet = true; save(); render(); window.scrollTo(0, 0); }
+      else { save(); render(); }
+    },
+    back() { S.ui.mdet = false; save(); render(); requestAnimationFrame(() => window.scrollTo(0, S.ui.scroll || 0)); },
+    useRef(el) {
+      const w = wk(), m = DS.metric(el.dataset.id, w), v = refF(m);
+      if (v == null) return;
+      setP(`weeks.${w}.forecasts.${el.dataset.id}`, { value: r1(v), at: nowIso() }); save(); render();
+    },
+    bulk() {
+      const w = wk();
+      trainees(w).forEach((t) => { if (fcVal(t.id, w) == null) { const v = refF(DS.metric(t.id, w)); if (v != null) setP(`weeks.${w}.forecasts.${t.id}`, { value: r1(v), at: nowIso() }); } });
+      save(); render();
+    },
+    setCls(el) {
+      const w = wk(), p = `weeks.${w}.cls.${el.dataset.id}`;
+      const c = getP(p) || {};
+      c.c = el.dataset.c;
+      if (c.c === 'focus' && !(c.reasons || []).length) { const x = row(DS.trainee(el.dataset.id), w); c.reasons = x.auto ? ['under'] : []; }
+      setP(p, c); save(); render();
+    },
+    reason(el) {
+      const p = `weeks.${wk()}.cls.${el.dataset.id}.reasons`;
+      const a = getP(p) || [], k = el.dataset.k;
+      setP(p, a.includes(k) ? a.filter((x) => x !== k) : [...a, k]); save(); render();
+    },
+    goDraft(el) { S.ui.ftid = el.dataset.id; S.ui.step = 's3'; save(); go('mtg'); },
+    continuePrep() {
+      const w = wk();
+      const un = trainees(w).find((t) => fcVal(t.id, w) == null);
+      if (un) { S.ui.chip = 'unentered'; S.ui.sel = un.id; save(); go('status'); toast('着地予測が未入力の新人に絞り込みました'); return; }
+      const id = focusIds(w).find((id) => !draftDone(analysis(w, id)));
+      if (id) { S.ui.ftid = id; S.ui.step = 's3'; save(); go('mtg'); return; }
+      toast('準備は完了しています。MTGを開始できます');
+    },
+    startMtg() {
+      const w = wk(), r = rec(w);
+      r.status = 'mtg'; r.startedAt = nowIso();
+      focusIds(w).forEach((id) => analysis(w, id));
+      S.ui.step = firstOpen(w); save(); go('mtg');
+    },
+    reopen() { const r = rec(wk()); r.status = 'mtg'; save(); render(); },
+    step(el) { S.ui.step = el.dataset.k; save(); render(); window.scrollTo(0, 0); },
+    ftid(el) { S.ui.ftid = el.dataset.id; save(); render(); },
+    doneStep(el) { const r = rec(wk()); r.done[el.dataset.k] = !r.done[el.dataset.k]; save(); render(); },
+    reviewOk(el) {
+      const w = wk(), d = S.decisions[el.dataset.id];
+      d.reviews = d.reviews || {};
+      const v = d.reviews[w] = d.reviews[w] || {};
+      const e = [];
+      if (!v.exec) e.push('実行の状況を選んでください');
+      if (v.exec && v.exec !== 'done' && (blank(v.reason) || blank(v.resched))) e.push('未実行の理由と再予定日を入力してください');
+      if ((v.exec === 'done' || v.exec === 'partial') && !v.effect) v.effect = 'pending';
+      if (v.exec === 'notStarted') v.effect = 'pending';
+      if (v.effect === 'none' && (blank(v.rethink) || blank(v.newPlan))) e.push('改善なしの場合は、仮説の見直しと次の施策を入力してください');
+      if (v.effect === 'hold' && blank(v.nextCheck)) e.push('判断保留の場合は、次回確認日を入力してください');
+      if (e.length) { v._err = e.join('／'); render(); return; }
+      delete v._err; v.ok = true; v.at = nowIso();
+      if (v.effect === 'none' && v.newPlan && !v.newDue) v.newDue = add(w, 8);
+      save(); render();
+    },
+    closeDec(el) { const v = S.decisions[el.dataset.id].reviews[wk()]; v.close = !v.close; save(); render(); },
+    decide(el) {
+      const w = wk(), tid = el.dataset.id, a = analysis(w, tid), dc = a.dec || {};
+      const e = [];
+      if (blank(a.final.plan)) e.push('改善施策（最終決定）を入力してください');
+      ['owner', 'due', 'verifyDate', 'cond', 'criteria'].forEach((k) => { if (blank(dc[k])) e.push({ owner: '担当', due: '実施期限', verifyDate: '効果の確認日', cond: '完了条件', criteria: '判断基準' }[k]); });
+      if (e.length) { a._err = '未入力：' + e.join('・'); render(); return; }
+      delete a._err;
+      const id = a.decisionId || 'd' + ++S.seq;
+      const old = S.decisions[id];
+      S.decisions[id] = Object.assign(old || { id, tid, wk: w, analysisId: `${w}:${tid}`, reviews: {} }, { title: a.final.plan, owner: dc.owner, due: dc.due, verifyDate: dc.verifyDate, cond: dc.cond, criteria: dc.criteria });
+      a.decisionId = id; save(); render();
+      toast('決定しました。実行管理に登録され、翌週の「前週の決定事項」に表示されます');
+    },
+    saveRefl() {
+      const w = wk(), r = rec(w), f = r.reflection || {};
+      if (['changed', 'lacking', 'next'].some((k) => blank(f[k]))) { r._err = '3項目すべてを記入してください'; render(); return; }
+      delete r._err; r.done.s5 = true; save(); render();
+    },
+    reflAct() {
+      const w = wk(), r = rec(w), f = r.reflection || {};
+      if (blank(f.next)) { r._err = '「翌週変える行動」を記入してください'; render(); return; }
+      delete r._err;
+      const id = r.reflDec || 'd' + ++S.seq;
+      S.decisions[id] = Object.assign(S.decisions[id] || { id, tid: null, self: true, wk: w, analysisId: null, reviews: {}, owner: r.managerId, due: add(w, 11), cond: '翌週のMTGで実施内容を報告', verifyDate: add(w, 10), criteria: '新人の行動に変化があったか' }, { title: f.next });
+      r.reflDec = id; save(); render(); toast('実行項目にしました（合意事項で期限などを調整できます）');
+    },
+    confirm() {
+      const w = wk(), r = rec(w);
+      r.status = 'done'; r.confirmedAt = nowIso(); save(); render(); window.scrollTo(0, 0);
+      toast('合意事項を確定しました');
+    },
+    toCase(el) {
+      const w = wk(), d = S.decisions[el.dataset.id], v = d.reviews[w];
+      const a = d.analysisId ? S.analyses[d.analysisId] : null;
+      const tids = [d.tid];
+      const id = 'c' + ++S.seq;
+      S.cases[id] = {
+        id, src: d.id, srcWk: w, tids, at: TODAY,
+        issue: anonymize(a?.final?.gap || a?.final?.hyp || d.title, tids),
+        guidance: anonymize(st(d, w).plan, tids),
+        period: `${md(d.wk)}〜${md(w)}（${Math.round((pd(w) - pd(d.wk)) / 604800000)}週間）`,
+        before: anonymize(a?.final?.evid || '', tids),
+        after: anonymize([v.behavior, v.result].filter(Boolean).join(' '), tids),
+        outcome: v.effect, factors: anonymize(v.rethink || '', tids), conditions: '', trials: [], manual: '未反映',
+      };
+      rec(w).done.s4 = true; save(); render(); toast('教育事例集に転記しました（個人名は外しています）');
+    },
+    addTrial(el) { const c = S.cases[el.dataset.id]; c.trials = c.trials || []; c.trials.push({ id: 'x' + ++S.seq, when: '', result: '', memo: '' }); save(); render(); },
+    copy(el) {
+      const ta = document.getElementById(el.dataset.t), msg = document.getElementById('copyMsg');
+      const ok = () => (msg.textContent = 'コピーしました'), ng = () => { ta.select(); msg.textContent = 'コピーできませんでした。選択した文字をコピーしてください'; };
+      try { navigator.clipboard.writeText(ta.value).then(ok, ng); } catch (e) { ng(); }
+    },
+  };
+
+  /* ---------- モーダル・トースト ---------- */
+  function modal(title, body, okLabel, onOk) {
+    const m = document.getElementById('modal');
+    m.innerHTML = `<div class="mbg"><div class="mdl" role="dialog" aria-modal="true" aria-labelledby="mt"><h3 id="mt">${esc(title)}</h3><p>${esc(body)}</p><div class="acts"><button class="btn ghost" id="mNo">キャンセル</button><button class="btn danger" id="mOk">${esc(okLabel)}</button></div></div></div>`;
+    document.getElementById('mNo').onclick = () => (m.innerHTML = '');
+    document.getElementById('mOk').onclick = () => { m.innerHTML = ''; onOk(); };
+    document.getElementById('mNo').focus();
+  }
+  let toastT = null;
+  function toast(msg) {
+    let el = document.getElementById('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = msg; el.className = 'show';
+    clearTimeout(toastT); toastT = setTimeout(() => (el.className = ''), 3200);
+  }
+
+  /* ---------- 描画・ルーティング ---------- */
+  const narrow = () => window.matchMedia('(max-width: 899px)').matches;
+  function route() {
+    const h = location.hash.replace('#', '');
+    if (h.startsWith('trainee-')) { view = 'trainee'; vtid = h.slice(8); }
+    else view = ['status', 'mtg', 'cases'].includes(h) ? h : 'status';
+  }
+  function go(v) { if (location.hash === '#' + v) render(); else location.hash = v; }
+  function render() {
+    const act = document.activeElement, aid = act && act.id, ss = act && act.selectionStart, se = act && act.selectionEnd;
+    const inner = view === 'mtg' ? viewMtg() : view === 'cases' ? viewCases() : view === 'trainee' ? viewTrainee(vtid) : viewStatus();
+    document.getElementById('app').innerHTML = shell(inner);
+    paintSave();
+    if (aid) { const el = document.getElementById(aid); if (el) { el.focus({ preventScroll: true }); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { /* 日付等は不可 */ } } }
+  }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-a]');
+    if (!el || el.disabled) return;
+    const fn = A[el.dataset.a];
+    if (fn) { e.preventDefault(); fn(el); }
+  });
+  function onField(e) {
+    const el = e.target;
+    if (el.id === 'weekSel') { if (e.type === 'change') { S.ui.week = el.value; S.ui.step = null; S.ui.ftid = null; save(); render(); } return; }
+    const path = el.dataset && el.dataset.b;
+    if (!path) return;
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.t === 'num') v = v === '' ? '' : +v;
+    setP(path, v);
+    if (/\.forecasts\.[^.]+\.value$/.test(path)) setP(path.replace(/value$/, 'at'), nowIso());
+    save();
+    if (!el.dataset.r || e.isComposing || composing) return;
+    if (e.type === 'change' || el.type === 'search') deferRender();
+  }
+  /* 再描画がクリックや日本語入力（IME）を妨げないよう、操作が終わってから描き直す */
+  let down = false, pend = false, fb = null, composing = false;
+  function deferRender() {
+    setTimeout(() => { if (down) { pend = true; return; } render(); }, 0);
+    clearTimeout(fb); fb = setTimeout(() => { if (pend) { pend = false; down = false; render(); } }, 700);
+  }
+  document.addEventListener('pointerdown', () => { down = true; }, true);
+  document.addEventListener('pointerup', () => { down = false; if (pend) setTimeout(() => { if (pend) { pend = false; render(); } }, 0); }, true);
+  document.addEventListener('compositionstart', () => { composing = true; });
+  document.addEventListener('compositionend', (e) => { composing = false; if (e.target.type === 'search') onField({ target: e.target, type: 'input' }); });
+  document.addEventListener('input', (e) => { if (e.target.type !== 'checkbox' && e.target.tagName !== 'SELECT') onField(e); });
+  document.addEventListener('change', onField);
+  const flush = () => { if (saveState === 'saving') { clearTimeout(saveTimer); doSave(); } };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  window.addEventListener('hashchange', () => { route(); render(); window.scrollTo(0, 0); });
+  setInterval(() => { const el = document.getElementById('elapsed'); if (el) el.textContent = elapsed(rec(wk())); }, 30000);
+
+  route(); render();
+  if (!Store.memoryOnly && !Store.load()) doSave();
+})();
