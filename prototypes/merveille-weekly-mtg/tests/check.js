@@ -548,6 +548,31 @@ async function review(b, width) {
   ok('過去の週：約束の完了条件と効果の確認日も見返せる', wd.includes('訪問した件数のうち8割以上でメモがある') && wd.includes('2026/12/14'));
   ok('過去の週は読むだけ（入力欄なし）', (await pg.locator('.wd [contenteditable], .wd .rseg').count()) === 0);
   ok('横スクロールなし', await H.noHScroll());
+  // 本人の画面の過去の週には、管理者用の項目を出さない
+  const NG_ME = /区分|分析|原の事前記入|片桐の指摘|効果検証|検証待ち|未実行理由|次の対応|完了条件|効果の確認日|判断基準|原の振り返り|実行済|一部実行|未着手|確定/;
+  let leak = [];
+  await H.go('#me/t04/past');
+  for (const wk of ['12/7の週', '11/30の週', '11/23の週']) {
+    await H.click('.wl .wi', wk);
+    const t = await pg.locator('.wd').innerText();
+    const m = t.match(NG_ME); if (m) leak.push(`${wk}:${m[0]}`);
+  }
+  ok('本人の過去の週：区分・分析・効果検証・未実行理由・完了条件・原の振り返りを出さない', leak.length === 0); if (leak.length) console.log('  出ている', leak);
+  await H.click('.wl .wi', '12/7の週');
+  const mw = await pg.locator('.wd').innerText();
+  ok('本人の過去の週：生産性・獲得件数・この週の課題・この週の約束（できた／一部／できなかった＋メモ）', mw.includes('生産性') && mw.includes('獲得件数') && mw.includes('この週の課題') && mw.includes('この週の約束') && (await pg.locator('.wd .rw').allInnerTexts()).join(',') === 'できた,一部,できなかった' && mw.includes('9件中8件でメモあり') && (await pg.locator('.wd .stats > div').count()) === 2);
+  ok('本人の過去の週は読むだけ', (await pg.locator('.wd [contenteditable], .wd .rseg, .wd select, .wd input').count()) === 0);
+  await H.go('#me/t04/trend');
+  ok('本人の推移も本人の言葉（できた・一部・できなかった）', (await H.has('緑はできた、黄は一部、赤はできなかった')) && !(await H.has('実行済')));
+  // 原の事前記入の項目名は1行に収まる
+  await H.go('#p/t04/now');
+  const wrap = await pg.locator('.ana .ak').evaluateAll((es) => es.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.4 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
+  ok('原の事前記入と片桐の指摘の項目名は1行で収まる（途中で折り返さない）', wrap.length === 0); if (wrap.length) console.log('  折り返し', wrap);
+  // 基準値は小数第2位まで
+  await H.go('#targets');
+  ok('月間目標と基準：全員の基準値は 0.50', (await pg.locator('[data-b="master.pstd.def"]').inputValue()) === '0.50');
+  const pd = pg.locator('[data-b="master.pstd.per.t24"]'); await pd.fill('0.7'); await pd.press('Enter'); await H.w(250);
+  ok('月間目標と基準：個人の基準値も 0.70 の形で出る', (await pg.locator('[data-b="master.pstd.per.t24"]').inputValue()) === '0.70');
   await H.ctx.close();
 }
 
