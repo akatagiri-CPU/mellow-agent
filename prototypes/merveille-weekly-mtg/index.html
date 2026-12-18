@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>週次面談 試作版</title>
-<meta name="claude:search" content="新人の週次面談を、1人ずつの箱の中で進める管理者向けの試作アプリ。左の人物リストで人を選び、箱の中のタブで今週の面談（着地予測・生産性・先週の約束と結果・今週の課題と約束・コメント）、過去の週、推移、コメント、基本情報、管理終了を行き来する。生成りの背景に白い箱、紺のアクセントの業務画面で、1on1管理・OJT管理ツールに近い。">
+<meta name="claude:search" content="新人の週次面談を、主担当（原）と片桐の2人が1人ずつの箱の中で進める試作アプリ。左の人物リストで人を選び、箱の中の5つのタブ（今週の面談・過去の週・推移・基本情報・管理終了）を行き来する。今週の面談では、数字確認、先週の振り返り（実行状況と効果検証）、原の事前記入と片桐の指摘、今週の約束、原の振り返りを扱い、右横に原・片桐の申し送りメモを置く。データはすべて架空でブラウザに保存する。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap">
 <style>
@@ -145,7 +145,7 @@ span.ce{display:inline-block;padding:0 4px;min-width:8em}
 .foot{display:flex;align-items:center;gap:16px;margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
 .okd{font-size:12.5px;color:var(--g);font-weight:500}
 .cm{padding:22px 20px}
-.cm h3{font-size:14.5px;margin-bottom:12px}
+.cm h3{font-size:14.5px;margin-bottom:12px}.cm h3 span{display:block;font-weight:400;font-size:12px;color:var(--mut);margin-top:2px}
 .ci{display:flex;gap:10px;margin-bottom:16px}
 .cn{display:flex;gap:8px;align-items:baseline;font-size:12.5px}.cn b{font-size:13px}
 .ct{font-size:13.5px;line-height:1.6;margin-top:2px;color:#2b2b28;overflow-wrap:anywhere}
@@ -206,9 +206,8 @@ button.evw:hover{text-decoration:underline}
 .pd{display:flex;flex-direction:column;gap:0;padding:0 2px}
 .pdo{align-self:flex-start;font-size:12px;color:#55554f;padding:0 4px}
 @media (max-width:1100px){.ana{grid-template-columns:1fr}}
-/* 過去の週・コメント */
-.past,.coms{display:grid;grid-template-columns:240px minmax(0,1fr)}
-.coms{grid-template-columns:200px minmax(0,1fr)}
+/* 過去の週 */
+.past{display:grid;grid-template-columns:240px minmax(0,1fr)}
 .wl{padding:20px 12px;border-right:1px solid var(--line)}
 .wl h6{font-size:12px;font-weight:500;color:#55554f;margin:0 8px 8px}
 .wi{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;text-align:left;padding:9px 12px;border-radius:7px;cursor:pointer;gap:8px;min-height:40px}
@@ -222,17 +221,6 @@ button.evw:hover{text-decoration:underline}
 .chip{font-size:12px;color:#55554f;background:#f0f0ec;border-radius:4px;padding:2px 8px}
 .stats{display:flex;gap:36px;margin-top:16px}.stats span{display:block;font-size:12.5px;color:#55554f}.stats b{font-size:20px}
 .wd .sec .ci{margin-top:12px}
-.thread{display:flex;flex-direction:column;gap:14px}
-.wsep{display:flex;align-items:center;gap:12px;color:#55554f;font-size:12.5px;font-weight:700;margin:6px 0}
-.wsep::before,.wsep::after{content:"";flex:1;height:1px;background:var(--line)}
-.bub{display:flex;gap:10px;max-width:86%}
-.bub.me{align-self:flex-end;flex-direction:row-reverse;text-align:right}
-.bub.me .cn{justify-content:flex-end}
-.role{font-size:11px;color:#3d4a66;background:var(--navy2);border-radius:3px;padding:0 6px}
-.bt{display:inline-block;background:#f4f4f1;border-radius:8px;padding:8px 12px;margin-top:4px;font-size:13.5px;text-align:left;overflow-wrap:anywhere}
-.bub.me .bt{background:#eef0f4}
-.coms .cw{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
-.coms .cw .byseg{margin-bottom:8px}
 /* 推移 */
 .trend .card{border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin-top:16px}
 .trend .card h3{font-size:14.5px}
@@ -300,32 +288,6 @@ button.evw:hover{text-decoration:underline}
 .th,.tr2{display:grid;grid-template-columns:minmax(0,1.3fr) 150px 150px 100px 100px;gap:12px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
 .th{font-size:12px;color:#6b6b66}
 .tr2 a{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink)}
-/* 本人の画面 */
-.mewrap{max-width:720px;margin:0 auto;padding:16px}
-.mebox .bh{padding:16px 16px 0}
-.mebox .tabs{padding:0 16px;gap:16px}
-.me{padding:4px 16px 20px}
-.m2{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;margin-top:16px}
-.m2 .nc{padding:12px 14px}.m2 .nc+.nc{border-left:1px solid var(--line)}
-.m2 .big{font-size:24px}.m2 .spark{height:34px;margin-top:4px}
-.me .sec{margin-top:20px}
-.mr{padding:12px 0;border-bottom:1px solid var(--line)}
-.mr .what{font-weight:700;font-size:14.5px}
-.mr.miss{background:#fdf6f5}
-.seg3{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #d6d6d1;border-radius:7px;overflow:hidden;margin-top:8px}
-.seg3 button{border:0;border-left:1px solid #d6d6d1;background:var(--sf);min-height:44px;font-size:14px;cursor:pointer}
-.seg3 button:first-child{border-left:0}
-.seg3 button.on{color:#fff;background:var(--navy)}.seg3 button.on.done{background:var(--g)}.seg3 button.on.partial{background:var(--y)}.seg3 button.on.no{background:var(--r)}
-.box1{display:block;width:100%;border:1px solid #d6d6d1;border-radius:7px;padding:10px 12px;font:inherit;font-size:16px;margin-top:8px;min-height:44px;background:var(--sf);resize:none}
-.box1:focus{outline:none;border-color:#9aa6bf;box-shadow:0 0 0 3px #eef1f7}
-.box1.it{font-weight:700}
-.mp{padding:10px 0;border-bottom:1px solid var(--line)}
-.mp .pt{font-size:15px;padding:2px 4px;min-height:28px}
-.mp p{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.mp .ps{width:auto;font-size:16px;color:#55554f;min-height:44px}
-.me .btn.wide{margin-top:18px}
-.subd{margin-top:14px;font-size:13px;color:var(--g)}
-.mefoot{text-align:center;margin-top:12px}
 /* 通知・確認 */
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#24272e;color:#fff;border-radius:8px;padding:10px 12px 10px 16px;display:flex;gap:12px;align-items:center;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:13.5px;max-width:calc(100vw - 24px)}
 #toast button{border:0;background:none;color:#cbd5f0;text-decoration:underline;cursor:pointer;font-size:13px;min-height:32px}
@@ -356,7 +318,7 @@ button.evw:hover{text-decoration:underline}
   .bh{padding:16px 14px 0;flex-wrap:wrap}.why{text-align:left;flex-basis:100%;max-width:none}
   /* タブは1行に収め、入りきらないときはタブの並びだけ横に送る */
   .tabs{padding:0 8px;gap:10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:12px}.tabs::-webkit-scrollbar{display:none}.tabs a{min-height:44px;display:flex;align-items:center;padding:0;flex:none;font-size:13px}
-  .now,.past,.coms,.info,.endv{grid-template-columns:1fr}
+  .now,.past,.info,.endv{grid-template-columns:1fr}
   .now .nm{padding:14px;border-right:0}
   .cards3{grid-template-columns:1fr 1fr}.cards3>.nc:last-child{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}
   .cards3>.nc{padding:12px}
@@ -388,10 +350,6 @@ button.evw:hover{text-decoration:underline}
   .endfoot{flex-direction:column;align-items:stretch;margin:16px 14px 0}
   .hand>div{grid-template-columns:1fr;gap:0}
   .th{display:none}.tr2{grid-template-columns:1fr 1fr}.tr2>a{grid-column:1/-1}
-  .bub{max-width:100%}
-  .mewrap{padding:0}.mebox{border-radius:0;border-width:0 0 1px}
-  .mebox .tabs{flex-wrap:nowrap;gap:14px;justify-content:space-between}
-  .mebox .tabs a{font-size:14px}
   #toast{left:12px;right:12px;transform:none;bottom:12px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
