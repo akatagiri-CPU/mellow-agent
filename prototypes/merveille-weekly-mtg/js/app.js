@@ -3,10 +3,14 @@
  * 1人の新人の箱の中で、数字確認・先週の振り返り・今週の分析と課題・今週の約束・原の振り返りまで行き来する。
  * 使うのは主担当（原）と片桐の2人だけ。右横の申し送りメモも2人専用で、新人本人が開く画面は持たない。
  * 箱の外に出るのは、別の人に移るとき（左の人物リスト・前の人へ／次の人へ）だけ。
- * 外部データは data-source.js、保存は store.js を通す。データはすべて架空。
+ * 外部データは data-source.js、保存は渡された保存先（共有：Firestore／ローカル確認：store.js）を通す。データはすべて架空。
+ * ログインと招待の確認は auth.js が行い、通った人だけ MV.startApp で画面を作る。
  */
 (function () {
-  const MV = window.MV, DS = MV.DataSource, Store = MV.Store;
+ window.MV.startApp = function (opts) {
+  const MV = window.MV, DS = MV.DataSource, Store = opts.store;
+  const SES = opts.session || { email: '', owner: false };
+  const INV = opts.invites || null;
   const root = document.getElementById('app');
 
   /* ---------- 基本 ---------- */
@@ -37,13 +41,20 @@
     S = MV.initialState();
     if (old && old.v === 1) { migrate(old, S); migrated = true; }
   }
-  S.ui = Object.assign({ week: CUR, pw: {}, range: '8', cf: '', by: 'u1', draft: {}, chg: {}, chgEv: {}, pd: {}, open: {}, end: {} }, S.ui || {});
-  if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
-  S.master = Object.assign({ added: {}, edits: {}, targets: {}, pstd: { def: 0.5, per: {} }, cls: {}, ended: {}, log: {} }, S.master || {});
-  // 月間目標は件数なので整数にそろえる（以前に小数で入れた値も四捨五入する）
-  Object.keys(S.master.targets).forEach((k) => { const v = S.master.targets[k]; if (num(v)) S.master.targets[k] = Math.round(v); }); // 件数は整数で持つ
-  Object.values(S.master.ended || {}).forEach((e) => { if (typeof e.final === 'string') e.final = e.final.replace(/(\d+\.\d+)(\s*件)/g, (m, n, u) => Math.round(+n) + u); });
-  DS.useLocal(S.master);
+  // 申し送りメモの書き手は、管理者なら片桐、招待した人なら原を初めに選んでおく（画面で切り替えられる）
+  const uiDefault = () => ({ week: CUR, pw: {}, range: '8', cf: '', by: SES.owner ? 'u1' : 'u2', draft: {}, chg: {}, chgEv: {}, pd: {}, open: {}, end: {} });
+  function normalize() {
+    S.ui = Object.assign(uiDefault(), S.ui || {});
+    if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
+    ['prom', 'pres', 'wk', 'com'].forEach((k) => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
+    if (!num(S.seq)) S.seq = 1000;
+    S.master = Object.assign({ added: {}, edits: {}, targets: {}, pstd: { def: 0.5, per: {} }, cls: {}, ended: {}, log: {} }, S.master || {});
+    // 月間目標は件数なので整数にそろえる（以前に小数で入れた値も四捨五入する）
+    Object.keys(S.master.targets).forEach((k) => { const v = S.master.targets[k]; if (num(v)) S.master.targets[k] = Math.round(v); }); // 件数は整数で持つ
+    Object.values(S.master.ended || {}).forEach((e) => { if (typeof e.final === 'string') e.final = e.final.replace(/(\d+\.\d+)(\s*件)/g, (m, n, u) => Math.round(+n) + u); });
+    DS.useLocal(S.master);
+  }
+  normalize();
 
   /** 以前の形式（v1）から、入力済みの約束・結果・メモ・管理終了・目標・基準・追加した新人を移す */
   function migrate(o, n) {
@@ -94,11 +105,41 @@
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 250); }
   function doSave() {
     saveTimer = null;
-    try { Store.save(S); saveState = 'ok'; } catch (e) { saveState = Store.memoryOnly ? 'mem' : 'fail'; }
+    let wrote = true;
+    try { wrote = Store.save(S) !== false; saveState = 'ok'; } catch (e) { saveState = Store.memoryOnly ? 'mem' : 'fail'; }
     const el = document.getElementById('savest');
     if (el) el.innerHTML = saveMsg();
+    if (!Store.cloud) setSync(saveState === 'ok' ? 'saved' : 'error');
+    // 自分の変更を送ったときは、届いていた相手の変更より自分の変更を優先する（後から保存した方が残る）
+    if (wrote && Store.cloud) remoteWait = null; else tryRemote();
   }
   const saveMsg = () => (saveState === 'fail' ? '保存に失敗しました <button class="lnk" data-a="retry">もう一度保存する</button>' : saveState === 'mem' ? 'このブラウザでは保存できません。再読み込みで消えます' : '');
+
+  /* ---------- 保存の状態（左下に控えめに出す） ---------- */
+  let sync = Store.cloud ? Store.status || 'saved' : 'saved';
+  const SYNC = { saved: '保存済み', syncing: '同期中', offline: 'オフラインのため未保存', error: '保存できませんでした' };
+  const syncMsg = () => `<i class="sd ${sync}" aria-hidden="true"></i>${SYNC[sync] || ''}${sync === 'error' ? ' <button type="button" class="lnk" data-a="syncRetry">もう一度保存する</button>' : ''}`;
+  function setSync(s) {
+    if (s === sync) return;
+    sync = s;
+    const el = document.getElementById('syncst');
+    if (el) { el.className = `sync ${s}`; el.innerHTML = syncMsg(); }
+  }
+  if (Store.cloud) Store.onStatus = setSync;
+
+  /* ---------- 相手の変更を取り込む ---------- */
+  // 入力中の欄があるときは、欄を離れるまで待ってから取り込む（書きかけの文字を消さない）
+  let remoteWait = null;
+  const editing = () => { const a = document.activeElement; return !!(a && root.contains(a) && a.matches('input,textarea,select,[contenteditable="true"]')); };
+  function tryRemote() {
+    if (!remoteWait || saveTimer || editing() || document.querySelector('.modal')) return;
+    const ui = S.ui;
+    S = remoteWait; remoteWait = null; S.ui = ui;
+    normalize();
+    if (Store.adopt) Store.adopt(S);
+    render();
+  }
+  function applyRemote(shared) { remoteWait = shared; tryRemote(); }
 
   /* ---------- 値の出し入れ ---------- */
   function getP(path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), S); }
@@ -291,9 +332,10 @@
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}<optgroup label="面談する人 ${g.meet.length}名">${g.meet.map(opt).join('')}</optgroup><optgroup label="通常 ${g.norm.length}名">${g.norm.map(opt).join('')}</optgroup></select></label>
 <div class="plist"><h6>面談する人<span>${g.meet.length}名</span></h6>${g.meet.map(row).join('') || '<p class="mut sm">いません</p>'}
 <h6>通常<span>${g.norm.length}名</span></h6>${g.norm.map(row).join('') || '<p class="mut sm">いません</p>'}</div>
-<nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a></nav>
+<nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>
 <p class="savest" id="savest">${saveMsg()}</p>
-<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>
+<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p><button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>
+<p class="acct"><span class="em" title="${esc(SES.email)}">${esc(SES.email)}</span><button type="button" class="lnk lo" data-a="logout">ログアウト</button></p></div>
 </aside>`;
   }
   function topbar(tid, w) {
@@ -598,11 +640,49 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
 ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.target(t.id, mo); setP(tk, num(v0) ? int(v0) : v0); } const x = nums(t.id, w); return `<div class="tr2"><a href="#p/${t.id}/info">${av(t.name, 'sm')}${esc(t.name)}</a><span>${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg', ph: '未入力', r: 1 })}<span class="unit">件</span></span><span>${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span>${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span></div>`; }).join('')}</div></div></section>`;
   }
 
+  /* ---------- 招待メンバー（管理者だけ） ---------- */
+  const IV = { st: 'idle', list: [], email: '', name: '' };
+  const OWNER = String(MV.OWNER_EMAIL || '').toLowerCase();
+  function loadInvites() {
+    IV.st = 'loading';
+    INV.list().then((l) => { IV.list = l; IV.st = 'ok'; if (view === 'invites') render(); }).catch(() => { IV.st = 'err'; if (view === 'invites') render(); });
+  }
+  function viewInvites() {
+    if (IV.st === 'idle') loadInvites();
+    const others = IV.list.filter((x) => x.email !== OWNER).sort((a, b) => (a.email < b.email ? -1 : 1));
+    const row = (x, own) => `<div class="ivr"><span class="ivn">${av(x.name || x.email)}<b>${esc(x.name || '名前なし')}</b></span><span class="ive">${esc(x.email)}</span><span class="ivk">${own ? '<span class="tag own">管理者</span>' : '<span class="tag">招待済み</span>'}</span><span class="iva">${own ? '<span class="mut sm">外せません</span>' : `<button type="button" class="btn sec sm" data-a="invDel" data-em="${esc(x.email)}">招待を外す</button>`}</span></div>`;
+    const ownRow = row({ email: OWNER, name: (IV.list.find((x) => x.email === OWNER) || {}).name || '片桐' }, true);
+    const list = IV.st === 'loading' || IV.st === 'idle' ? '<p class="empty-note">読み込んでいます</p>' : IV.st === 'err' ? '<p class="empty-note">招待メンバーを読み込めませんでした。<button type="button" class="lnk" data-a="invReload">もう一度読み込む</button></p>' : ownRow + (others.map((x) => row(x, false)).join('') || '<p class="empty-note">まだ誰も招待していません。下の欄から追加してください。</p>');
+    return `<section class="box page" id="invites"><header class="ph2"><h1>招待メンバー</h1><p class="mut sm">ここに登録したGoogleアカウントだけが、ログインしてこのアプリを使えます。登録していないアカウントでは、ログインしても中身は表示されません。</p></header>
+<div class="pad">
+<section class="ivs"><h3>共有するURL</h3><p class="mut sm">招待した人には、このURLを伝えてください。登録したメールアドレスのGoogleアカウントでログインすると使えます。</p>
+<div class="urlrow"><code id="appurl">${esc(MV.APP_URL || '')}</code><button type="button" class="btn sec sm" data-a="copyUrl">URLをコピー</button></div></section>
+<section class="ivs"><h3>メンバー</h3><div class="ivl">${list}</div></section>
+<section class="ivs"><h3>招待を追加</h3><p class="mut sm">Googleアカウントのメールアドレスと、画面で呼ぶ名前を入れてください。</p>
+<div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
+<label><span>表示名</span><input class="ie boxed" data-iv="name" value="${esc(IV.name)}" placeholder="例：原" aria-label="表示名"></label>
+<button type="button" class="btn" data-a="invAdd">招待に追加</button></div></section>
+</div></section>`;
+  }
+  function copyText(t) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+    return new Promise((ok, ng) => {
+      const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let r = false; try { r = document.execCommand('copy'); } catch (e) { r = false; }
+      ta.remove(); r ? ok() : ng();
+    });
+  }
+
   /* ---------- 描画 ---------- */
   function route() {
     const h = decodeURIComponent(location.hash.replace(/^#/, ''));
     const [a, b, c] = h.split('/');
     if (a === 'targets' || a === 'ended') { view = a; vtid = null; return; }
+    if (a === 'invites') {
+      if (SES.owner && INV) { view = a; vtid = null; return; }
+      history.replaceState(null, '', location.pathname + location.search); // 管理者以外は開けない
+    }
     // 以前の本人用リンク（#me/…）や、なくしたコメントタブは、管理画面の今週の面談に読み替える
     if ((a === 'p' || a === 'me') && DS.trainee(b)) { view = 'box'; vtid = b; tab = a === 'p' && TABS.some((x) => x[0] === c) ? c : 'now'; if (location.hash !== `#p/${b}/${tab}`) history.replaceState(null, '', `#p/${b}/${tab}`); return; }
     view = 'box'; vtid = null; tab = 'now';
@@ -620,6 +700,7 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
     let main = '';
     if (view === 'targets') main = viewTargets();
     else if (view === 'ended') main = viewEnded();
+    else if (view === 'invites') main = viewInvites();
     else if (vtid) {
       const t = DS.trainee(vtid);
       const body = { now: tabNow, past: tabPast, trend: tabTrend, info: tabInfo, end: tabEnd }[tab](t, w);
@@ -756,8 +837,27 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
     undo() { if (undoSnap) { restoreSnap(undoSnap); undoSnap = null; document.getElementById('toast')?.remove(); render(); } },
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
-    reset() { modal('試作データに戻しますか', 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。', '戻す', () => A.doReset(), 1); },
-    doReset() { Store.clear(); S = MV.initialState(); S.ui = { week: CUR, pw: {}, range: '8', cf: '', by: 'u1', draft: {}, chg: {}, chgEv: {}, pd: {}, open: {}, end: {} }; DS.useLocal(S.master); doSave(); location.hash = ''; render(); },
+    reset() { modal('初期データに戻しますか', Store.cloud ? '原・片桐で共有している入力はすべて消え、2人とも最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。', '初期データに戻す', () => A.doReset(), 1); },
+    doReset() { Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); location.hash = ''; render(); toast('初期データに戻しました'); },
+    syncRetry() { doSave(); if (Store.flush) Store.flush(); },
+    logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
+    copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
+    invReload() { loadInvites(); render(); },
+    invAdd() {
+      const em = IV.email.trim().toLowerCase(), nm = IV.name.trim();
+      const bad = (msg) => { const f = root.querySelector('[data-iv="email"]'); if (f) { f.classList.add('miss'); f.focus(); } toast(msg); };
+      if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(em)) return bad('メールアドレスを正しい形で入れてください（例：name@example.com）');
+      if (em === OWNER) return bad('このアドレスは管理者です。招待しなくても使えます');
+      if (IV.list.some((x) => x.email === em)) return bad('このアドレスはすでに招待しています');
+      INV.add({ email: em, name: nm }).then(() => { IV.email = ''; IV.name = ''; toast(`${nm || em}を招待に追加しました`); loadInvites(); render(); }, () => toast('招待を追加できませんでした。通信を確認して、もう一度お試しください'));
+    },
+    invDel(el) {
+      const em = el.dataset.em, x = IV.list.find((i) => i.email === em) || { email: em };
+      if (em === OWNER) return;
+      modal(`${x.name || em}の招待を外しますか`, `${esc(em)} でログインしても、このアプリを使えなくなります。入力済みの記録は消えません。`, '招待を外す', () => {
+        INV.remove(em).then(() => { toast(`${x.name || em}の招待を外しました`); loadInvites(); render(); }, () => toast('招待を外せませんでした。通信を確認して、もう一度お試しください'));
+      }, 1);
+    },
   };
 
   /* ---------- イベント ---------- */
@@ -805,6 +905,8 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
     const sd = document.getElementById('savedat'); if (sd && (m || pm || wm)) sd.textContent = `${md(TODAY)} 保存済み`;
     if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
   }
+  root.addEventListener('input', (e) => { const iv = e.target.closest('[data-iv]'); if (iv) { IV[iv.dataset.iv] = iv.value; iv.classList.remove('miss'); return; } });
+  root.addEventListener('keydown', (e) => { const iv = e.target.closest('[data-iv]'); if (iv && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); A.invAdd(); } });
   root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
   root.addEventListener('change', (e) => {
     const el = e.target;
@@ -816,6 +918,7 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
     if (el.dataset.r || el.tagName === 'SELECT') render();
   });
   root.addEventListener('focusout', (e) => {
+    setTimeout(tryRemote, 0);
     const el = e.target;
     if (!el.dataset || !el.dataset.b) return;
     const m = el.dataset.b.match(/^prom\.(\w+)\.what$/);
@@ -834,13 +937,19 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
   root.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset && d.dataset.k) { S.ui.open[d.dataset.k] = d.open; save(); } }, true);
   window.addEventListener('hashchange', render);
   // 保存待ちのまま閉じたり再読み込みしたりしても、入力を失わない
-  const flush = () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; doSave(); } };
+  const flush = () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; doSave(); } if (Store.flush) Store.flush(); };
   window.addEventListener('pagehide', flush);
-  window.addEventListener('beforeunload', flush);
+  window.addEventListener('beforeunload', (e) => {
+    flush();
+    // 共有先にまだ届いていない変更があるときは、閉じる前にブラウザの確認を出す
+    if (Store.pending && Store.pending()) { e.preventDefault(); e.returnValue = ''; }
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  if (Store.cloud) Store.onRemote = applyRemote;
 
-  MV.app = { reset: A.reset, state: () => S };
+  MV.app = { reset: A.reset, state: () => S, applyRemote };
   render();
   if (migrated) { doSave(); toast('以前の保存内容を新しい形式に移しました'); }
   else if (!Store.memoryOnly && !Store.load()) doSave();
+ };
 })();

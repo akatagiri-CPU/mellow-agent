@@ -1,6 +1,9 @@
 /* 試作版の確認スクリプト（Playwright）
  * 実行：node prototypes/merveille-weekly-mtg/tests/check.js
  * 1人ずつの箱（v4）の確認。PC幅1280とスマホ幅390の両方で動かす。
+ * 中で小さなサーバーを立て、画面の確認は http://127.0.0.1:<port>/index.html?localtest=1（ローカル確認モード）で行う。
+ *  0) ログイン（パラメータなし・本番URLではログイン画面だけ、DOMに中身なし）、招待の確認、共有データの同期、招待メンバーの画面
+ *     Firebase は偽物に差し替える（本物には接続しない）
  *  1) 人物リストと前の人へ／次の人へ、面談の進み具合、5つのタブが同じ箱の中で切り替わる
  *  2) 先週の約束と結果がアイコンと言葉で出る、その場で結果を選べる、約束の文が省略されない
  *  3) 持ち越しの自動化、期限超過ラベルの数、確定（未入力があると確定できない）
@@ -17,7 +20,31 @@
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
 const path = require('path');
-const BASE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const fs = require('fs');
+const http = require('http');
+const DIR = path.resolve(__dirname, '..');
+let ORIGIN = '';
+let BASE = ''; // ローカル確認モード：http://127.0.0.1:<port>/index.html?localtest=1
+const PROD = 'https://merveille-weekly-mtg.onrender.com';
+const SDK = '**/firebasejs/**';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css' };
+/** 試作のフォルダをそのまま配る小さなサーバー */
+function fileOf(urlPath) {
+  const rel = decodeURIComponent(urlPath.split('?')[0]).replace(/^\/+/, '') || 'index.html';
+  const f = path.resolve(DIR, rel);
+  return f.startsWith(DIR) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
+}
+function serve() {
+  return new Promise((ok) => {
+    const sv = http.createServer((req, res) => {
+      const f = fileOf(req.url);
+      if (!f) { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(res);
+    });
+    sv.listen(0, '127.0.0.1', () => ok(sv));
+  });
+}
 let pass = 0, fail = 0;
 const errs = [];
 
@@ -48,6 +75,283 @@ async function open(b, width, tag, hash = '') {
   return H;
 }
 
+/* ---------- 0) ログイン・招待の確認・共有データ（Firebase は試験用の偽物に差し替える） ----------
+ * 偽の Firebase は、同じブラウザの localStorage（__fakefs）を Firestore の代わりにし、
+ * 別のタブの変更は storage イベントで受け取る。ログイン中の人はタブごとに sessionStorage で持つ。
+ * 招待されていない人が invites を読むと、本物のルールと同じく permission-denied を返す。 */
+const FAKE = {
+  'firebase-app.js': `export function initializeApp(c) { return { options: c }; }`,
+  'firebase-auth.js': `
+const ls = [];
+let user = sessionStorage.getItem('__fakeUser') ? { email: sessionStorage.getItem('__fakeUser') } : null;
+export function getAuth() { return {}; }
+export class GoogleAuthProvider { setCustomParameters() {} }
+export function onAuthStateChanged(a, cb) { ls.push(cb); setTimeout(() => cb(user), 0); return () => {}; }
+export function getRedirectResult() { return Promise.resolve(null); }
+export async function signInWithPopup() {
+  window.__popup = (window.__popup || 0) + 1;
+  const em = sessionStorage.getItem('__fakeLogin');
+  if (sessionStorage.getItem('__fakeBlock')) { const e = new Error('blocked'); e.code = 'auth/popup-blocked'; throw e; }
+  if (!em) { const e = new Error('closed'); e.code = 'auth/popup-closed-by-user'; throw e; }
+  user = { email: em }; sessionStorage.setItem('__fakeUser', em); ls.forEach((f) => f(user)); return { user };
+}
+export async function signInWithRedirect() { window.__redirect = (window.__redirect || 0) + 1; }
+export async function signOut() { user = null; sessionStorage.setItem('__fakeUser', ''); ls.forEach((f) => f(null)); }`,
+  'firebase-firestore.js': `
+const K = '__fakefs', OWNER = 'akatagiri@mellow-jp.biz';
+const all = () => JSON.parse(localStorage.getItem(K) || '{}');
+const put = (m) => localStorage.setItem(K, JSON.stringify(m));
+const subs = [];
+const notify = () => subs.forEach((f) => f());
+window.addEventListener('storage', (e) => { if (e.key === K) notify(); });
+const me = () => (sessionStorage.getItem('__fakeUser') || '').toLowerCase();
+const invited = () => me() === OWNER || !!all()['invites/' + me()];
+const deny = () => { const e = new Error('denied'); e.code = 'permission-denied'; return e; };
+const snap = (id, v) => ({ id, exists: () => v !== undefined, data: () => v, metadata: { hasPendingWrites: false } });
+const online = () => (navigator.onLine ? Promise.resolve() : new Promise((r) => window.addEventListener('online', r, { once: true })));
+export function getFirestore() { return {}; }
+export function doc(db, c, id) { return { c, id, path: c + '/' + id }; }
+export function collection(db, c) { return { c }; }
+export function serverTimestamp() { return { __ts: 1 }; }
+export async function getDoc(r) { if (!invited()) throw deny(); return snap(r.id, all()[r.path]); }
+export async function setDoc(r, v) {
+  if (!invited() || (r.c === 'invites' && me() !== OWNER)) throw deny();
+  const o = {}; Object.keys(v).forEach((k) => { o[k] = v[k] && v[k].__ts ? Date.now() : v[k]; });
+  window.__writes = (window.__writes || 0) + 1;
+  await online();
+  if (window.__fakeFail) throw new Error('fail');
+  const m = all(); m[r.path] = o; put(m); notify();
+}
+export async function deleteDoc(r) { if (me() !== OWNER) throw deny(); const m = all(); delete m[r.path]; put(m); notify(); }
+export async function getDocs(c) { if (me() !== OWNER) throw deny(); const m = all(); const d = Object.keys(m).filter((k) => k.startsWith(c.c + '/')).map((k) => snap(k.slice(c.c.length + 1), m[k])); return { docs: d, forEach: (f) => d.forEach(f) }; }
+export function onSnapshot(r, next, err) {
+  if (!invited()) { setTimeout(() => err(deny()), 0); return () => {}; }
+  let last = '\\u0000';
+  const fire = () => { const v = all()[r.path]; const j = JSON.stringify(v); if (j === last) return; last = j; next(snap(r.id, v)); };
+  subs.push(fire); setTimeout(fire, 0); return () => {};
+}`,
+};
+async function fakeSdk(ctx, mode = 'fake') {
+  await ctx.route(SDK, (rt) => {
+    if (mode === 'block') return rt.abort();
+    const name = rt.request().url().split('/').pop();
+    rt.fulfill({ status: 200, headers: { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' }, body: FAKE[name] || '' });
+  });
+}
+/** 本番のURLへの通信を、このフォルダのファイルで答える（本番URLでもログインを飛ばせないことの確認用） */
+async function prodRoute(ctx) {
+  await ctx.route(`${PROD}/**`, (rt) => {
+    const u = new URL(rt.request().url());
+    const f = fileOf(u.pathname);
+    if (!f) return rt.fulfill({ status: 404, body: '' });
+    rt.fulfill({ status: 200, headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, body: fs.readFileSync(f) });
+  });
+}
+const NAMES = ['藤井 蓮', '土屋 莉子', '岡 美月', '片桐', '主担当'];
+/** ログイン前のDOMに、アプリの中身・架空データ・名前が無いこと */
+async function bare(pg) {
+  return pg.evaluate((names) => {
+    const html = document.documentElement.outerHTML;
+    return {
+      login: !!document.querySelector('.authc') && document.body.classList.contains('auth'),
+      side: !!document.querySelector('.side, .layout, .bh'),
+      names: names.filter((n) => html.includes(n)),
+      seed: !!(window.MV && (window.MV.seedExternal || window.MV.initialState || window.MV.app)) || !!document.querySelector('script[src*="seed"]'),
+    };
+  }, NAMES);
+}
+async function page(b, { width = 1280, user = '', login = '', tag, ctx: c0 } = {}) {
+  const mobile = width < 500;
+  const ctx = c0 || await b.newContext({ locale: 'ja-JP', viewport: { width, height: mobile ? 844 : 900 }, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
+  if (!c0) await fakeSdk(ctx);
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => errs.push(`[${tag}] ${e.message}`));
+  await pg.addInitScript(([u, l]) => { if (!sessionStorage.getItem('__fakeInit')) { sessionStorage.setItem('__fakeInit', '1'); sessionStorage.setItem('__fakeUser', u); sessionStorage.setItem('__fakeLogin', l); } }, [user, login]);
+  return { ctx, pg };
+}
+const okf = (tag) => (n, v) => { if (v) pass++; else fail++; console.log(`${v ? 'OK' : 'NG'} [${tag}] ${n}`); };
+const fsGet = (pg) => pg.evaluate(() => JSON.parse(localStorage.getItem('__fakefs') || '{}'));
+
+async function auth(b) {
+  let ok = okf('ログイン');
+  // パラメータなしの 127.0.0.1：ログイン画面だけ（SDK が読めなくてもログイン画面のまま）
+  {
+    const ctx = await b.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
+    await fakeSdk(ctx, 'block');
+    const pg = await ctx.newPage(); pg.on('pageerror', (e) => errs.push(`[ログイン] ${e.message}`));
+    await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(400);
+    const r = await bare(pg);
+    ok('http://127.0.0.1 をパラメータなしで開くと、Googleログインの画面だけが出る', r.login && !r.side && (await pg.locator('#login').innerText()) === 'Googleアカウントでログイン');
+    ok('ログイン前のDOMに、アプリの中身・架空データ・名前が無い（試作データの読み込みもしない）', !r.side && !r.names.length && !r.seed);
+    if (r.names.length) console.log('  ', r.names);
+    await pg.click('#login'); await pg.waitForTimeout(200);
+    ok('Firebase を読めないときは、ログインの準備ができない旨を出す', (await pg.locator('#amsg').innerText()).includes('ログインの準備ができませんでした'));
+    for (const u of [`${ORIGIN}/index.html?localtest=0`, `${ORIGIN}/?localtest=true`, `${ORIGIN.replace('127.0.0.1', 'localhost')}/index.html`]) {
+      await pg.goto(u); await pg.waitForTimeout(300);
+      const x = await bare(pg);
+      ok(`${u.replace(ORIGIN, '').replace(/:\d+/, '')} もログイン画面（ローカル確認は ?localtest=1 のときだけ）`, x.login && !x.side && !x.seed);
+    }
+    await ctx.close();
+  }
+  // 本番のURL：?localtest=1 を付けてもログインを飛ばせない
+  {
+    const ctx = await b.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
+    await prodRoute(ctx); await fakeSdk(ctx);
+    const pg = await ctx.newPage(); pg.on('pageerror', (e) => errs.push(`[本番URL] ${e.message}`));
+    for (const u of [`${PROD}/?localtest=1`, `${PROD}/index.html?localtest=1#p/t04/now`, `${PROD}/#targets`]) {
+      await pg.goto(u); await pg.waitForTimeout(400);
+      const x = await bare(pg);
+      ok(`本番URL ${u.replace(PROD, '')} でもログイン画面のまま（中身なし）`, x.login && !x.side && !x.seed && !x.names.length);
+    }
+    await ctx.close();
+  }
+  // 招待されていない人
+  {
+    const { ctx, pg } = await page(b, { user: 'stranger@example.com', tag: '未招待' });
+    ok = okf('未招待');
+    await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(400);
+    const t = await pg.innerText('body'), r = await bare(pg);
+    ok('招待されていない人には案内だけを出す', t.includes('このアカウントは招待されていません。管理者にメールアドレスの登録を依頼してください。') && t.includes('stranger@example.com'));
+    ok('招待されていない人には、アプリの中身・名前・試作データを一切出さない', !r.side && !r.names.length && !r.seed);
+    ok('「別のアカウントで入り直す（ログアウト）」ボタンがある', (await pg.locator('#relogin').innerText()) === '別のアカウントで入り直す（ログアウト）');
+    await pg.click('#relogin'); await pg.waitForTimeout(300);
+    ok('ログアウトするとログイン画面に戻る', !!(await pg.$('#login')));
+    // ポップアップがふさがれたら、ページを移動するログインに切り替える
+    await pg.evaluate(() => sessionStorage.setItem('__fakeBlock', '1'));
+    await pg.click('#login'); await pg.waitForTimeout(200);
+    ok('ポップアップがふさがれたときは signInWithRedirect に切り替える', (await pg.evaluate(() => [window.__popup, window.__redirect])).join() === '1,1');
+    await ctx.close();
+  }
+  // 招待された人（原）がログインし、初めての共有データを作る
+  {
+    const { ctx, pg } = await page(b, { login: 'Hara@Example.com', tag: '招待済み' });
+    ok = okf('招待済み');
+    await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(300);
+    ok('最初はログイン画面', !!(await pg.$('#login')));
+    await pg.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/hara@example.com': { email: 'hara@example.com', name: '原' } })));
+    await pg.click('#login'); await pg.waitForTimeout(1200);
+    ok('招待された人は、メールアドレスを小文字にして確認され、アプリが開く', !!(await pg.$('.side')) && (await pg.locator('.bh h1').innerText()).includes('藤井 蓮'));
+    const st = await fsGet(pg);
+    ok('共有データが空のときは、初期データで appState/main を作る', !!st['appState/main'] && JSON.parse(st['appState/main'].data).v === 2 && st['appState/main'].updatedBy === 'hara@example.com' && !('ui' in JSON.parse(st['appState/main'].data)));
+    ok('左下にログイン中のメールアドレスとログアウト', (await pg.locator('.acct .em').innerText()) === 'hara@example.com' && (await pg.locator('.acct [data-a="logout"]').innerText()) === 'ログアウト');
+    ok('左下に保存の状態（保存済み）', (await pg.locator('#syncst').innerText()).trim() === '保存済み');
+    ok('招待した人には「招待メンバー」のメニューを出さない', (await pg.locator('.snav a', { hasText: '招待メンバー' }).count()) === 0);
+    await pg.evaluate(() => { location.hash = '#invites'; }); await pg.waitForTimeout(300);
+    ok('招待した人が #invites を開いても、招待メンバーの画面は出ない', (await pg.locator('#invites').count()) === 0 && !!(await pg.$('.bh')));
+    ok('申し送りメモの書き手は、初めは原が選ばれている', (await pg.locator('.byseg button.on').innerText()) === '原');
+    await pg.click('.acct [data-a="logout"]'); await pg.waitForTimeout(600);
+    const r = await bare(pg);
+    ok('ログアウトすると、画面の中身を残さずログイン画面に戻る', r.login && !r.side && !r.seed);
+    await ctx.close();
+  }
+  // 原と片桐の2つの画面で、同じデータを見て書く
+  {
+    ok = okf('共有');
+    const { ctx, pg: pa } = await page(b, { user: 'akatagiri@mellow-jp.biz', tag: '共有・片桐' });
+    await pa.goto(`${ORIGIN}/index.html`);
+    await pa.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/hara@example.com': { email: 'hara@example.com', name: '原' } })));
+    await pa.reload(); await pa.waitForTimeout(1200);
+    const { pg: ph } = await page(b, { ctx, user: 'hara@example.com', tag: '共有・原' });
+    await ph.goto(`${ORIGIN}/index.html#p/t04/now`); await ph.waitForTimeout(1000);
+    await pa.evaluate(() => { location.hash = '#p/t04/now'; }); await pa.waitForTimeout(300);
+    const n0 = await ph.locator('.cm .ci').count();
+    await pa.fill('#memo textarea', '共有の確認：片桐から原へのメモ');
+    await pa.waitForTimeout(500);
+    ok('下書きを書いている間は共有に送らない（保存済みのまま）', (await pa.locator('#syncst').innerText()).trim() === '保存済み' && !(await pa.evaluate(() => window.__writes)));
+    await pa.click('#memo [data-a="addCom"]'); await pa.waitForTimeout(350);
+    ok('書き込んで送るまでの間は「同期中」', (await pa.locator('#syncst').innerText()).includes('同期中'));
+    await pa.waitForTimeout(900);
+    ok('書き込んだあとは「保存済み」', (await pa.locator('#syncst').innerText()).trim() === '保存済み');
+    ok('片桐の申し送りメモが、原の画面にもそのまま出る', (await ph.locator('.cm .ci').count()) === n0 + 1 && (await ph.innerText('#memo')).includes('共有の確認：片桐から原へのメモ'));
+    // 原が入力中のときは、欄を離れるまで取り込まない
+    await ph.fill('#memo textarea', '原の書きかけ');
+    await pa.fill('#memo textarea', '二つ目のメモ'); await pa.click('#memo [data-a="addCom"]'); await pa.waitForTimeout(1200);
+    ok('原が書いている途中の文字は、相手の変更で消えない', (await ph.locator('#memo textarea').inputValue()) === '原の書きかけ');
+    await ph.evaluate(() => document.activeElement.blur()); await ph.waitForTimeout(400);
+    ok('欄を離れると、相手の変更を取り込む（書きかけの下書きは残る）', (await ph.innerText('#memo')).includes('二つ目のメモ') && (await ph.locator('#memo textarea').inputValue()) === '原の書きかけ');
+    // 表示状態（開いている週）は共有しない
+    await ph.click('.wsw [data-a="week"][data-d="-1"]'); await ph.waitForTimeout(900);
+    ok('週の切り替えなど画面の表示状態は共有しない（片桐の画面の週は変わらない）', (await pa.locator('.wsw b').innerText()) === '12/14の週' && (await ph.locator('.wsw b').innerText()) === '12/7の週');
+    await ph.click('.wsw [data-a="week"][data-d="1"]'); await ph.waitForTimeout(300);
+    // オフライン
+    await ctx.setOffline(true);
+    await pa.fill('#memo textarea', 'オフラインのメモ'); await pa.click('#memo [data-a="addCom"]'); await pa.waitForTimeout(1200);
+    ok('オフラインのときは「オフラインのため未保存」', (await pa.locator('#syncst').innerText()).includes('オフラインのため未保存'));
+    await ctx.setOffline(false); await pa.waitForTimeout(800);
+    ok('通信が戻ると送り直して「保存済み」、原の画面にも届く', (await pa.locator('#syncst').innerText()).trim() === '保存済み' && (await ph.innerText('#memo')).includes('オフラインのメモ'));
+    // 保存の失敗
+    await pa.evaluate(() => { window.__fakeFail = 1; });
+    await pa.fill('#memo textarea', '失敗するメモ'); await pa.click('#memo [data-a="addCom"]'); await pa.waitForTimeout(1200);
+    ok('保存できなかったときは知らせて、もう一度保存できる', (await pa.locator('#syncst').innerText()).includes('保存できませんでした'));
+    await pa.evaluate(() => { window.__fakeFail = 0; });
+    await pa.click('#syncst [data-a="syncRetry"]'); await pa.waitForTimeout(400);
+    ok('もう一度保存すると「保存済み」になり、原の画面にも届く', (await pa.locator('#syncst').innerText()).trim() === '保存済み' && (await ph.innerText('#memo')).includes('失敗するメモ'));
+    // 初期データに戻す
+    await pa.click('[data-a="reset"]');
+    ok('「試作データに戻す」は確認を出す（初期データに戻す）', (await pa.locator('.mdl h2').innerText()) === '初期データに戻しますか' && (await pa.locator('.mdl [data-m="ok"]').innerText()) === '初期データに戻す');
+    await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(1000);
+    const st = await fsGet(pa), same = await pa.evaluate((d) => { const s = window.MV.initialState(), x = JSON.parse(d); return ['prom', 'pres', 'wk', 'com'].every((k) => JSON.stringify(s[k]) === JSON.stringify(x[k])); }, st['appState/main'].data);
+    ok('初期データに戻すと、共有データ（appState/main）が最初の架空データになる', same);
+    await ph.evaluate(() => { location.hash = '#p/t04/now'; }); await ph.waitForTimeout(400);
+    ok('原の画面も最初の架空データに戻る', !(await ph.innerText('#memo')).includes('共有の確認'));
+    await ctx.close();
+  }
+}
+
+/* ---------- 0b) 招待メンバー（管理者だけ） ---------- */
+async function invites(b) {
+  for (const width of [1280, 390]) {
+    const ok = okf(`招待メンバー${width}`);
+    const { ctx, pg } = await page(b, { width, user: 'AKatagiri@Mellow-JP.biz', tag: `招待メンバー${width}` });
+    await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(1200);
+    ok('管理者（大文字まじりでも小文字で照合）はアプリが開く', !!(await pg.$('.side')));
+    const nav = await pg.locator('.snav a').allInnerTexts();
+    ok('管理者には「月間目標と基準」「管理終了」の下に「招待メンバー」', nav.length === 3 && nav[2] === '招待メンバー');
+    if (width < 500) {
+      const r = await pg.evaluate(() => ({ side: document.querySelector('.side').getBoundingClientRect().height, hs: document.documentElement.scrollWidth > window.innerWidth + 1, em: !!document.querySelector('.acct .em').offsetParent, lo: document.querySelector('.acct .lo').getBoundingClientRect().height }));
+      ok(`スマホ：上部メニュー内にメールアドレスとログアウト（上部の高さ ${Math.round(r.side)}px、横スクロールなし）`, r.em && r.lo >= 32 && !r.hs && r.side <= 220);
+    }
+    await pg.click('.snav a:has-text("招待メンバー")'); await pg.waitForTimeout(500);
+    ok('招待メンバーの画面が開く', (await pg.locator('#invites h1').innerText()) === '招待メンバー');
+    const rows = () => pg.locator('.ivr');
+    ok('管理者は「管理者」と表示され、外すボタンがない', (await rows().count()) === 1 && (await rows().first().innerText()).includes('管理者') && (await rows().first().innerText()).includes('akatagiri@mellow-jp.biz') && (await rows().first().locator('[data-a="invDel"]').count()) === 0);
+    ok('共有URLとコピーのボタン', (await pg.locator('#appurl').innerText()) === PROD && (await pg.locator('[data-a="copyUrl"]').innerText()) === 'URLをコピー');
+    await pg.click('[data-a="copyUrl"]'); await pg.waitForTimeout(200);
+    ok('URLをコピーすると知らせる', (await pg.locator('#toast').innerText()).includes('コピー'));
+    ok('追加のボタンは「招待に追加」（「＋」は使わない）', (await pg.locator('[data-a="invAdd"]').innerText()) === '招待に追加');
+    await pg.fill('[data-iv="email"]', 'hara-example'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(200);
+    ok('メールアドレスの形でないときは追加しない', (await pg.locator('#toast').innerText()).includes('メールアドレスを正しい形') && (await rows().count()) === 1);
+    await pg.fill('[data-iv="email"]', '  Hara@Example.COM '); await pg.fill('[data-iv="name"]', '原'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(500);
+    const st = await fsGet(pg);
+    ok('メールアドレスは小文字・前後の空白なしで invites/{email} に保存される', !!st['invites/hara@example.com'] && st['invites/hara@example.com'].name === '原' && st['invites/hara@example.com'].invitedBy === 'akatagiri@mellow-jp.biz');
+    ok('追加した人が一覧に出る', (await rows().count()) === 2 && (await rows().nth(1).innerText()).includes('hara@example.com') && (await rows().nth(1).innerText()).includes('原'));
+    await pg.fill('[data-iv="email"]', 'hara@example.com'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(200);
+    ok('同じアドレスは二重に追加しない', (await pg.locator('#toast').innerText()).includes('すでに招待') && (await rows().count()) === 2);
+    await pg.fill('[data-iv="email"]', ''); await H0blur(pg);
+    await rows().nth(1).locator('[data-a="invDel"]').click(); await pg.waitForTimeout(200);
+    ok('外すときは確認を出す', (await pg.locator('.mdl h2').innerText()) === '原の招待を外しますか');
+    await pg.click('.mdl [data-m="no"]'); await pg.waitForTimeout(200);
+    ok('やめると外さない', (await rows().count()) === 2);
+    await rows().nth(1).locator('[data-a="invDel"]').click(); await pg.click('.mdl [data-m="ok"]'); await pg.waitForTimeout(500);
+    ok('確認して外すと、一覧と invites から消える', (await rows().count()) === 1 && !(await fsGet(pg))['invites/hara@example.com']);
+    ok('横スクロールなし', await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await ctx.close();
+  }
+  // ローカル確認モードでは、招待メンバーは仮の一覧で画面を確かめられる
+  const ok = okf('招待メンバー（ローカル確認）');
+  const ctx = await b.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
+  const pg = await ctx.newPage(); pg.on('pageerror', (e) => errs.push(`[ローカル確認] ${e.message}`));
+  await pg.goto(BASE + '#invites'); await pg.waitForTimeout(500);
+  ok('?localtest=1 では管理者としてログインした扱いで開く', (await pg.locator('.acct .em').innerText()) === 'akatagiri@mellow-jp.biz' && (await pg.locator('#invites h1').count()) === 1);
+  await pg.fill('[data-iv="email"]', 'sub@example.com'); await pg.fill('[data-iv="name"]', '原'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(300);
+  ok('仮の一覧に追加できる', (await pg.locator('.ivr').count()) === 2);
+  await pg.reload(); await pg.waitForTimeout(500);
+  ok('仮の一覧はこのブラウザに残る', (await pg.locator('.ivr').count()) === 2);
+  ok('ローカル確認では保存の状態は「保存済み」', (await pg.locator('#syncst').innerText()).trim() === '保存済み');
+  await ctx.close();
+}
+const H0blur = (pg) => pg.evaluate(() => document.activeElement && document.activeElement.blur());
+
 /* ---------- 1) 骨格：人物リスト、前後の人、進み具合、5つのタブ ---------- */
 async function skeleton(b, width) {
   const H = await open(b, width, `骨格${width}`);
@@ -67,7 +371,7 @@ async function skeleton(b, width) {
     ok('人を選ぶ切り替えにも整数の差（土屋 -4）', (await pg.locator('.psel option', { hasText: '土屋' }).innerText()).includes('-4') && !(await pg.locator('.psel select').innerText()).match(/\d\.\d/));
     const tb = await pg.evaluate(() => { const a = [...document.querySelectorAll('.tabs a')].map((e) => e.getBoundingClientRect()); const t = document.querySelector('.tabs'); return { one: a.every((r) => Math.abs(r.top - a[0].top) < 1 && r.height < 50), nowrap: [...document.querySelectorAll('.tabs a')].every((e) => e.getBoundingClientRect().height < 50), side: document.querySelector('.side').getBoundingClientRect().height }; });
     ok('管理者のスマホ：5つのタブが1行（「管理終了」が折り返さない）', tb.one && tb.nowrap);
-    ok(`管理者のスマホ：上部がコンパクト（人を選ぶ・週・ボタンの高さ ${Math.round(tb.side)}px）`, tb.side <= 160);
+    ok(`管理者のスマホ：上部がコンパクト（人を選ぶ・週・ボタンの高さ ${Math.round(tb.side)}px）`, tb.side <= 200);
   }
   const fcCard = (await pg.locator('.cards3 .nc').first().innerText()).replace(/\s+/g, ' ');
   ok('着地予測は整数（藤井 6 / 目標 10件、目標との差 -4件）', (await pg.locator('.cards3 .big').first().innerText()) === '6' && fcCard.includes('/ 目標 10件') && fcCard.includes('目標との差 -4件'));
@@ -559,7 +863,7 @@ async function banned(b, width) {
   await H.reset();
   const pages = [];
   for (const tid of ['t21', 't04', 't24']) for (const t of ['now', 'past', 'trend', 'info', 'end']) pages.push(`#p/${tid}/${t}`);
-  pages.push('#targets', '#ended');
+  pages.push('#targets', '#ended', '#invites');
   const bad = [];
   for (const h of pages) {
     await H.go(h);
@@ -586,7 +890,12 @@ async function banned(b, width) {
 }
 
 (async () => {
+  const sv = await serve();
+  ORIGIN = `http://127.0.0.1:${sv.address().port}`;
+  BASE = `${ORIGIN}/index.html?localtest=1`;
   const b = await chromium.launch();
+  await auth(b);
+  await invites(b);
   for (const w of [1280, 390]) {
     await skeleton(b, w);
     await weekly(b, w);
@@ -600,6 +909,7 @@ async function banned(b, width) {
   await migrateV2(b);
   await phone(b);
   await b.close();
+  sv.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
   console.log(errs.length ? '画面のエラー：\n' + errs.join('\n') : '画面のエラー なし');
   process.exit(fail || errs.length ? 1 : 0);

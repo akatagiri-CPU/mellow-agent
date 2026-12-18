@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>週次面談 試作版</title>
-<meta name="claude:search" content="新人の週次面談を、主担当（原）と片桐の2人が1人ずつの箱の中で進める試作アプリ。左の人物リストで人を選び、箱の中の5つのタブ（今週の面談・過去の週・推移・基本情報・管理終了）を行き来する。今週の面談では、数字確認、先週の振り返り（実行状況と効果検証）、原の事前記入と片桐の指摘、今週の約束、原の振り返りを扱い、右横に原・片桐の申し送りメモを置く。データはすべて架空でブラウザに保存する。">
+<meta name="claude:search" content="招待制の週次面談アプリ。Googleアカウントでログインし、招待されたアカウントだけが使える。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap">
 <style>
@@ -297,6 +297,41 @@ button.evw:hover{text-decoration:underline}
 .mdl h2{font-size:17px;margin-bottom:8px}.mdl p{color:#3f3f3b;line-height:1.7}
 .mda{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 /* PC 1280幅 */
+/* ログイン画面 */
+body.auth{background:var(--navy)}
+.authw{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.authc{background:var(--sf);border-radius:12px;padding:32px 32px 28px;width:100%;max-width:440px;box-shadow:0 12px 40px rgba(10,16,30,.28)}
+.authc .ab{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:var(--navy);margin-bottom:22px}
+.authc h1{font-size:20px;margin-bottom:8px}
+.authc .lead{color:#3f3f3b;line-height:1.75}
+.authc .lead.wait{color:var(--mut)}
+.gbtn{display:flex;width:100%;align-items:center;justify-content:center;min-height:46px;margin-top:20px;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:#fff;font-weight:500;font-size:14.5px;cursor:pointer}
+.gbtn:hover{filter:brightness(1.12)}
+.gbtn.sec{background:var(--sf);color:var(--ink);border-color:#d6d6d1;margin-top:10px}.gbtn.sec:hover{background:#f6f6f3;filter:none}
+.amsg{color:var(--r);font-size:13px;margin-top:10px}.amsg:empty{display:none}
+.anote{color:var(--mut);font-size:12.5px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.aem{color:var(--mut);font-size:13px;margin-top:12px;word-break:break-all}
+/* 左下：保存の状態・ログイン中のアカウント */
+.sfoot{display:flex;flex-direction:column;gap:2px;padding:0 2px}
+.sync{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.sync .sd{width:6px;height:6px;border-radius:50%;background:var(--g);flex:none}
+.sync .sd.syncing{background:var(--y)}.sync .sd.offline,.sync .sd.error{background:var(--r)}
+.sync.offline,.sync.error{color:var(--r)}
+.acct{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);border-top:1px solid var(--line);padding-top:6px;margin-top:4px}
+.acct .em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct .lo{color:var(--mut);font-size:12px;flex:none;margin-left:auto}
+/* 招待メンバー */
+.ivs{margin-bottom:26px}.ivs h3{font-size:15px;margin-bottom:6px}
+.urlrow{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.urlrow code{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--sf2);border:1px solid var(--line);border-radius:7px;padding:7px 10px;word-break:break-all}
+.ivl{border-top:1px solid var(--line);margin-top:8px}
+.ivr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) 90px 120px;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.ivn{display:flex;align-items:center;gap:8px}.ive{color:#3f3f3b;word-break:break-all;font-size:13.5px}.iva{text-align:right}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:10px;background:var(--g2);color:var(--g)}.tag.own{background:var(--navy2);color:var(--navy)}
+.ivf{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:12px;align-items:end;margin-top:10px}
+.ivf label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mut)}
+.ivf input{width:100%;min-height:38px}
+.ivf .btn{height:38px}
 @media (max-width:1320px){.cards3{grid-template-columns:1.3fr 1fr 1fr}.cards3>.nc{padding:14px 14px}.gauge{width:88px}.gw{gap:12px}.now .nm{padding:20px 18px}.now{grid-template-columns:minmax(0,1fr) 260px}.info,.endv{grid-template-columns:minmax(0,1fr) 300px}.kv{grid-template-columns:170px minmax(0,1fr)}.mainc{padding:20px 20px 40px}}
 /* スマホ・狭い画面 */
 @media (max-width:820px){
@@ -351,15 +386,21 @@ button.evw:hover{text-decoration:underline}
   .hand>div{grid-template-columns:1fr;gap:0}
   .th{display:none}.tr2{grid-template-columns:1fr 1fr}.tr2>a{grid-column:1/-1}
   #toast{left:12px;right:12px;transform:none;bottom:12px}
+  .sfoot{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 12px;padding:0}
+  .sfoot .rst,.sfoot .lo{min-height:32px}
+  .acct{border:0;padding:0;margin:0;flex:1 1 0;justify-content:flex-end}.acct .lo{margin-left:0}
+  .snav a{white-space:nowrap;flex:none;padding:0 6px;font-size:12px}
+  .ivr{grid-template-columns:1fr auto;gap:4px 10px}.ive{grid-column:1}.ivk{grid-column:2;grid-row:1}.iva{grid-column:2;grid-row:2}
+  .ivf{grid-template-columns:1fr}.ivf input{min-height:44px;font-size:16px}.ivf .btn{height:44px}
+  .authc{padding:26px 20px 22px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<div id="app"><p style="padding:24px">読み込み中…</p></div>
-<script src="js/seed.js"></script>
-<script src="js/data-source.js"></script>
-<script src="js/store.js"></script>
-<script src="js/app.js"></script>
+<div id="app"></div>
+<!-- 画面の中身（js/seed.js ほか）は、ログインと招待の確認が通ってから auth.js が読み込む -->
+<script src="firebase-config.js"></script>
+<script src="js/auth.js"></script>
 </body>
 </html>
