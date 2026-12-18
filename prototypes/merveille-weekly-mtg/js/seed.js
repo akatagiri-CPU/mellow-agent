@@ -30,7 +30,6 @@
 
   const ymd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
   const plus = (d, k) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + k); return ymd(x); };
-  const r1 = (v) => Math.round(v * 10) / 10;
   const trainees = [], targets = {}, metrics = {};
   T.forEach(([id, code, name, join, start, tg, prod, wins, fc, face, inHome]) => {
     trainees.push({ id, code, name, dept: '新人' + code, join, start, mainId: 'u2', subId: '' });
@@ -43,7 +42,7 @@
       cum += wins[i]; fm += face * 5; im += inHome;
       metrics[`${id}|${w}`] = {
         month: m, prod: prod[i], wins: wins[i], cum, worked, planned, face: fm, inHome: im,
-        fc: w === '2026-12-14' ? fc[1] : w === '2026-12-07' ? fc[0] : r1(cum / worked * planned),
+        fc: Math.round(w === '2026-12-14' ? fc[1] : w === '2026-12-07' ? fc[0] : cum / worked * planned), // 着地予測は件数なので整数
         asOf: plus(w, -1),
       };
     });

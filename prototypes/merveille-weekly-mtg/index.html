@@ -305,17 +305,22 @@ span.ce{display:inline-block;padding:0 4px;min-width:8em}
 @media (max-width:820px){
   body{font-size:15px}
   .layout{grid-template-columns:1fr}
-  .side{border-right:0;border-bottom:1px solid var(--line);padding:12px 12px 10px;gap:8px}
+  /* 上部をコンパクトに：1段目 アプリ名と月間目標・管理終了、2段目 週の切り替えと人を選ぶ */
+  .side{border-right:0;border-bottom:1px solid var(--line);padding:6px 10px 8px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;align-items:center}
+  .brand{padding:0;font-size:14px}.logo{width:16px;height:16px}
   .plist{display:none}
-  .psel{display:block}.psel span{display:block;font-size:12px;color:var(--mut);margin:2px 0 4px}
-  .psel select{width:100%;min-height:44px;font:inherit;font-size:16px;border:1px solid #d6d6d1;border-radius:7px;background:var(--sf);padding:0 10px}
-  .wsw{height:44px}.ib{width:44px;height:44px}
-  .snav{flex-direction:row;gap:6px;border:0;padding:0;margin:0}.snav a{min-height:44px;align-items:center;gap:6px;flex:1;justify-content:center;border:1px solid var(--line);background:var(--sf)}
-  .mainc{padding:12px 10px 32px}
-  .top{flex-direction:column;align-items:stretch}
+  .psel{display:block;grid-column:2;grid-row:2}.psel span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .psel select{width:100%;min-height:44px;font:inherit;font-size:16px;border:1px solid #d6d6d1;border-radius:7px;background:var(--sf);padding:0 8px}
+  .wsw{grid-column:1;grid-row:2;height:44px;margin:0;width:136px}.ib{width:34px;height:44px;flex:none}.wsw b{font-size:12.5px;white-space:nowrap}
+  .snav{grid-column:2;grid-row:1;justify-self:end;flex-direction:row;gap:2px;border:0;padding:0;margin:0}.snav a{min-height:44px;align-items:center;gap:4px;padding:0 8px;font-size:12.5px}
+  .savest{grid-column:1/-1}
+  .mainc{padding:8px 10px 32px}
+  .top{flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px}
+  .prog{font-size:12px;gap:8px}.bars i{width:16px}
   .tnav .btn{flex:1;height:44px}
   .bh{padding:16px 14px 0;flex-wrap:wrap}.why{text-align:left;flex-basis:100%;max-width:none}
-  .tabs{padding:0 14px;gap:4px 16px;flex-wrap:wrap}.tabs a{min-height:44px;display:flex;align-items:center;padding:0}
+  /* タブは1行に収め、入りきらないときはタブの並びだけ横に送る */
+  .tabs{padding:0 8px;gap:10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:12px}.tabs::-webkit-scrollbar{display:none}.tabs a{min-height:44px;display:flex;align-items:center;padding:0;flex:none;font-size:13px}
   .now,.past,.coms,.info,.endv{grid-template-columns:1fr}
   .now .nm{padding:14px;border-right:0}
   .cards3{grid-template-columns:1fr 1fr}.cards3>.nc:last-child{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}

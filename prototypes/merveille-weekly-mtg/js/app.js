@@ -15,10 +15,11 @@
   const add = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
   const md = (s) => (s ? `${pd(s).getMonth() + 1}/${pd(s).getDate()}` : '');
   const ymd = (s) => (s ? s.slice(0, 10).replace(/-/g, '/') : '');
-  const r1 = (v) => Math.round(v * 10) / 10;
   const num = (v) => typeof v === 'number' && isFinite(v);
   const f2 = (v) => (num(v) ? v.toFixed(2) : '');
-  const sgn = (v) => (r1(v) > 0 ? '+' : r1(v) < 0 ? '−' : '±') + Math.abs(r1(v)).toFixed(1);
+  // 件数（獲得件数・着地予測・月間目標・差）はすべて整数で出す。生産性だけは割合なので小数のまま
+  const int = (v) => Math.round(v);
+  const sgn = (v) => { const n = int(v); return (n > 0 ? '+' : n < 0 ? '-' : '±') + Math.abs(n); };
   const TODAY = DS.today();
   const WEEKS = DS.weeks();
   const CUR = WEEKS.filter((w) => w <= TODAY).pop() || WEEKS[0];
@@ -38,6 +39,9 @@
   S.ui = Object.assign({ week: CUR, pw: {}, range: '8', cf: '', by: 'u1', draft: {}, chg: {}, open: {}, end: {} }, S.ui || {});
   if (!WEEKS.includes(S.ui.week)) S.ui.week = CUR;
   S.master = Object.assign({ added: {}, edits: {}, targets: {}, pstd: { def: 0.5, per: {} }, cls: {}, ended: {}, log: {} }, S.master || {});
+  // 月間目標は件数なので整数にそろえる（以前に小数で入れた値も四捨五入する）
+  Object.keys(S.master.targets).forEach((k) => { const v = S.master.targets[k]; if (num(v)) S.master.targets[k] = Math.round(v); }); // 件数は整数で持つ
+  Object.values(S.master.ended || {}).forEach((e) => { if (typeof e.final === 'string') e.final = e.final.replace(/(\d+\.\d+)(\s*件)/g, (m, n, u) => Math.round(+n) + u); });
   DS.useLocal(S.master);
 
   /** 以前の形式（v1）から、入力済みの約束・結果・コメント・管理終了・目標・基準・追加した新人を移す */
@@ -111,8 +115,8 @@
   function stdOf(tid) { const ps = S.master.pstd || {}, v = (ps.per || {})[tid]; return num(v) ? v : num(ps.def) ? ps.def : null; }
   function nums(tid, w) {
     const m = met(tid, w) || {};
-    const tg = tgOf(tid, w), fc = num(m.fc) ? m.fc : null, prod = num(m.prod) ? m.prod : null, std = stdOf(tid);
-    return { m, tg: num(tg) ? tg : null, fc, prod, std, gap: fc != null && num(tg) ? r1(fc - tg) : null };
+    const tg0 = tgOf(tid, w), tg = num(tg0) ? int(tg0) : null, fc = num(m.fc) ? int(m.fc) : null, prod = num(m.prod) ? m.prod : null, std = stdOf(tid);
+    return { m, tg, fc, prod, std, gap: fc != null && tg != null ? fc - tg : null };
   }
   /** 通常になるのは、生産性 >= 基準値 かつ 着地予測 >= 月間目標 のときだけ。値が無いときは0とせず、要注意の理由に出す */
   function judge(tid, w) {
@@ -197,8 +201,9 @@
   /** 値の入力欄（基本情報・月間目標など）。枠は押したときだけ出る */
   function ie(path, o = {}) {
     const v = getP(path);
-    const at = `id="${pidOf(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : ''}${o.log ? ` data-log="${esc(o.log)}"` : ''}${o.r ? ' data-r="1"' : ''} aria-label="${esc(o.label || '')}"`;
-    if (o.type === 'date') return `<input class="ie ${o.cls || ''}" type="date" ${at} value="${esc(v || '')}">`;
+    const at = `id="${pidOf(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : o.int ? ' data-t="int"' : o.type === 'date' ? ' data-t="date"' : ''}${o.log ? ` data-log="${esc(o.log)}"` : ''}${o.r ? ' data-r="1"' : ''} aria-label="${esc(o.label || '')}"`;
+    if (o.type === 'date') return `<input class="ie dt ${o.cls || ''}" type="text" ${at} inputmode="numeric" autocomplete="off" value="${esc(ymd(v || ''))}" placeholder="2026/10/20">`;
+    if (o.int) return `<input class="ie ${o.cls || ''}" type="number" step="1" min="0" inputmode="numeric" ${at} value="${esc(num(v) ? int(v) : '')}" placeholder="${esc(o.ph || '')}">`;
     return `<input class="ie ${o.cls || ''}" type="text" ${at}${o.num ? ' inputmode="decimal" autocomplete="off"' : ''} value="${esc(v ?? '')}" placeholder="${esc(o.ph || '空いている欄を押して入力')}">`;
   }
   function plainSel(path, opts, o = {}) {
@@ -294,7 +299,7 @@
   /* ---------- 今週の面談 ---------- */
   function numCards(t, w) {
     const x = nums(t.id, w), c = clsOf(t.id, w).c;
-    const fcTxt = x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc.toFixed(1)}</b>`;
+    const fcTxt = x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc}</b>`;
     const tgTxt = x.tg == null ? '/ 目標 未入力' : `/ 目標 ${x.tg}件`;
     const gap = x.gap == null ? '<span class="na">差は出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}件</b>`;
     const ptxt = x.prod == null ? '<b class="big na">未入力</b>' : `<b class="big${x.std != null && x.prod >= x.std ? ' grn' : ''}">${x.prod.toFixed(2)}</b>`;
@@ -306,9 +311,9 @@
 </div>`;
   }
   function monthNums(t, w) {
-    const m = met(t.id, w), tg = tgOf(t.id, w);
+    const m = met(t.id, w), tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null;
     const asof = m && m.asOf ? `${md(m.asOf)}までの日報から` : '';
-    const v = (k) => (m && num(m[k]) ? m[k] : null);
+    const v = (k) => (m && num(m[k]) ? int(m[k]) : null); // 件数・日数は整数で出す
     const cell = (l, val, u, s) => `<div class="mc"><h4>${l}</h4><p>${val == null ? '<b class="na">未入力</b>' : `<b>${val}</b><span class="unit">${u}</span>`}</p>${s ? `<p class="sub">${s}</p>` : ''}</div>`;
     return `<section class="sec"><div class="sh"><h3>今月の数字</h3><span class="mut sm">${mLabel(monthOf(w))}の月間目標 ${num(tg) ? tg + '件' : '未入力'}</span></div>
 <div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数', v('worked'), '日', '')}${cell('予定稼働日数', v('planned'), '日', '')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}</div></section>`;
@@ -322,7 +327,7 @@
     if (editing) {
       line = `<div class="rseg" id="seg_${p.id}" role="group" aria-label="結果を選ぶ">${segs}</div>${r ? ce(`pres.${p.id}.note`, '事実を一言（例：9件中8件でメモあり）', { tag: 'span', cls: 'note', single: 1, label: '結果の一言' }) : '<span class="mut sm">結果を選んでください</span>'}`;
     } else if (r) {
-      line = `${ro ? `<b class="rw ${r.v}">${RES[r.v]}</b>` : `<button type="button" class="rw ${r.v}" data-a="chg" data-id="${p.id}" title="押すと結果を選び直せます">${RES[r.v]}</button>`}${ro ? `<span class="note">${esc(r.note || '')}</span>` : ce(`pres.${p.id}.note`, '事実を一言', { tag: 'span', cls: 'note', single: 1, label: '結果の一言' })}${c && !o.noCarry ? '<span class="tag">今週に持ち越し</span>' : ''}`;
+      line = `${ro ? `<b class="rw ${r.v}">${RES[r.v]}</b>` : `<button type="button" class="rw ${r.v}" data-a="chg" data-id="${p.id}" title="押すと結果を選び直せます">${RES[r.v]}</button>`}${ro ? `<span class="note">${esc(r.note || '')}</span>` : ce(`pres.${p.id}.note`, '事実を一言', { tag: 'span', cls: 'note', single: 1, label: '結果の一言' })}${c && !o.noCarry ? `<span class="tag">${ro ? '翌週へ持ち越し' : '今週に持ち越し'}</span>` : ''}`;
     } else line = '<b class="rw none">未入力</b>';
     return `<div class="rr" id="r_${p.id}" data-pid="${p.id}">${ICON[r ? r.v : 'none']}<div class="rt"><p class="what">${esc(p.what)}</p><div class="rl">${line}</div></div><div class="rwho"><span>${whoLabel(p.who)}</span><span>${dueText(p.due)}</span></div></div>`;
   }
@@ -383,12 +388,12 @@ ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必�
     if (!ws.length) return '<div class="pad"><p class="empty-note">過去の週の記録はまだありません。</p></div>';
     const sel = ws.includes(S.ui.pw[t.id]) ? S.ui.pw[t.id] : ws[0];
     const dots = (x) => promsOf(t.id, x).map((p) => `<i class="dot ${(resOf(p) || {}).v || 'none'}"></i>`).join('');
-    const list = ws.map((x) => { const m = met(t.id, x) || {}; return `<button type="button" class="wi${x === sel ? ' on' : ''}" data-a="pw" data-tid="${t.id}" data-w="${x}"><span><b>${md(x)}の週</b><span class="dots">${dots(x)}</span></span><span class="wv"><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b><small>${num(m.wins) ? m.wins + '件' : ''}</small></span></button>`; }).join('');
+    const list = ws.map((x) => { const m = met(t.id, x) || {}; return `<button type="button" class="wi${x === sel ? ' on' : ''}" data-a="pw" data-tid="${t.id}" data-w="${x}"><span><b>${md(x)}の週</b><span class="dots">${dots(x)}</span></span><span class="wv"><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b><small>${num(m.wins) ? int(m.wins) + '件' : ''}</small></span></button>`; }).join('');
     const m = met(t.id, sel) || {}, r = rec(t.id, sel), ps = promsOf(t.id, sel);
     const c = r.cls || clsOf(t.id, sel).c;
     return `<div class="past"><div class="wl"><h6>週を選ぶ</h6>${list}</div><div class="wd">
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
-<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? m.wins + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div></div>
+<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div></div>
 <section class="sec"><div class="sh"><h3>この週の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の課題は書かれていません。</p>'}</section>
 <section class="sec"><div class="sh"><h3>この週の約束と結果</h3><span class="mut sm">翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週の約束はありません。</p>'}</div></section>
 <section class="sec"><div class="sh"><h3>この週のコメント</h3></div>${comsOf(t.id, sel).map(comItem).join('') || '<p class="empty-note">この週のコメントはありません。</p>'}</section>
@@ -420,18 +425,18 @@ ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必�
     const dip = v.length - 1 - up;
     cap += up >= 2 && dip > 0 ? `${md(pts[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(t.id, w, ws);
     // 週ごとの獲得件数
-    const wv = ws.map((x) => met(t.id, x).wins);
-    const tg = tgOf(t.id, w), pace = num(tg) ? tg / 4 : null;
+    const wv = ws.map((x) => { const y = met(t.id, x).wins; return num(y) ? int(y) : null; });
+    const tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null, pace = tg != null ? int(tg / 4) : null;
     const bmax = Math.max(1, ...wv.filter(num), pace || 0) * 1.25;
     const BW = 520, BH = 170, bl = 40, bw = Math.min(34, (BW - bl - 20) / ws.length - 12);
     const BX = (i) => bl + ((i + 0.5) * (BW - bl - 20)) / ws.length, BY = (y) => 140 - (y / bmax) * 110;
-    const svg2 = `<svg class="bc" viewBox="0 0 ${BW} ${BH}" role="img" aria-label="週ごとの獲得件数">${pace != null ? `<line class="pc" x1="${bl}" x2="${BW - 20}" y1="${BY(pace).toFixed(1)}" y2="${BY(pace).toFixed(1)}"/><text class="pcl" x="${bl}" y="${(BY(pace) - 6).toFixed(1)}">目標ペース 週${r1(pace)}件</text>` : ''}${wv.map((y, i) => `<g class="bar"><rect x="${(BX(i) - bw / 2).toFixed(1)}" y="${BY(y || 0).toFixed(1)}" width="${bw.toFixed(1)}" height="${(140 - BY(y || 0)).toFixed(1)}" rx="3"${i === ws.length - 1 ? ' class="cur"' : ''}/><text x="${BX(i).toFixed(1)}" y="${(BY(y || 0) - 6).toFixed(1)}" text-anchor="middle">${num(y) ? y : ''}</text><text class="xl" x="${BX(i).toFixed(1)}" y="160" text-anchor="middle">${md(ws[i])}</text><title>${md(ws[i])}の週 獲得 ${num(y) ? y + '件' : '未入力'}</title></g>`).join('')}</svg>`;
+    const svg2 = `<svg class="bc" viewBox="0 0 ${BW} ${BH}" role="img" aria-label="週ごとの獲得件数">${pace != null ? `<line class="pc" x1="${bl}" x2="${BW - 20}" y1="${BY(pace).toFixed(1)}" y2="${BY(pace).toFixed(1)}"/><text class="pcl" x="${bl}" y="${(BY(pace) - 6).toFixed(1)}">目標ペース 週${pace}件</text>` : ''}${wv.map((y, i) => `<g class="bar"><rect x="${(BX(i) - bw / 2).toFixed(1)}" y="${BY(y || 0).toFixed(1)}" width="${bw.toFixed(1)}" height="${(140 - BY(y || 0)).toFixed(1)}" rx="3"${i === ws.length - 1 ? ' class="cur"' : ''}/><text x="${BX(i).toFixed(1)}" y="${(BY(y || 0) - 6).toFixed(1)}" text-anchor="middle">${num(y) ? y : ''}</text><text class="xl" x="${BX(i).toFixed(1)}" y="160" text-anchor="middle">${md(ws[i])}</text><title>${md(ws[i])}の週 獲得 ${num(y) ? y + '件' : '未入力'}</title></g>`).join('')}</svg>`;
     // 約束の達成
     const pws = ws.filter((x) => x < w && promsOf(t.id, x).length);
     const ach = pws.map((x) => `<div class="ar2"><b>${md(x)}の週</b><span class="dots lg">${promsOf(t.id, x).map((p) => { const r = resOf(p); return `<i class="dot ${r ? r.v : 'none'}" title="${esc(p.what)}：${r ? RES[r.v] : '未入力'}"></i>`; }).join('')}</span></div>`).join('');
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
 <div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}</div>
-<div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${num(tg) ? `目標${tg}件の月は、週${r1(pace)}件が目安です` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
+<div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${tg != null ? `目標${tg}件の月は、週${pace}件ほどが目安です` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
 <div class="card"><h3>約束の達成</h3><p class="mut sm">緑はできた、黄は一部、赤はできなかった、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>`;
   }
 
@@ -455,7 +460,7 @@ ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必�
     ['name', 'dept', 'join', 'start', 'mainId', 'subId'].forEach((f) => { if (getP(ed(f)) === undefined) setP(ed(f), t[f] ?? ''); });
     const kv = (l, v, h) => `<div class="kv"><span class="k">${l}</span><div class="v">${v}${h ? `<small class="mut">${h}</small>` : ''}<em class="ing">入力中</em></div></div>`;
     const tk = `master.targets.${t.id}|${mo}`;
-    if (getP(tk) === undefined) setP(tk, tgOf(t.id, w));
+    if (getP(tk) === undefined) { const v0 = tgOf(t.id, w); setP(tk, num(v0) ? int(v0) : v0); }
     const per = S.master.pstd.per[t.id];
     const cmp = (a, b, l1, l2, u) => (a == null || b == null ? `<b class="na">${a == null ? l1 + 'が未入力' : l2 + 'が未入力'}</b>` : a >= b ? `<b class="grn">${l2} ${u(b)} 以上</b>` : `<b class="red">${l2} ${u(b)} 未満</b>`);
     const segs = [['', '自動判定に従う'], ['normal', '通常'], ['watch', '要注意'], ['focus', '重点']].map(([k, l]) => `<button type="button" data-a="setCls" data-tid="${t.id}" data-v="${k}"${(S.master.cls[t.id] || '') === k ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${l}</button>`).join('');
@@ -465,7 +470,7 @@ ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必�
 ${kv('名前', ie(ed('name'), { label: '名前', log: '名前', r: 1 }))}${kv('配属', ie(ed('dept'), { label: '配属', log: '配属' }))}${kv('入社日', ie(ed('join'), { type: 'date', label: '入社日', log: '入社日' }))}${kv('稼働開始日', ie(ed('start'), { type: 'date', label: '稼働開始日', log: '稼働開始日' }))}
 ${kv('主担当', plainSel(ed('mainId'), [['u2', '原'], ['u1', '片桐']], { label: '主担当', cls: 'kvsel' }))}${kv('サブ担当', ie(ed('subId'), { label: 'サブ担当', log: 'サブ担当' }))}</section>
 <section class="sec"><div class="sh"><h3>目標と基準</h3></div><p class="mut sm">空いている値や欄を押すと、その場で書き換えられます。</p>
-${kv(`${mLabel(mo)}の月間目標`, `${ie(tk, { num: 1, label: '月間目標', cls: 'n', ph: '未入力', log: `${mLabel(mo)}の月間目標`, r: 1 })}<span class="unit">件</span>`)}
+${kv(`${mLabel(mo)}の月間目標`, `${ie(tk, { int: 1, label: '月間目標', cls: 'n', ph: '未入力', log: `${mLabel(mo)}の月間目標`, r: 1 })}<span class="unit">件</span>`)}
 ${kv('月間目標の設定元', `<span>${num(getP(tk)) ? '月間目標の画面で設定した値を使っています' : '未入力です。ここか月間目標の画面で入れてください'}</span>`)}
 ${kv('生産性の基準値', `<b>${num(S.master.pstd.def) ? S.master.pstd.def.toFixed(2) : '未設定'}</b><small class="mut">月間目標の画面で設定した全員共通の値</small>`)}
 ${kv('この人だけの基準値', `${ie(`master.pstd.per.${t.id}`, { num: 1, label: 'この人だけの基準値', cls: 'n', ph: '未設定', log: 'この人だけの基準値', r: 1 })}`, '入れると、この人だけ共通の基準値より優先されます')}</section>
@@ -476,7 +481,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
 <p class="mut sm"><a href="#me/${t.id}/now">本人の入力画面を開く</a>（スマホで本人が自分の箱だけを開く画面です）</p>
 </div><aside class="ir"><h3>区分の決まり方</h3><div class="rule">
 <div class="rl2"><span>生産性 ${x.prod == null ? '未入力' : x.prod.toFixed(2)}</span>${cmp(x.prod, x.std, '生産性', '基準', (v) => v.toFixed(2))}</div>
-<div class="rl2"><span>着地予測 ${x.fc == null ? '未算出' : x.fc.toFixed(1) + '件'}</span>${x.tg == null ? '<b class="red">月間目標が未入力</b>' : x.fc == null ? '<b class="red">着地予測が未算出</b>' : cmp(x.fc, x.tg, '着地予測', '月間目標', (v) => v + '件')}</div>
+<div class="rl2"><span>着地予測 ${x.fc == null ? '未算出' : x.fc + '件'}</span>${x.tg == null ? '<b class="red">月間目標が未入力</b>' : x.fc == null ? '<b class="red">着地予測が未算出</b>' : cmp(x.fc, x.tg, '着地予測', '月間目標', (v) => v + '件')}</div>
 <div class="rl2 j"><span>自動判定</span>${badge(j.c)}</div></div>
 <p class="sm">生産性が基準値以上で、着地予測が月間目標以上のときだけ「通常」になります。どちらか一方でも下回るか、値が入っていないと「要注意」です。重点は手動で選びます。</p>
 <h3>変更の記録</h3>${log.length ? `<ul class="log">${log.slice(0, 8).map((l) => `<li><span>${md(l.at)}</span>${esc(l.text)}</li>`).join('')}</ul>` : '<p class="mut sm">変更の記録はまだありません。</p>'}
@@ -495,7 +500,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
       st: good ? `「${good.what}」ができている` : '',
       rm: rec(t.id, w).issue || '',
       su: sup ? sup.what : '',
-      nu: `生産性 ${x.prod == null ? '未入力' : x.prod.toFixed(2)}、着地予測 ${x.fc == null ? '未算出' : x.fc.toFixed(1) + '件'}（目標 ${x.tg == null ? '未入力' : x.tg + '件'}）`,
+      nu: `生産性 ${x.prod == null ? '未入力' : x.prod.toFixed(2)}、着地予測 ${x.fc == null ? '未算出' : x.fc + '件'}（目標 ${x.tg == null ? '未入力' : x.tg + '件'}）`,
     };
   }
   function tabEnd(t, w) {
@@ -536,7 +541,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
     return `<section class="box page"><header class="ph2"><h1>月間目標と基準<span>${mLabel(mo)}</span></h1><p class="mut sm">入れた値はその場で保存されます。区分の自動判定にすぐ反映されます。</p></header>
 <div class="pad"><div class="kv wide"><span class="k">生産性の基準値（全員）</span><div class="v">${ie('master.pstd.def', { num: 1, label: '生産性の基準値（全員）', cls: 'n boxed', ph: '未設定', r: 1 })}<small class="mut">新人ごとに上書きした人は、その値が優先されます</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>この人だけの基準値</span><span>着地予測</span><span>今の区分</span></div>
-${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) setP(tk, DS.target(t.id, mo)); const x = nums(t.id, w); return `<div class="tr2"><a href="#p/${t.id}/info">${av(t.name, 'sm')}${esc(t.name)}</a><span>${ie(tk, { num: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg', ph: '未入力', r: 1 })}<span class="unit">件</span></span><span>${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span>${x.fc == null ? '未算出' : x.fc.toFixed(1) + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span></div>`; }).join('')}</div></div></section>`;
+${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.target(t.id, mo); setP(tk, num(v0) ? int(v0) : v0); } const x = nums(t.id, w); return `<div class="tr2"><a href="#p/${t.id}/info">${av(t.name, 'sm')}${esc(t.name)}</a><span>${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg', ph: '未入力', r: 1 })}<span class="unit">件</span></span><span>${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span>${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span></div>`; }).join('')}</div></div></section>`;
   }
 
   /* ---------- 本人の画面（スマホ） ---------- */
@@ -544,13 +549,13 @@ ${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === un
     const x = nums(t.id, w), pw = add(w, -7), ps = promsOf(t.id, pw), c = counts(ps), tw = promsOf(t.id, w), r = rec(t.id, w);
     const rr = (p) => { const rs = resOf(p); return `<div class="mr" id="r_${p.id}"><p class="what">${esc(p.what)}</p><p class="mut sm">${whoLabel(p.who)}　${dueText(p.due)}</p><div class="seg3" id="seg_${p.id}" role="group" aria-label="結果を選ぶ">${Object.entries(RES).map(([k, l]) => `<button type="button" data-a="res" data-id="${p.id}" data-v="${k}"${rs && rs.v === k ? ` class="on ${k}" aria-pressed="true"` : ' aria-pressed="false"'}>${l}</button>`).join('')}</div><input class="box1" type="text" id="${pidOf(`pres.${p.id}.note`)}" data-b="pres.${p.id}.note" value="${esc((S.pres[p.id] || {}).note || '')}" placeholder="やったこと、できなかった理由を一言" aria-label="結果の一言"></div>`; };
     return `<div class="me">
-<div class="m2"><div class="nc"><h4>着地予測</h4><p>${x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc.toFixed(1)}</b>`}<span class="unit">/ ${x.tg == null ? '目標 未入力' : x.tg + '件'}</span></p><p class="sub">差 ${x.gap == null ? '<span class="na">出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}</b>`}</p></div>
+<div class="m2"><div class="nc"><h4>着地予測</h4><p>${x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc}</b>`}<span class="unit">/ ${x.tg == null ? '目標 未入力' : x.tg + '件'}</span></p><p class="sub">差 ${x.gap == null ? '<span class="na">出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}</b>`}</p></div>
 <div class="nc"><h4>生産性</h4><p>${x.prod == null ? '<b class="big na">未入力</b>' : `<b class="big">${x.prod.toFixed(2)}</b>`}<span class="unit">基準 ${x.std == null ? '未設定' : x.std.toFixed(2)}</span></p>${spark(t.id, w).replace(/<p class="cap">.*<\/p>/, '')}</div></div>
 <section class="sec"><div class="sh"><h3>先週の約束の結果</h3>${c.none ? `<span class="mut sm">${c.none}件 未入力</span>` : ps.length ? '<span class="mut sm">すべて入力済み</span>' : ''}</div>${ps.length ? ps.map(rr).join('') : '<p class="empty-note">前週の約束はありません。</p>'}</section>
 <section class="sec"><div class="sh"><h3>今週の課題</h3></div><textarea class="box1 it" rows="2" id="${pidOf(`wk.${t.id}|${w}.issue`)}" data-b="wk.${t.id}|${w}.issue" placeholder="空いている欄を押して、今週の課題を書く" aria-label="今週の課題">${esc(r.issue || '')}</textarea></section>
 <section class="sec"><div class="sh"><h3>今週の約束</h3></div>${tw.map((p) => `<div class="mp" id="pr_${p.id}">${ce(`prom.${p.id}.what`, '何をするかを書く', { cls: 'pt', single: 1, label: '何を' })}<p class="mut sm">${plainSel(`prom.${p.id}.who`, WHO(), { label: '誰が' })}${plainSel(`prom.${p.id}.due`, dueOpts(p), { label: 'いつまで' })}${p.carry ? '<span class="tag">持ち越し</span>' : ''}</p></div>`).join('')}
 <button type="button" class="emptyrow" data-a="addProm" data-tid="${t.id}">空いている行を押して、約束を書く</button></section>
-${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら、もう一度提出できます。</p>` : ''}
+${r.sub ? `<p class="subd" id="subd" role="status">${r.justSub ? `${esc(uname(t.mainId))}さんに提出しました。` : ''}${md(r.sub)} ${esc(uname(t.mainId))}さんに提出済み。直したら、もう一度提出できます。</p>` : ''}
 <button type="button" class="btn wide" data-a="submit" data-tid="${t.id}">${esc(uname(t.mainId))}さんに提出する</button></div>`;
   }
   function meInfo(t, w) {
@@ -595,6 +600,7 @@ ${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら�
       document.body.className = '';
     }
     autosize();
+    const ton = root.querySelector('.tabs a.on'); if (ton && ton.parentElement.scrollWidth > ton.parentElement.clientWidth) ton.parentElement.scrollLeft = Math.max(0, ton.offsetLeft - 40);
     if (key === lastKey) window.scrollTo(0, sy); else window.scrollTo(0, 0);
     lastKey = key;
     if (S.ui.focus) { const el = document.getElementById(S.ui.focus); S.ui.focus = null; if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); placeEnd(el); } }
@@ -710,8 +716,11 @@ ${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら�
         document.querySelectorAll('.mr').forEach((r) => r.classList.toggle('miss', miss.some((p) => 'r_' + p.id === r.id)));
         toast(`先週の約束の結果が${miss.length}件未入力です。選んでから提出してください`); return;
       }
-      const r = rec(tid, w, true); r.sub = TODAY; touch(tid, w); save(); render();
-      toast(`${uname(DS.trainee(tid).mainId)}さんに提出しました`);
+      const r = rec(tid, w, true); r.sub = TODAY; r.justSub = 1; touch(tid, w); save(); render();
+      delete r.justSub; save();
+      // 提出の知らせは画面下に重ねず、提出ボタンのすぐ上に出す（今週の約束の行に重ならない）
+      document.getElementById('toast')?.remove();
+      document.getElementById('subd')?.scrollIntoView({ block: 'center' });
     },
     undo() { if (undoSnap) { restoreSnap(undoSnap); undoSnap = null; document.getElementById('toast')?.remove(); render(); } },
     closeToast() { document.getElementById('toast')?.remove(); },
@@ -727,6 +736,20 @@ ${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら�
   });
   document.addEventListener('click', (e) => { const el = e.target.closest('#toast [data-a]'); if (el) A[el.dataset.a](el); });
   function parse(el, v) {
+    if (el.dataset.t === 'date') {
+      const d = String(v).trim().replace(/[０-９／]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+      if (d === '') return '';
+      const m = d.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+      if (!m) return undefined;
+      const x = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      return iso(pd(x)) === x ? x : undefined;
+    }
+    if (el.dataset.t === 'int') {
+      const t = String(v).trim();
+      if (t === '') return null;
+      const n = Number(t);
+      return Number.isInteger(n) && n >= 0 ? n : undefined;
+    }
     if (el.dataset.t !== 'num') return v;
     const s = String(v).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     if (s === '') return null;
@@ -737,7 +760,7 @@ ${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら�
     const path = el.dataset.b;
     const raw = el.isContentEditable ? el.textContent.replace(/\n/g, ' ') : el.value;
     let v = parse(el, raw);
-    if (v === undefined) { el.classList.add('bad'); return; }
+    if (v === undefined) { el.classList.add('bad'); return false; }
     el.classList.remove('bad', 'miss');
     if (path.startsWith('master.pstd.per.') && v == null) v = undefined; // 空欄は共通の値に戻す
     setP(path, v);
@@ -751,12 +774,13 @@ ${r.sub ? `<p class="subd">${md(r.sub)} 原さんに提出済み。直したら�
     const sd = document.getElementById('savedat'); if (sd && (m || pm || wm)) sd.textContent = `${md(TODAY)} 保存済み`;
     if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
   }
-  root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT') onEdit(el); });
+  root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
   root.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.a2 === 'pick') { if (el.value) location.hash = `#p/${el.value}/${tab === 'end' ? 'now' : tab}`; return; }
     if (!el.dataset.b) return;
-    onEdit(el);
+    if (onEdit(el) === false) { toast(el.dataset.t === 'int' ? '件数は整数で入れてください（例：10）' : el.dataset.t === 'date' ? '日付は 2026/10/20 の形で入れてください' : '0以上の数で入れてください'); return; }
+    if (el.dataset.t === 'date' && el.value.trim()) el.value = ymd(getP(el.dataset.b) || '');
     if (el.dataset.log) { addLog(vtid, `${el.dataset.log}を${el.value === '' ? '空欄' : el.value + (el.dataset.t === 'num' && /目標/.test(el.dataset.log) ? '件' : '')}に変更`); save(); }
     if (el.dataset.r || el.tagName === 'SELECT') render();
   });
