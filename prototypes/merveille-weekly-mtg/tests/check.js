@@ -19,6 +19,7 @@
  * 14) 固定の見出し・ボタン・案内文に個人名「原」がない
  * 15) 主担当が複数（原・河村）：一覧の担当名、絞り込み、基本情報での変更、約束の「誰が」、PCの左サイドバー固定
  * 16) 記入者と日時、再編集ごとの編集履歴（前の内容も残る）。編集日時は所要時間の表記に当たらない
+ * 17) 実運用の仕上げ：新人を追加、未入力のまま「今週は問題なし（報告なし）」で完了と取り消し、来週の重点のオン・オフと「重点のみ」、試作データを消して空から始める（確認付き）
  * 12) 件数は整数（入力・自動計算・表示）、日付は 2026/10/20 の形、過去の週は「翌週へ持ち越し」、提出の知らせが約束に重ならない、スマホのタブが1行
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
@@ -334,8 +335,24 @@ async function auth(b) {
     const hl = (await pa.locator('.pre .hist li').allInnerTexts()).filter((x) => x.includes('現状と理想の差'));
     ok('原が書き直すと、片桐の画面で記入者「原」・7件になり、片桐の書いた内容も履歴に残る', (await pa.locator('.pre .ah .stamp').innerText()).startsWith('記入：原 ') && (await pa.locator('.pre .hist summary').innerText()) === '編集履歴（7件）' && hl.length === 3 && /^片桐/.test(hl[1]) && hl[1].includes('（片桐が補足）') && !hl[1].includes('（原が再修正）') && /^原/.test(hl[2]) && hl[2].includes('（原が再修正）'));
     ok('履歴は共有データ（appState/main）に入っている', JSON.parse((await fsGet(pa))['appState/main'].data).wk['t04|2026-12-14'].log.filter((e) => e.g === 'pre' && e.f === 'gap').length === 3);
-    // 初期データに戻す
-    await pa.click('[data-a="reset"]');
+    // 問題なし（報告なし）で完了・来週の重点・新人を追加も、全員で共有する
+    await pa.evaluate(() => { location.hash = '#p/t21/now'; }); await pa.waitForTimeout(300);
+    await pa.click('[data-a="quiet"]'); await pa.waitForTimeout(200); await pa.click('.nxb'); await pa.waitForTimeout(1300);
+    await ph.evaluate(() => { location.hash = '#p/t21/now'; }); await ph.waitForTimeout(400);
+    ok('片桐が「問題なし（報告なし）で完了」「来週の重点」にすると、原の画面にも記入者「片桐」で出る', (await ph.locator('#qdone p').innerText()).includes('（片桐 ') && (await ph.locator('.nxb').getAttribute('aria-pressed')) === 'true' && (await ph.locator('.plist h6.nxh').count()) === 1);
+    const sh = JSON.parse((await fsGet(pa))['appState/main'].data);
+    ok('問題なしの完了と来週の重点は共有データ（appState/main）に入っている', sh.wk['t21|2026-12-14'].quiet.name === '片桐' && sh.master.nx.t21.name === '片桐');
+    await ph.click('.side [data-a="addT"]'); await ph.waitForTimeout(200);
+    ok('原が「新人を追加」を開くと、主担当の初期値は原', (await ph.locator('.modal [name="main"]').inputValue()) === '原');
+    await ph.fill('.modal [name="name"]', '共有 試験'); await ph.click('.modal button[type="submit"]'); await ph.waitForTimeout(1300);
+    ok('原が追加した新人は、片桐の一覧にも出る', (await pa.locator('.plist .pp .nm').allInnerTexts()).includes('共有 試験'));
+    // 空から始めると、原の画面も空になる
+    await pa.evaluate(() => { location.hash = '#invites'; }); await pa.waitForTimeout(400);
+    await pa.click('#datasec [data-a="blank"]'); await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(1300);
+    ok('片桐が空から始めると、共有データも原の画面も空になる', JSON.parse((await fsGet(pa))['appState/main'].data).master.blank === true && (await ph.locator('.plist .pp').count()) === 0 && (await ph.innerText('body')).includes('まだ新人が登録されていません'));
+    // 初期データに戻す（実運用のときは招待メンバーの画面から）
+    await pa.evaluate(() => { location.hash = '#invites'; }); await pa.waitForTimeout(400);
+    await pa.click('#datasec [data-a="reset"]');
     ok('「試作データに戻す」は確認を出す（初期データに戻す）', (await pa.locator('.mdl h2').innerText()) === '初期データに戻しますか' && (await pa.locator('.mdl [data-m="ok"]').innerText()) === '初期データに戻す');
     await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(1000);
     const st = await fsGet(pa), same = await pa.evaluate((d) => { const s = window.MV.initialState(), x = JSON.parse(d); return ['prom', 'pres', 'wk', 'com'].every((k) => JSON.stringify(s[k]) === JSON.stringify(x[k])); }, st['appState/main'].data);
@@ -978,7 +995,8 @@ async function owners(b, width) {
   await H.reset();
   const opts = async () => (await pg.locator('.psel option').allInnerTexts()).map((x) => x.split('（')[0]);
   ok('初期データの主担当は原6名・河村2名', await pg.evaluate(() => { const ts = window.MV.DataSource.trainees(); return ts.filter((t) => t.main === '原').length === 6 && ts.filter((t) => t.main === '河村').length === 2; }));
-  ok('主担当が2人以上なので、一覧の上に「全員」「原」「河村」の絞り込み', (await pg.locator('.mfil button').allInnerTexts()).join(',') === '全員,原,河村' && (await pg.locator('.mfil button.on').innerText()) === '全員');
+  ok('主担当が2人以上なので、一覧の上に「全員」「原」「河村」と「重点のみ」の絞り込み', (await pg.locator('.mfil button').allInnerTexts()).join(',') === '全員,原,河村,重点のみ' && (await pg.locator('.mfil button.on').innerText()) === '全員');
+  ok('絞り込みのボタンは丸いピル型ではなく角丸6pxの小さいボタン', (await pg.locator('.mfil button').evaluateAll((bs) => bs.every((x) => getComputedStyle(x).borderRadius === '6px' && x.getBoundingClientRect().height <= 36))));
   if (!mobile) {
     const lab = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => `${a.querySelector('.nm').textContent}:${(a.querySelector('.mn') || {}).textContent || ''}`));
     ok('一覧の各行に主担当名が小さく出る（森 千夏・佐伯 陽は河村）', lab.length === 8 && lab.includes('森 千夏:河村') && lab.includes('佐伯 陽:河村') && lab.includes('藤井 蓮:原'));
@@ -1002,9 +1020,9 @@ async function owners(b, width) {
   await H.click('.mfil button', '全員');
   await H.go('#p/t24/info');
   await pg.locator('input[aria-label="主担当"]').fill('佐藤'); await pg.locator('input[aria-label="主担当"]').press('Enter'); await H.w(300);
-  ok('一覧にない氏名も入れられ、絞り込みに加わる', (await pg.locator('.mfil button').allInnerTexts()).join(',') === '全員,原,河村,佐藤' && (await pg.locator('.bh .meta').innerText()).includes('主担当 佐藤'));
+  ok('一覧にない氏名も入れられ、絞り込みに加わる', (await pg.locator('.mfil button').allInnerTexts()).join(',') === '全員,原,河村,佐藤,重点のみ' && (await pg.locator('.bh .meta').innerText()).includes('主担当 佐藤'));
   await pg.reload(); await H.w(300);
-  ok('主担当の変更は保存され、変更の記録が残る', (await pg.locator('.bh .meta').innerText()).includes('主担当 佐藤') && (await H.text()).includes('主担当を佐藤に変更'));
+  ok('主担当の変更は保存され、変更の記録に「誰が変えたか」も残る（片桐が主担当を佐藤に変更）', (await pg.locator('.bh .meta').innerText()).includes('主担当 佐藤') && (await pg.locator('.log li').first().innerText()).includes('片桐が主担当を佐藤に変更') && /\d{1,2}\/\d{1,2} \d{2}:\d{2}/.test(await pg.locator('.log li span').first().innerText()));
   // 約束の「誰が」：本人・主担当（名前）・片桐
   await H.go('#p/t04/now');
   const who = await pg.locator('#promsec .pr').first().locator('select[aria-label="誰が"] option').allInnerTexts();
@@ -1085,6 +1103,160 @@ async function history(b, width) {
   await H.ctx.close();
 }
 
+/* ---------- 17) 実運用の仕上げ：新人を追加、問題なし（報告なし）で完了、来週の重点、空から始める ---------- */
+/** 画面の禁止事項（「＋」ボタン・禁止記号・絵文字・時間表記・件数の小数）。見つかったら内容を返す */
+const BADSCAN = () => {
+  const txt = document.body.innerText + ' ' + [...document.querySelectorAll('[placeholder],[data-ph],[title],[aria-label]')].map((e) => (e.getAttribute('placeholder') || '') + (e.getAttribute('data-ph') || '') + (e.getAttribute('title') || '') + (e.getAttribute('aria-label') || '')).join(' ');
+  const r = {
+    plus: [...document.querySelectorAll('button,a')].filter((e) => /[+＋](?![\d.])/.test(e.textContent)).length,
+    sym: (txt.match(/[★☆→■□▶▷※◆◇●○]/g) || []).join(''),
+    emoji: /\p{Extended_Pictographic}/u.test(txt),
+    time: (txt.match(/\d+\s*分|分間|所要|時間/g) || []).join(','),
+    dec: (txt.match(/\d\.\d+\s*件|[+\-−±]\d+\.\d/g) || []).join(','),
+    hs: document.documentElement.scrollWidth > window.innerWidth + 1,
+  };
+  return r.plus || r.sym || r.emoji || r.time || r.dec || r.hs ? JSON.stringify(r) : '';
+};
+async function ops(b, width) {
+  const H = await open(b, width, `実運用${width}`);
+  const { pg, ok } = H;
+  const mobile = width < 500;
+  await H.reset();
+  const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
+  const names = async () => (mobile ? (await pg.locator('.psel option:not([value=""])').allInnerTexts()).map((x) => x.split('（')[0]) : await pg.locator('.plist .pp .nm').allInnerTexts());
+  const bads = [];
+  const scan = async (h) => { await pg.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true))); const r = await pg.evaluate(BADSCAN); if (r) bads.push(`${h} ${r}`); };
+  const TSR = '\\d{1,2}\\/\\d{1,2} \\d{2}:\\d{2}';
+  const stHist = () => pg.locator('.now .nm > .hw .hist');
+
+  // 1) 新人を1人ずつ追加
+  const addBtn = pg.locator('.side [data-a="addT"]');
+  ok('左の一覧に「新人を追加」ボタン（文字だけで「＋」は使わない）', (await addBtn.innerText()) === '新人を追加' && (await addBtn.isVisible()));
+  await addBtn.click(); await H.w();
+  const f = pg.locator('.modal form.af');
+  const labs = (await f.locator('label > span:first-child').allInnerTexts()).map((x) => x.replace('必須', '').trim());
+  ok('押すと登録フォームが開く（氏名・配属・ラベル・入社日・主担当・今月の月間目標）', (await f.locator('h2').innerText()) === '新人を追加' && labs.join(',') === '氏名,配属・ラベル,入社日,主担当,12月の月間目標');
+  ok('主担当の初期値はログイン中の管理者（片桐）で、候補に原・河村が出る', (await f.locator('[name="main"]').inputValue()) === '片桐' && (await f.locator('#addmain option').evaluateAll((os) => os.map((o) => o.value))).join(',').startsWith('原,河村'));
+  await scan('新人を追加のフォーム');
+  await f.locator('button[type="submit"]').click(); await H.w();
+  ok('氏名が空なら追加しない（「氏名を入れてください」）', (await f.locator('.merr').innerText()) === '氏名を入れてください' && (await pg.locator('.modal').count()) === 1);
+  await f.locator('[name="name"]').fill('試験 太郎');
+  await f.locator('[name="dept"]').fill('新人I');
+  await f.locator('[name="join"]').fill('2026/13/01');
+  await f.locator('button[type="submit"]').click(); await H.w();
+  ok('入社日の形が違うときも追加しない', (await f.locator('.merr').innerText()).includes('2026/10/20 の形') && (await pg.locator('.modal').count()) === 1);
+  await f.locator('[name="join"]').fill('2026/12/01');
+  await f.locator('[name="main"]').fill('河村');
+  await f.locator('[name="tg"]').fill('12');
+  await f.locator('button[type="submit"]').click(); await H.w(450);
+  const s1 = await st(), nid = Object.keys(s1.master.added)[0], nt = s1.master.added[nid] || {};
+  ok('追加するとフォームが閉じ、その人の箱の「今週の面談」がそのまま開く', (await pg.locator('.modal').count()) === 0 && (await H.boxName()) === '試験 太郎' && (await pg.evaluate(() => location.hash)) === `#p/${nid}/now` && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
+  ok('配属・入社日・主担当が見出しに出て、今月の月間目標（12件）が数字に入る', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '新人I 入社 12/1 主担当 河村' && (await H.text()).includes('目標 12件'));
+  ok('左の一覧に現れる（9名になる）', (await names()).includes('試験 太郎') && (await names()).length === 9);
+  ok('すぐ保存される（氏名・配属・入社日・主担当、月間目標は整数）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] === 12);
+  await H.tab('基本情報');
+  ok('基本情報に月間目標12件と、変更の記録「片桐が新人として登録」', (await pg.locator(`[data-b="master.targets.${nid}|2026-12"]`).inputValue()) === '12' && (await pg.locator('.log').innerText()).includes('片桐が新人として登録'));
+  // 月間目標が空の人は全員共通の月間目標を使う
+  await H.go('#targets');
+  const cg = pg.locator('[data-b="master.tgdef.2026-12"]'); await cg.fill('9'); await cg.press('Enter'); await H.w(250);
+  await addBtn.click(); await H.w();
+  await pg.locator('.modal [name="name"]').fill('試験 花子'); await pg.locator('.modal button[type="submit"]').click(); await H.w(450);
+  const nid2 = Object.keys((await st()).master.added).find((k) => k !== nid);
+  ok('氏名だけで追加でき、月間目標が空なら全員共通の月間目標（9件）を使う', (await H.boxName()) === '試験 花子' && (await H.text()).includes('目標 9件'));
+  await H.tab('基本情報');
+  ok('基本情報でも「全員共通の月間目標（9件）を使っています」と出る', (await H.text()).includes('全員共通の月間目標（9件）を使っています') && (await pg.locator('.bh .meta').innerText()).includes('主担当 片桐'));
+  await pg.reload(); await H.w(300);
+  ok('追加した新人は再読み込みしても残る', (await names()).filter((n) => n.startsWith('試験 ')).length === 2);
+
+  // 2) 今週は問題なし（報告なし）で完了
+  await H.go(`#p/${nid2}/now`);
+  ok('今週の面談の上に「今週は問題なし（報告なし）で完了」ボタン', (await pg.locator('[data-a="quiet"]').innerText()) === '今週は問題なし（報告なし）で完了');
+  await H.click('[data-a="quiet"]'); await H.w(150);
+  ok('未入力のままワンクリックで完了し、上部に「今週は問題なし・報告なし（片桐 M/D HH:MM）」', new RegExp(`^今週は問題なし・報告なし（片桐 ${TSR}）$`).test((await pg.locator('#qdone p').innerText()).trim()));
+  await H.go('#p/t04/now');
+  const w0 = (await st()).wk['t04|2026-12-14'];
+  await H.click('[data-a="quiet"]'); await H.w(300);
+  const w1 = (await st()).wk['t04|2026-12-14'];
+  ok('記入のある人でも完了でき、先週の振り返り・管理者の事前記入などは消さずに残す（画面では閉じる）', JSON.stringify(w1.pre) === JSON.stringify(w0.pre) && JSON.stringify(w1.kat) === JSON.stringify(w0.kat) && JSON.stringify(w1.refl) === JSON.stringify(w0.refl) && w1.quiet.name === '片桐' && (await pg.locator('#anasec, #promsec, #lastsec').count()) === 0 && (await pg.locator('.qnote').innerText()).includes('項目）は残っています'));
+  ok('完了した週は「確定する」「問題なしで完了」のボタンを出さず、申し送りメモは書ける', (await pg.locator('[data-a="confirm"], [data-a="quiet"]').count()) === 0 && (await pg.locator('#memo textarea').count()) === 1);
+  ok('左の一覧でも今週済んだことが分かる（問題なし）', mobile ? (await pg.locator('.psel option', { hasText: '土屋 莉子' }).innerText()).includes('問題なし') : (await pg.locator('.pp', { hasText: '土屋 莉子' }).locator('.fk').innerText()) === '問題なし');
+  await stHist().locator('summary').click(); await H.w();
+  const q1 = await stHist().locator('li').allInnerTexts();
+  ok('編集履歴に「問題なし（報告なし）で完了」と記入者・日時が残る', (await stHist().locator('summary').innerText()) === '編集履歴（1件）' && new RegExp(`^片桐\\s+${TSR}\\s+今週の状態\\s+問題なし（報告なし）で完了$`).test(q1[0].trim()));
+  await scan('問題なしで完了した週');
+  await pg.reload(); await H.w(300);
+  ok('再読み込みしても完了のまま', (await pg.locator('#qdone').count()) === 1);
+  await H.click('#qdone [data-a="unquiet"]'); await H.w(200);
+  ok('「取り消して編集する」で通常の編集に戻り、前に書いた内容もそのまま出る', (await pg.locator('#qdone').count()) === 0 && (await pg.locator('#anasec').count()) === 1 && (await pg.locator('[data-b="wk.t04|2026-12-14.pre.gap"]').innerText()) === w0.pre.gap && (await pg.locator('[data-a="quiet"]').count()) === 1);
+  await pg.evaluate(() => document.querySelectorAll('.now .nm > .hw details').forEach((d) => (d.open = true)));
+  const q2 = await stHist().locator('li').allInnerTexts();
+  ok('取り消しも編集履歴に残る（2件・前の完了も消えない）', (await stHist().locator('summary').innerText()) === '編集履歴（2件）' && q2[0].includes('で完了') && q2[1].includes('完了を取り消した'));
+  ok('取り消すと、左の一覧の「問題なし」も消える', mobile ? !(await pg.locator('.psel option', { hasText: '土屋 莉子' }).innerText()).includes('問題なし') : (await pg.locator('.pp', { hasText: '土屋 莉子' }).locator('.fk').count()) === 0);
+
+  // 3) 来週の重点
+  await H.go('#p/t24/now'); // 岡 美月：通常の区分の人
+  const nb = pg.locator('.nxb');
+  ok('今週の面談の上に「来週の重点にする」（オフ）', (await nb.innerText()) === '来週の重点にする' && (await nb.getAttribute('aria-pressed')) === 'false');
+  await nb.click(); await H.w(300);
+  ok('押すと「来週の重点」（オン）になり、記入者と日時が出る', (await nb.innerText()) === '来週の重点' && (await nb.getAttribute('aria-pressed')) === 'true' && new RegExp(`^片桐 ${TSR}$`).test(await pg.locator('.wsl .stamp').innerText()));
+  if (!mobile) ok('左の一覧の一番上に「来週の重点 1名」として出て、目印が付く', (await pg.locator('.plist h6').first().innerText()).replace(/\s/g, '') === '来週の重点1名' && (await pg.locator('.plist .pp .nm').first().innerText()) === '岡 美月' && (await pg.locator('.plist .pp').first().getAttribute('class')).includes('nx'));
+  else ok('スマホの人を選ぶにも「来週の重点」のまとまりが一番上', (await pg.locator('.psel optgroup').first().getAttribute('label')) === '来週の重点 1名' && (await pg.locator('.psel option').first().innerText()).startsWith('岡 美月（来週の重点'));
+  ok('進み具合でも面談する人に数える', (await pg.locator('#progtxt').innerText()).startsWith('面談 '));
+  await H.click('.mfil button', '重点のみ');
+  ok('「重点のみ」で来週の重点の人だけになる', (await names()).join(',') === '岡 美月' && (await pg.locator('.mfil button.on').innerText()) === '重点のみ');
+  const s3 = await st();
+  ok('オンは共有データに保存され、記入者と日時と履歴が残る', s3.master.nx.t24 && s3.master.nx.t24.name === '片桐' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s3.master.nx.t24.ts) && s3.wk['t24|2026-12-14'].log.some((e) => e.g === 'st' && e.f === 'nx' && e.text === '来週の重点にした'));
+  await H.click('.mfil button', '全員');
+  await nb.click(); await H.w(300);
+  ok('もう一度押すとオフに戻り、一覧の「来週の重点」もなくなる', (await nb.innerText()) === '来週の重点にする' && (mobile ? (await pg.locator('.psel optgroup[label^="来週の重点"]').count()) === 0 : (await pg.locator('.plist h6.nxh').count()) === 0) && !(await st()).master.nx.t24);
+  await pg.evaluate(() => document.querySelectorAll('.now .nm > .hw details').forEach((d) => (d.open = true)));
+  const n2 = await stHist().locator('li').allInnerTexts();
+  ok('オン・オフとも編集履歴に記入者と日時で残る', n2.length === 2 && new RegExp(`^片桐\\s+${TSR}\\s+来週の重点\\s+来週の重点にした$`).test(n2[0].trim()) && n2[1].includes('来週の重点から外した'));
+  await H.click('.mfil button', '重点のみ');
+  ok('重点の人がいないときの「重点のみ」は空で、その旨を出す', mobile ? (await pg.locator('.psel option').count()) === 0 : (await pg.locator('.plist').innerText()).includes('来週の重点にしている人はいません'));
+  await H.click('.mfil button', '全員');
+  await H.tab('基本情報');
+  ok('基本情報の変更の記録にも「片桐が来週の重点にした／外した」', (await pg.locator('.log').innerText()).includes('片桐が来週の重点から外した') && (await pg.locator('.log').innerText()).includes('片桐が来週の重点にした'));
+  await H.go('#p/t24/now'); await pg.locator('.nxb').click(); await H.w(250);
+  await scan('来週の重点にした人');
+
+  // 4) 試作データを消して空から始める（片桐だけ、確認付き）
+  await H.go('#invites');
+  ok('招待メンバーの「データの管理」に「試作データをすべて消して空から始める」と「試作データに戻す」', (await pg.locator('#datasec [data-a="blank"]').innerText()) === '試作データをすべて消して空から始める' && (await pg.locator('#datasec [data-a="reset"]').innerText()) === '試作データに戻す');
+  await H.click('#datasec [data-a="blank"]');
+  ok('押すと確認が出る', (await pg.locator('.mdl h2').innerText()) === '試作データをすべて消して空から始めますか' && (await pg.locator('.mdl [data-m="ok"]').innerText()) === '消して空から始める');
+  await scan('空から始める確認');
+  await H.click('.mdl [data-m="no"]');
+  ok('「やめる」なら何も消えない', (await names()).length === 10 && !(await st()).master.blank);
+  await H.click('#datasec [data-a="blank"]'); await H.click('.mdl [data-m="ok"]'); await H.w(350);
+  const s4 = await st();
+  const curW = await pg.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getMonth() + 1}/${d.getDate()}の週`; });
+  const body = await H.text();
+  ok('空になり「まだ新人が登録されていません」と「新人を追加」が出る', body.includes('まだ新人が登録されていません') && (await names()).length === 0 && (await pg.locator('.mainc [data-a="addT"]').count()) === 1);
+  ok('試作の新人・約束・記入・申し送りメモ・編集履歴は画面にも保存にも残らない', !['藤井 蓮', '土屋 莉子', '岡 美月', '試験 太郎'].some((n) => body.includes(n)) && s4.master.blank === true && ['prom', 'pres', 'wk', 'com'].every((k) => !Object.keys(s4[k]).length) && !Object.keys(s4.master.added).length && !Object.keys(s4.master.nx).length);
+  ok('週は端末の今日から決まる（今日を含む週の月曜）', (await pg.locator('.wsw b').innerText()) === curW);
+  ok('生産性の基準値は残す（0.50）', s4.master.pstd.def === 0.5);
+  ok('実運用では左下の「試作データに戻す」を出さない（招待メンバーの画面だけ）', (await pg.locator('.sfoot [data-a="reset"]').count()) === 0);
+  await H.click('.mainc [data-a="addT"]');
+  await pg.locator('.modal [name="name"]').fill('実運用 一郎'); await pg.locator('.modal button[type="submit"]').click(); await H.w(450);
+  ok('空の状態から1人目を追加でき、今週の面談が開く', (await H.boxName()) === '実運用 一郎' && (await names()).join(',') === '実運用 一郎');
+  ok('日報の数字がない人は0と出さず「未入力」「未算出」', (await H.text()).includes('未算出') && (await H.text()).includes('未入力'));
+  await H.click('[data-a="quiet"]'); await H.w(150);
+  ok('未入力のまま今週は問題なし（報告なし）で完了できる', (await pg.locator('#qdone').count()) === 1);
+  await scan('空から始めた画面');
+  await pg.reload(); await H.w(300);
+  ok('再読み込みしても実運用のまま（試作データに戻らない）', (await names()).join(',') === '実運用 一郎' && (await pg.locator('#qdone').count()) === 1);
+  await H.go('#invites');
+  ok('実運用中は「データの管理」に開始の週が出て、「空から始める」は出さない', (await pg.locator('#datasec').innerText()).includes('今は実運用のデータです') && (await pg.locator('#datasec [data-a="blank"]').count()) === 0);
+  await H.click('#datasec [data-a="reset"]');
+  ok('実運用から「試作データに戻す」ときは、登録した新人も消えると確認に出る', (await pg.locator('.mdl p').innerText()).includes('登録した新人と、その記録がすべて消えます'));
+  await H.click('.mdl [data-m="ok"]'); await H.w(350);
+  ok('「試作データに戻す」で架空の8名に戻る', (await names()).length === 8 && !(await st()).master.blank);
+  ok('新しい画面（フォーム・問題なしの完了・来週の重点・空の状態・確認）も「＋」・禁止記号・時間表記・件数の小数なし', bads.length === 0);
+  bads.forEach((x) => console.log('  ', x));
+  await H.ctx.close();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -1102,6 +1274,7 @@ async function history(b, width) {
     await banned(b, w);
     await owners(b, w);
     await history(b, w);
+    await ops(b, w);
   }
   await labels(b);
   await migrate(b);
