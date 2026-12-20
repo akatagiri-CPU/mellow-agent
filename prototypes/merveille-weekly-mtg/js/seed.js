@@ -30,9 +30,12 @@
 
   const ymd = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
   const plus = (d, k) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + k); return ymd(x); };
+  // 主担当（担当者名で持つ）。試作では複数の担当者に分けて、担当者ごとの見分けを確かめられるようにする
+  const MAIN = { t23: '河村', t25: '河村' };
+  const mainOf = (id) => MAIN[id] || '原';
   const trainees = [], targets = {}, metrics = {};
   T.forEach(([id, code, name, join, start, tg, prod, wins, fc, face, inHome]) => {
-    trainees.push({ id, code, name, dept: '新人' + code, join, start, mainId: 'u2', subId: '' });
+    trainees.push({ id, code, name, dept: '新人' + code, join, start, main: mainOf(id), subId: '' });
     Object.entries(tg).forEach(([m, v]) => (targets[`${id}|${m}`] = v));
     let cum = 0, month = '', fm = 0, im = 0;
     WEEKS.forEach((w, i) => {
@@ -81,9 +84,10 @@
       }
       return id;
     };
-    // 週の記録に、原の事前記入（pre）・片桐の指摘（kat）・原の振り返り（refl）を足す
+    // 週の記録に、主担当の事前記入（pre）・片桐の指摘（kat）・主担当の振り返り（refl）を足す
     const A = (tid, w, o) => Object.assign(wk[`${tid}|${w}`], o);
-    const C = (tid, w, by, text, at) => { const id = 'c' + ++n; com[id] = { id, tid, wk: w, by, text, at }; };
+    // 申し送りメモは書いた人の氏名で持つ（u1 は片桐、u2 はその新人の主担当）
+    const C = (tid, w, by, text, at) => { const id = 'c' + ++n; com[id] = { id, tid, wk: w, by: 'user', name: by === 'u1' ? '片桐' : mainOf(tid), text, at, ts: `${at}T${by === 'u1' ? '20:15' : '18:40'}` }; };
     const W = (tid, w, issue, done) => (wk[`${tid}|${w}`] = Object.assign({ issue, at: w }, done ? { done: w } : {}));
 
     /* 土屋 莉子（t04）：完成イメージの人。先週の約束の結果が入り、持ち越しが2件ある */
@@ -185,12 +189,12 @@
     P(M, '2026-11-30', '見積もりを出した翌々日までに連絡する', 'self', '2026-12-04', 'done', '全件連絡した');
     W(M, '2026-12-07', '月末に成約が集中して、月の前半が少ない', 1);
     P(M, '2026-12-07', '月の前半に見積もりを3件出す', 'self', '2026-12-11', 'done', '3件出せた', { r: { ev: 'hold', chk: '2026-12-21' }, cond: '12/11までに見積もりを3件出す', vdate: '2026-12-21', crit: '出した見積もりのうち1件以上が成約する' });
-    P(M, '2026-12-07', '原と見積もりの出し方を確認する', 'u2', '2026-12-10', 'done', '確認した', { r: { ev: 'good' } });
+    P(M, '2026-12-07', '河村と見積もりの出し方を確認する', 'u2', '2026-12-10', 'done', '確認した', { r: { ev: 'good' } });
     A(M, '2026-12-07', { refl: { chg: '成約の件数ではなく、見積もりを出す時期で見るようにした', lack: '見積もり後の連絡の中身までは見ていない', next: '見積もり後の連絡に1回同席する' } });
     W(M, '2026-12-14', '');
     C(M, '2026-12-14', 'u2', '返事待ちの見積もりが4件あります。決める日を聞けていない先が多いです。', '2026-12-15');
     A(M, '2026-12-14', {
-      pre: { gap: '着地予測7件で目標9件に2件足りない。生産性は基準を上回っている', cause: '見積もりは出せているが、成約が月末に寄り、今月中に決まりきらない', evid: '今月の見積もり5件のうち成約は1件。残り4件は返事待ち', plan: '原が見積もり後の連絡に1回同席し、決めてもらう日を先に聞く言い方を見せる', expect: '12/25までに、返事待ちの見積もりのうち2件で決める日が決まっている' },
+      pre: { gap: '着地予測7件で目標9件に2件足りない。生産性は基準を上回っている', cause: '見積もりは出せているが、成約が月末に寄り、今月中に決まりきらない', evid: '今月の見積もり5件のうち成約は1件。残り4件は返事待ち', plan: '河村が見積もり後の連絡に1回同席し、決めてもらう日を先に聞く言い方を見せる', expect: '12/25までに、返事待ちの見積もりのうち2件で決める日が決まっている' },
       kat: { gap: '月末に寄るのは問題ではない。決める日を聞けていないことが本当の差', view: '今月の着地より、来月の前半に何件見込めるか' },
     });
 
@@ -199,10 +203,28 @@
     /* 佐伯 陽（t25）：通常。先週は任意で約束を1件入れた */
     P('t25', '2026-12-07', '紹介の依頼を週3回切り出す', 'self', '2026-12-11', 'done', '3回切り出せた');
 
+    // 「誰が」の主担当は、その新人の主担当名で出す（以前の 'u2' と同じ扱い）
+    Object.values(prom).forEach((p) => { if (p.who === 'u2') p.who = 'main'; });
+    /* 記入者と編集履歴：事前記入と振り返りは主担当、指摘は片桐が書いた想定 */
+    Object.entries(wk).forEach(([k, r]) => {
+      const [tid, w] = k.split('|');
+      [['pre', mainOf(tid), `${w}T08:50`], ['kat', '片桐', `${w}T12:30`], ['refl', mainOf(tid), `${plus(w, 4)}T18:40`]].forEach(([g, name, ts]) => {
+        if (!r[g]) return;
+        r.meta = Object.assign(r.meta || {}, { [g]: { name, ts } });
+        r.log = r.log || [];
+        Object.entries(r[g]).forEach(([f, text]) => { if (text) r.log.push({ g, f, name, ts, text }); });
+      });
+    });
+    Object.values(prom).forEach((p) => {
+      const name = p.who === 'u1' ? '片桐' : mainOf(p.tid), ts = `${p.at}T17:30`;
+      p.meta = { prom: { name, ts } };
+      p.log = [{ g: 'prom', f: 'what', name, ts, text: p.what }];
+    });
+
     return {
       v: 2, seq: 100, prom, pres, wk, com, ui: {},
       master: {
-        added: {}, edits: {}, targets: {},
+        added: {}, edits: {}, targets: {}, people: ['原', '河村'],
         pstd: { def: 0.5, per: {} }, // 生産性の基準値（仮）。全員共通の値と、新人ごとの上書き
         cls: { t21: 'focus' }, // 手動で決めた区分（自動判定より優先）
         ended: {},

@@ -15,6 +15,8 @@
   };
   // 管理者（招待メンバーを管理できる人）。比較は小文字で行う
   MV.OWNER_EMAIL = 'akatagiri@mellow-jp.biz';
+  // 管理者の画面上の氏名（招待メンバーに表示名を登録したときは、そちらを使う）
+  MV.OWNER_NAME = '片桐';
   // 招待した人に伝える公開URL
   MV.APP_URL = 'https://merveille-weekly-mtg.onrender.com';
   // Firebase SDK（公式CDNのESモジュール）

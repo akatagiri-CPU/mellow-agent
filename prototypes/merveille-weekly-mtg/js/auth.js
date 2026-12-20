@@ -64,7 +64,7 @@
     };
     loadScripts(APP_SCRIPTS).then(() => {
       document.body.className = '';
-      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true }, invites, signOut: () => { location.href = location.pathname; } });
+      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true, name: MV.OWNER_NAME || '片桐' }, invites, signOut: () => { location.href = location.pathname; } });
     });
   }
 
@@ -113,22 +113,36 @@
     fb.au.signOut(fb.auth).catch(() => location.reload());
   }
 
+  /**
+   * 画面に出す氏名：管理者は招待の表示名か「片桐」。招待メンバーは 招待の表示名 → Googleアカウント名 → メールの@の前。
+   * 招待メンバー本人は invites に書き込めないため、Googleアカウント名は保存せず画面の表示にだけ使う。
+   */
+  function displayName(owner, invName, u, email) {
+    if (invName) return invName;
+    if (owner) return MV.OWNER_NAME || '片桐';
+    return String((u && u.displayName) || '').trim() || email.split('@')[0];
+  }
+
   async function onUser(u) {
     if (started) return;
     const email = lower(u.email);
     const owner = !!email && email === OWNER;
     showWait('招待を確認しています');
-    let ok = owner;
-    if (!ok && email) {
+    let ok = owner, invName = '';
+    if (email) {
       try {
-        ok = (await fb.fs.getDoc(fb.fs.doc(fb.db, MV.INVITES, email))).exists();
+        const d = await fb.fs.getDoc(fb.fs.doc(fb.db, MV.INVITES, email));
+        if (d.exists()) { ok = true; invName = String((d.data() || {}).name || '').trim(); }
       } catch (e) {
-        // 招待されていない人は、ルールで読み取りが拒否される
-        if (e && e.code === 'permission-denied') ok = false;
-        else return showError('確認できませんでした', '招待の確認ができませんでした。通信状況を確認して、もう一度お試しください。', email);
+        // 招待されていない人は、ルールで読み取りが拒否される（管理者は読めなくても使える）
+        if (!owner) {
+          if (e && e.code === 'permission-denied') ok = false;
+          else return showError('確認できませんでした', '招待の確認ができませんでした。通信状況を確認して、もう一度お試しください。', email);
+        }
       }
     }
     if (!ok) return showNotInvited(email);
+    const name = displayName(owner, invName, u, email);
     showWait('読み込んでいます');
     let store;
     try {
@@ -139,7 +153,7 @@
     }
     started = true;
     document.body.className = '';
-    MV.startApp({ store, session: { email, owner }, invites: owner ? cloudInvites(email) : null, signOut: logout });
+    MV.startApp({ store, session: { email, owner, name }, invites: owner ? cloudInvites(email) : null, signOut: logout });
   }
 
   /* ---------- 共有データ：appState/main ----------
