@@ -66,6 +66,15 @@
     // 月間目標は件数なので整数にそろえる（以前に小数で入れた値も四捨五入する）
     Object.keys(S.master.targets).forEach((k) => { const v = S.master.targets[k]; if (num(v)) S.master.targets[k] = Math.round(v); }); // 件数は整数で持つ
     Object.values(S.master.ended || {}).forEach((e) => { if (typeof e.final === 'string') e.final = e.final.replace(/(\d+\.\d+)(\s*件)/g, (m, n, u) => Math.round(+n) + u); });
+    // 以前の指摘2項目（kat.gap / kat.view）は、MTGメモが無い週だけ1つの文に結合して読み込む。kat 自体は消さずに残す
+    Object.values(S.wk).forEach((r) => {
+      if (!r || typeof r !== 'object' || r.mtgMemo != null || !r.kat || typeof r.kat !== 'object') return;
+      const parts = ['gap', 'view'].map((k) => String(r.kat[k] || '').trim()).filter(Boolean);
+      if (!parts.length) return;
+      r.mtgMemo = parts.join('\n');
+      if (r.meta && r.meta.kat && !r.meta.mtg) r.meta.mtg = r.meta.kat;
+      (r.log || []).forEach((e) => { if (e.g === 'kat') { e.g = 'mtg'; e.from = 'kat.' + e.f; e.f = 'mtgMemo'; } });
+    });
     Object.keys(S.master.tgdef).forEach((k) => { const v = S.master.tgdef[k]; if (num(v)) S.master.tgdef[k] = Math.round(v); else delete S.master.tgdef[k]; });
   }
   DS.useLocal((S && S.master) || {});
@@ -293,7 +302,7 @@
   const gapCls = (g) => (g == null ? 'na' : g < 0 ? 'neg' : 'pos');
   const pidOf = (p) => 'f_' + p.replace(/[^\w]/g, '_');
   /** 押すとその場で書き換えられる文（表示はふつうの文、押すと入力欄になる） */
-  const ce = (path, ph, o = {}) => `<${o.tag || 'div'} class="ce ${o.cls || ''}" id="${pidOf(path)}" contenteditable="plaintext-only" role="textbox" data-b="${esc(path)}" data-ph="${esc(ph)}"${o.single ? ' data-single="1"' : ''}${o.label ? ` aria-label="${esc(o.label)}"` : ''}>${esc(getP(path) ?? '')}</${o.tag || 'div'}>`;
+  const ce = (path, ph, o = {}) => `<${o.tag || 'div'} class="ce ${o.cls || ''}" id="${pidOf(path)}" contenteditable="plaintext-only" role="textbox" data-b="${esc(path)}" data-ph="${esc(ph)}"${o.single ? ' data-single="1"' : ''}${o.nl ? ' data-nl="1"' : ''}${o.label ? ` aria-label="${esc(o.label)}"` : ''}>${esc(getP(path) ?? '')}</${o.tag || 'div'}>`;
   /** 値の入力欄（基本情報・月間目標など）。枠は押したときだけ出る */
   function ie(path, o = {}) {
     const v = getP(path);
@@ -477,16 +486,18 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     return `<section class="sec" id="lastsec">${o.noHead ? '' : `<div class="sh"><h3>先週の振り返り<span>${md(pw)}の週の約束　実行状況と効果検証</span></h3>${cnt}</div>`}<div class="rlist">${body}</div>${vsec}</section>`;
   }
   /* ---------- 記入者と編集履歴 ----------
-   * 事前記入・片桐の指摘・振り返りは週の記録（wk）に、約束は約束（prom）に、
+   * 課題・解決策・MTGメモ・共有事項・振り返りは週の記録（wk）に、約束は約束（prom）に、
    * meta（最新の記入者と日時）と log（編集ごとの記入者・日時・項目・内容）を持つ。appState/main で全員が共有する。 */
   const PROMF = { what: '何を', who: '誰が', due: 'いつまで', cond: '完了条件', vdate: '効果の確認日', crit: '判断基準' };
   const STF = { quiet: '今週の状態', nx: '来週の重点' };
-  const flabel = (g, f) => { if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; const L = g === 'pre' ? PRE : g === 'kat' ? KAT : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
-  const GNAME = { pre: '教育担当者から見た課題・解決策', kat: '片桐の指摘', refl: '教育担当者の振り返り', prom: '約束', st: '今週の状態', share: '共有事項' };
-  const TRACKED = /^(wk\.\w+\|[\d-]+\.((pre|kat|refl)\.\w+|share)|prom\.\w+\.(what|who|due|cond|vdate|crit))$/;
+  const flabel = (g, f) => { if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; if (g === 'mtg') return 'MTGメモ'; const L = g === 'pre' ? PRE : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
+  const GNAME = { pre: '教育担当者から見た課題・解決策', mtg: 'MTGメモ', refl: '教育担当者の振り返り', prom: '約束', st: '今週の状態', share: '共有事項' };
+  const TRACKED = /^(wk\.\w+\|[\d-]+\.((pre|refl)\.\w+|share|mtgMemo)|prom\.\w+\.(what|who|due|cond|vdate|crit))$/;
   function trackOf(path) {
-    let m = path.match(/^wk\.(\w+)\|([\d-]+)\.(pre|kat|refl)\.(\w+)$/);
+    let m = path.match(/^wk\.(\w+)\|([\d-]+)\.(pre|refl)\.(\w+)$/);
     if (m) return { own: rec(m[1], m[2], true), g: m[3], f: m[4], key: `${m[3]}_${m[1]}_${m[2]}` };
+    m = path.match(/^wk\.(\w+)\|([\d-]+)\.mtgMemo$/);
+    if (m) return { own: rec(m[1], m[2], true), g: 'mtg', f: 'mtgMemo', key: `mtg_${m[1]}_${m[2]}` };
     m = path.match(/^wk\.(\w+)\|([\d-]+)\.share$/);
     if (m) return { own: rec(m[1], m[2], true), g: 'share', f: 'share', key: `share_${m[1]}_${m[2]}` };
     m = path.match(/^prom\.(\w+)\.(what|who|due|cond|vdate|crit)$/);
@@ -526,7 +537,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     return `<div class="hw" id="hw_${keyId(key)}">${L.length ? `<details class="hist" data-k="${k}"${S.ui.open[k] ? ' open' : ''}><summary>編集履歴（${L.length}件）</summary><ol>${L.map((e) => `<li><p class="hm"><b>${esc(e.name || '以前の記入')}</b><span>${e.ts ? fmtTs(e.ts) : '日付なし'}</span><span>${esc(flabel(g, e.f))}</span></p><p class="ht">${esc(e.text) || '<span class="mut">（空欄）</span>'}</p></li>`).join('')}</ol></details>` : ''}</div>`;
   }
 
-  /** 今週の分析：教育担当者から見た課題・解決策（教育担当の案）と、片桐の指摘を並べる。
+  /** 今週の分析：教育担当者から見た課題・解決策（教育担当の案）と、MTGメモ（面談中の気づき・良い発見・話し合ったこと）を並べる。
    *  一般論（頑張る・強化する・意識を高める）では埋まらないよう、事実・原因・根拠・誰がいつ直すか・合格ラインを書かせる */
   const PRE = [
     ['gap', '何が起きていて、何ができていないか（事実）', '感想や評価ではなく見た事実を書く。例：商談12件中9件が冒頭2分で断られ、ヒアリングに入れていない'],
@@ -535,17 +546,18 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     ['plan', '教育担当としての解決策（いつ・誰が・何を直すか）', '「ロープレ強化」など抽象案はNG。例：火・木の朝礼後10分で冒頭トーク3パターンを録音確認し、木曜の同行2件で実践させる'],
     ['expect', '来週どうなっていれば合格か（具体的な変化）', '来週のMTGで○×判定できる状態で書く。例：商談の半数以上でヒアリング3項目を聞き切れ、獲得が週4件に戻る'],
   ];
-  const KAT = [['gap', '課題の捉え方のズレ', '教育担当の分析でズレている点・表面的な部分を指摘する'], ['view', '抜けている視点・本質', '教育担当が見落としている本当の原因や、先に手を打つべき本質を書く']];
+  const MTG_PH = '会話の中で出た「いいね」や気づき、方針の補足などを片桐・教育担当者のどちらでも自由に書き残す';
   function anaSec(t, w, o = {}) {
     const r = rec(t.id, w), base = `wk.${t.id}|${w}`;
-    const pre = r.pre || {}, kat = r.kat || {};
+    const pre = r.pre || {};
     const row = (path, k, l, ph, n) => `<div class="ar3"><span class="ak">${n ? `<i>${n}</i>` : ''}${l}</span>${o.ro ? `<p class="av2">${roTxt(getP(path))}</p>` : ce(path, ph, { cls: 'av2', label: l })}</div>`;
     const filled = PRE.filter(([k]) => pre[k]).length;
-    const kp = `pre_${t.id}_${w}`, kk = `kat_${t.id}_${w}`;
-    return `<section class="sec" id="anasec">${o.noHead ? '' : `<div class="sh"><h3>今週の分析と課題</h3><span class="mut sm">教育担当の案は、片桐の指摘や決めた一番の課題とは別に残ります</span></div>`}
+    const kp = `pre_${t.id}_${w}`, km = `mtg_${t.id}_${w}`;
+    const memo = o.ro ? `<p class="av2 mtgm ro">${roTxt(r.mtgMemo)}</p>` : ce(`${base}.mtgMemo`, MTG_PH, { cls: 'av2 mtgm', label: 'MTGメモ', nl: 1 });
+    return `<section class="sec" id="anasec">${o.noHead ? '' : `<div class="sh"><h3>今週の分析と課題</h3><span class="mut sm">教育担当の案とMTG中のメモを並べて残せます</span></div>`}
 ${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1, lab: 1 })}
 <div class="ana"><div class="pre"><p class="ah">教育担当者から見た課題・解決策<span class="mut sm">${filled}/5項目</span>${stampOf(r, 'pre', kp)}</p>${PRE.map(([k, l, ph], i) => row(`${base}.pre.${k}`, k, l, ph, i + 1)).join('')}${histOf(r, 'pre', kp)}</div>
-<div class="kat"><p class="ah">片桐の指摘<span class="mut sm">${o.ro ? '' : '教育担当の案と比べ、本質のズレ・見落としを書く'}</span>${stampOf(r, 'kat', kk)}</p>${KAT.map(([k, l, ph]) => row(`${base}.kat.${k}`, k, l, ph)).join('')}${histOf(r, 'kat', kk)}</div></div></section>`;
+<div class="mtg"><p class="ah">MTGメモ${stampOf(r, 'mtg', km)}</p><p class="mut sm mtgs">面談中の気づき・良い発見・話し合ったことを自由に書く（片桐・教育担当どちらでも記入可）</p>${memo}${histOf(r, 'mtg', km)}</div></div></section>`;
   }
   /** 教育担当者の振り返り（主担当が自分の指導を事実で振り返る）。来週変える行動は、教育担当の約束に入れられる */
   const REFL = [['chg', '今週、実際に変えた教え方', '「丁寧に教えた」はNG。同行の仕方・声かけ・確認頻度など変えた事実を書く'], ['lack', '自分の指導で足りなかったこと', '新人のせいにせず、自分の確認不足・教え方の甘さを事実で書く'], ['next', '来週、教育担当として変える具体行動', '来週必ず実行する自分の行動を1つ書く（下のボタンで約束に入れられる）']];
@@ -606,9 +618,11 @@ ${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1, lab: 1 })}
     const qb = q || r.done ? '' : `<button type="button" class="btn sec sm qb" data-a="quiet" data-tid="${t.id}">今週は問題なし（報告なし）で完了</button>`;
     return `<div class="wst" id="wst"><div class="wsl">${nxb}</div>${qb}</div>${q ? `<div class="qdone" id="qdone" role="status"><p><b>今週は問題なし・報告なし</b><span>（${esc(q.name || '')} ${fmtTs(q.ts)}）</span></p><button type="button" class="lnk" data-a="unquiet" data-tid="${t.id}">取り消して編集する</button></div>` : ''}${histOf(r, 'st', k)}`;
   }
+  /** 分析の記入数：課題・解決策と振り返りの記入した項目、MTGメモ（記入があれば1） */
+  const anaCount = (t, w) => { const r = rec(t.id, w); return [r.pre, r.refl].reduce((n, o) => n + Object.values(o || {}).filter((v) => String(v || '').trim()).length, 0) + (String(r.mtgMemo || '').trim() ? 1 : 0); };
   /** 問題なし（報告なし）で完了した週：数字と申し送りメモだけを出す。記入済みの内容は消さずに残す */
   function quietView(t, w) {
-    const r = rec(t.id, w), n = [r.pre, r.kat, r.refl].reduce((a, o) => a + Object.values(o || {}).filter((v) => String(v || '').trim()).length, 0) + (r.issue ? 1 : 0) + promsOf(t.id, w).length;
+    const r = rec(t.id, w), n = anaCount(t, w) + (r.issue ? 1 : 0) + promsOf(t.id, w).length;
     // 完了した週でも、数字に出ない引っかかり（共有事項）は確かめて書き足せる
     return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}課題・約束を書き込むときは「取り消して編集する」を押してください。共有事項はこのまま書けます。</p>${shareSec(t, w)}</div>${comAside(t, w)}</div>`;
   }
@@ -617,7 +631,6 @@ ${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1, lab: 1 })}
     if (rec(t.id, w).quiet) return quietView(t, w);
     if (!lt) return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${promSec(t, w)}${reflSec(t, w)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
     const ps = promsOf(t.id, add(w, -7)), c = counts(ps), tw = promsOf(t.id, w), iss = rec(t.id, w).issue;
-    const anaCount = (t, w) => { const r = rec(t.id, w); return [r.pre, r.kat, r.refl].reduce((n, o) => n + Object.values(o || {}).filter((v) => String(v || '').trim()).length, 0); };
     const acc = (k, title, sum, body) => `<details class="acc" data-k="${k}_${t.id}"${S.ui.open[`${k}_${t.id}`] ? ' open' : ''}><summary><b>${title}</b><span class="mut sm">${sum}</span>${DOWN}</summary><div class="accb">${body}</div></details>`;
     return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${monthNums(t, w)}
 <section class="sec"><div class="sh"><h3>約束と課題<em class="opt">任意</em></h3><span class="mut sm">押すと開きます</span></div><div class="accs">
@@ -642,7 +655,7 @@ ${acc('ana', '分析と教育担当者の振り返り', anaCount(t, w) ? `${anaC
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
 <div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div></div>
 <section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
-${r.pre || r.kat ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策と片桐の指摘</span></div>') : ''}
+${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策とMTGメモ</span></div>') : ''}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
 <section class="sec"><div class="sh"><h3>この週の約束と振り返り</h3><span class="mut sm">実行状況と効果検証は翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週の約束はありません。</p>'}</div></section>
 ${r.refl && Object.values(r.refl).some(Boolean) ? reflSec(t, sel, { ro: 1 }) : ''}
@@ -1145,7 +1158,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   }
   function onEdit(el) {
     const path = el.dataset.b;
-    const raw = el.isContentEditable ? el.textContent.replace(/\n/g, ' ') : el.value;
+    const raw = el.isContentEditable ? (el.dataset.nl ? el.textContent : el.textContent.replace(/\n/g, ' ')) : el.value; // MTGメモは改行を残す
     let v = parse(el, raw);
     if (v === undefined) { el.classList.add('bad'); return false; }
     el.classList.remove('bad', 'miss');

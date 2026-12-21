@@ -195,7 +195,10 @@ button.evw:hover{text-decoration:underline}
 .vsec .rr:first-of-type{border-top:0}
 .ana{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px}
 .ana>div{border:1px solid var(--line);border-radius:8px;padding:10px 14px 8px}
-.ana .kat{background:#f7f8fb;border-color:#dde2ec}
+.ana .mtg{background:#f7f8fb;border-color:#dde2ec;display:flex;flex-direction:column}
+.mtgs{margin:0 0 8px;line-height:1.5}
+.ana .mtgm{flex:1;min-height:220px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;margin:0}
+.ana .mtgm.ro{min-height:0}
 .ah{font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
 .ar3{display:grid;grid-template-columns:9em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;align-items:baseline}
 .ah+.ar3{border-top:0}
@@ -420,7 +423,7 @@ body.auth{background:var(--navy)}
   .rr{grid-template-columns:22px minmax(0,1fr)}.rwho{grid-column:2;text-align:left;flex-direction:row;gap:10px}
   .rseg button{min-height:44px;padding:4px 10px}
   .ph{display:none}.pr{grid-template-columns:1fr 1fr}.pr .pw{grid-column:1/-1}
-  .ar3,.ana .kat .ar3{grid-template-columns:1fr;gap:0}.ana .ak{white-space:normal}.dl{flex-wrap:wrap;gap:0 8px}.dk{width:auto}.dl .ce{flex-basis:100%}
+  .ar3{grid-template-columns:1fr;gap:0}.ana .mtgm{min-height:140px}.ana .ak{white-space:normal}.dl{flex-wrap:wrap;gap:0 8px}.dk{width:auto}.dl .ce{flex-basis:100%}
   .rseg.ev{flex-wrap:wrap}.rseg.ev button{min-height:44px;flex:1 1 30%;border-top:1px solid #d6d6d1;margin-top:-1px}
   .pdo,.evw,.rw{min-height:44px}.ps.auto{min-height:44px}
   .ps{min-height:44px;font-size:15px}
