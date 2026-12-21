@@ -1,6 +1,6 @@
 /*
  * 週次面談 試作版（v4：1人ずつの箱）
- * 1人の新人の箱の中で、数字確認・先週の振り返り・今週の分析と課題・今週の約束・管理者の振り返りまで行き来する。
+ * 1人の新人の箱の中で、数字確認・先週の振り返り・今週の分析と課題・今週の約束・教育担当者の振り返りまで行き来する。
  * 使うのは招待された管理者（各新人の主担当）と片桐。記入者はログインした人の氏名で記録する。新人本人が開く画面は持たない。
  * 箱の外に出るのは、別の人に移るとき（左の人物リスト・前の人へ／次の人へ）だけ。
  * 外部データは data-source.js、保存は渡された保存先（共有：Firestore／ローカル確認：store.js）を通す。データはすべて架空。
@@ -241,7 +241,7 @@
   const comsOf = (tid, w) => Object.values(S.com).filter((c) => c.tid === tid && (c.name || MEMO_BY.has(c.by)) && (!w || c.wk === w)).sort((a, b) => (a.wk + a.at < b.wk + b.at ? -1 : a.wk + a.at > b.wk + b.at ? 1 : 0));
   const dueText = (d) => (d === 'daily' ? '毎日' : d ? `${md(d)}まで` : '期限なし');
   const overdue = (p) => !resOf(p) && p.due && p.due !== 'daily' && p.due < TODAY;
-  // 管理者の振り返りは「実行状況」と「効果検証」の2軸。値は本人の結果と同じ done / partial / no を使う
+  // 先週の振り返りは「実行状況」と「効果検証」の2軸。値は本人の結果と同じ done / partial / no を使う
   const EXEC = { no: '未着手', partial: '一部実行', done: '実行済' };
   const EV = { wait: '検証待ち', good: '改善あり', some: '一部改善', none: '改善なし', hold: '判断保留' };
   const evOf = (p) => { const r = resOf(p); return r && r.v !== 'no' ? r.ev || 'wait' : null; };
@@ -481,12 +481,14 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
    * meta（最新の記入者と日時）と log（編集ごとの記入者・日時・項目・内容）を持つ。appState/main で全員が共有する。 */
   const PROMF = { what: '何を', who: '誰が', due: 'いつまで', cond: '完了条件', vdate: '効果の確認日', crit: '判断基準' };
   const STF = { quiet: '今週の状態', nx: '来週の重点' };
-  const flabel = (g, f) => { if (g === 'st') return STF[f] || f; const L = g === 'pre' ? PRE : g === 'kat' ? KAT : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
-  const GNAME = { pre: '管理者の事前記入', kat: '片桐の指摘', refl: '管理者の振り返り', prom: '約束', st: '今週の状態' };
-  const TRACKED = /^(wk\.\w+\|[\d-]+\.(pre|kat|refl)\.\w+|prom\.\w+\.(what|who|due|cond|vdate|crit))$/;
+  const flabel = (g, f) => { if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; const L = g === 'pre' ? PRE : g === 'kat' ? KAT : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
+  const GNAME = { pre: '教育担当者から見た課題・解決策', kat: '片桐の指摘', refl: '教育担当者の振り返り', prom: '約束', st: '今週の状態', share: '共有事項' };
+  const TRACKED = /^(wk\.\w+\|[\d-]+\.((pre|kat|refl)\.\w+|share)|prom\.\w+\.(what|who|due|cond|vdate|crit))$/;
   function trackOf(path) {
     let m = path.match(/^wk\.(\w+)\|([\d-]+)\.(pre|kat|refl)\.(\w+)$/);
     if (m) return { own: rec(m[1], m[2], true), g: m[3], f: m[4], key: `${m[3]}_${m[1]}_${m[2]}` };
+    m = path.match(/^wk\.(\w+)\|([\d-]+)\.share$/);
+    if (m) return { own: rec(m[1], m[2], true), g: 'share', f: 'share', key: `share_${m[1]}_${m[2]}` };
     m = path.match(/^prom\.(\w+)\.(what|who|due|cond|vdate|crit)$/);
     if (m && S.prom[m[1]]) return { own: S.prom[m[1]], g: 'prom', f: m[2], key: `prom_${m[1]}` };
     return null;
@@ -524,37 +526,53 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     return `<div class="hw" id="hw_${keyId(key)}">${L.length ? `<details class="hist" data-k="${k}"${S.ui.open[k] ? ' open' : ''}><summary>編集履歴（${L.length}件）</summary><ol>${L.map((e) => `<li><p class="hm"><b>${esc(e.name || '以前の記入')}</b><span>${e.ts ? fmtTs(e.ts) : '日付なし'}</span><span>${esc(flabel(g, e.f))}</span></p><p class="ht">${esc(e.text) || '<span class="mut">（空欄）</span>'}</p></li>`).join('')}</ol></details>` : ''}</div>`;
   }
 
-  /** 今週の分析：管理者の事前記入（管理者の案）と、片桐の指摘を並べる */
-  const PRE = [['gap', '現状と理想の差', '何がどれだけ足りないか'], ['cause', '原因の仮説', 'どこでつまずいていると考えたか'], ['evid', '定量・定性の根拠', 'どの数字に差があり、現場で何を見聞きしたか。未観察なら確認方法'], ['plan', '改善施策', '誰が、どの場面で、何をどう教えるか'], ['expect', '期待する変化と期限', 'いつまでに、どんな行動や数値になればよいか']];
-  const KAT = [['gap', '判断のズレ', '管理者の案とのズレ'], ['view', '不足している視点', '足りない見方']];
+  /** 今週の分析：教育担当者から見た課題・解決策（教育担当の案）と、片桐の指摘を並べる。
+   *  一般論（頑張る・強化する・意識を高める）では埋まらないよう、事実・原因・根拠・誰がいつ直すか・合格ラインを書かせる */
+  const PRE = [
+    ['gap', '何が起きていて、何ができていないか（事実）', '感想や評価ではなく見た事実を書く。例：商談12件中9件が冒頭2分で断られ、ヒアリングに入れていない'],
+    ['cause', 'なぜできていないのか（本当の原因）', '「意識が低い」「慣れ不足」はNG。詰まっている根本原因を書く。例：相手の困りごとを聞く前に商品説明から入っている'],
+    ['evid', 'その根拠（数字・録音・同行で見たこと）', '推測だけで書かない。確認した数字・同行・録音で見た場面を書く。未確認ならいつ何で確認するかを書く'],
+    ['plan', '教育担当としての解決策（いつ・誰が・何を直すか）', '「ロープレ強化」など抽象案はNG。例：火・木の朝礼後10分で冒頭トーク3パターンを録音確認し、木曜の同行2件で実践させる'],
+    ['expect', '来週どうなっていれば合格か（具体的な変化）', '来週のMTGで○×判定できる状態で書く。例：商談の半数以上でヒアリング3項目を聞き切れ、獲得が週4件に戻る'],
+  ];
+  const KAT = [['gap', '課題の捉え方のズレ', '教育担当の分析でズレている点・表面的な部分を指摘する'], ['view', '抜けている視点・本質', '教育担当が見落としている本当の原因や、先に手を打つべき本質を書く']];
   function anaSec(t, w, o = {}) {
     const r = rec(t.id, w), base = `wk.${t.id}|${w}`;
     const pre = r.pre || {}, kat = r.kat || {};
     const row = (path, k, l, ph, n) => `<div class="ar3"><span class="ak">${n ? `<i>${n}</i>` : ''}${l}</span>${o.ro ? `<p class="av2">${roTxt(getP(path))}</p>` : ce(path, ph, { cls: 'av2', label: l })}</div>`;
     const filled = PRE.filter(([k]) => pre[k]).length;
     const kp = `pre_${t.id}_${w}`, kk = `kat_${t.id}_${w}`;
-    return `<section class="sec" id="anasec">${o.noHead ? '' : `<div class="sh"><h3>今週の分析と課題</h3><span class="mut sm">管理者の案は、片桐の指摘や決めた課題とは別に残ります</span></div>`}
-${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1 })}
-<div class="ana"><div class="pre"><p class="ah">管理者の事前記入<span class="mut sm">${filled}/5項目</span>${stampOf(r, 'pre', kp)}</p>${PRE.map(([k, l, ph], i) => row(`${base}.pre.${k}`, k, l, ph, i + 1)).join('')}${histOf(r, 'pre', kp)}</div>
-<div class="kat"><p class="ah">片桐の指摘<span class="mut sm">${o.ro ? '' : '管理者の案と見比べて書く'}</span>${stampOf(r, 'kat', kk)}</p>${KAT.map(([k, l, ph]) => row(`${base}.kat.${k}`, k, l, ph)).join('')}${histOf(r, 'kat', kk)}</div></div></section>`;
+    return `<section class="sec" id="anasec">${o.noHead ? '' : `<div class="sh"><h3>今週の分析と課題</h3><span class="mut sm">教育担当の案は、片桐の指摘や決めた一番の課題とは別に残ります</span></div>`}
+${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1, lab: 1 })}
+<div class="ana"><div class="pre"><p class="ah">教育担当者から見た課題・解決策<span class="mut sm">${filled}/5項目</span>${stampOf(r, 'pre', kp)}</p>${PRE.map(([k, l, ph], i) => row(`${base}.pre.${k}`, k, l, ph, i + 1)).join('')}${histOf(r, 'pre', kp)}</div>
+<div class="kat"><p class="ah">片桐の指摘<span class="mut sm">${o.ro ? '' : '教育担当の案と比べ、本質のズレ・見落としを書く'}</span>${stampOf(r, 'kat', kk)}</p>${KAT.map(([k, l, ph]) => row(`${base}.kat.${k}`, k, l, ph)).join('')}${histOf(r, 'kat', kk)}</div></div></section>`;
   }
-  /** 管理者の振り返り（主担当が自分の指導を振り返る）。翌週変える行動は、管理者の約束に入れられる */
-  const REFL = [['chg', '変更した指導', '今週、教え方をどう変えたか'], ['lack', '自分の不足', '自分の指導で足りなかったこと'], ['next', '翌週変える行動', '来週、自分が変えること']];
+  /** 教育担当者の振り返り（主担当が自分の指導を事実で振り返る）。来週変える行動は、教育担当の約束に入れられる */
+  const REFL = [['chg', '今週、実際に変えた教え方', '「丁寧に教えた」はNG。同行の仕方・声かけ・確認頻度など変えた事実を書く'], ['lack', '自分の指導で足りなかったこと', '新人のせいにせず、自分の確認不足・教え方の甘さを事実で書く'], ['next', '来週、教育担当として変える具体行動', '来週必ず実行する自分の行動を1つ書く（下のボタンで約束に入れられる）']];
   function reflSec(t, w, o = {}) {
     const base = `wk.${t.id}|${w}.refl`, own = rec(t.id, w), r = own.refl || {}, kr = `refl_${t.id}_${w}`;
     const inProm = r.next && promsOf(t.id, w).some((p) => (p.who === 'main' || p.who === 'u2' || p.who === `n:${ME}`) && p.what === r.next);
-    const btn = o.ro ? '' : inProm ? '<span class="mut sm inp">管理者の約束に入っています</span>' : `<button type="button" class="btn sec sm" data-a="refl2prom" data-tid="${t.id}">管理者の約束に入れる</button>`;
-    return `<section class="sec" id="reflsec">${o.noHead ? `<p class="ah rh">管理者の振り返り${stampOf(own, 'refl', kr)}</p>` : `<div class="sh"><h3>管理者の振り返り</h3><span class="mut sm">主担当が自分の指導を振り返る</span>${stampOf(own, 'refl', kr)}</div>`}<div class="refl">${REFL.map(([k, l, ph]) => `<div class="ar3"><span class="ak">${l}</span><div class="rv">${o.ro ? `<p class="av2">${roTxt(r[k])}</p>` : ce(`${base}.${k}`, ph, { cls: 'av2', label: l })}${k === 'next' ? btn : ''}</div></div>`).join('')}</div>${histOf(own, 'refl', kr)}</section>`;
+    const btn = o.ro ? '' : inProm ? '<span class="mut sm inp">教育担当の約束に入っています</span>' : `<button type="button" class="btn sec sm" data-a="refl2prom" data-tid="${t.id}">教育担当の約束に入れる</button>`;
+    return `<section class="sec" id="reflsec">${o.noHead ? `<p class="ah rh">教育担当者の振り返り${stampOf(own, 'refl', kr)}</p>` : `<div class="sh"><h3>教育担当者の振り返り</h3><span class="mut sm">主担当が自分の指導を事実ベースで振り返る</span>${stampOf(own, 'refl', kr)}</div>`}<div class="refl">${REFL.map(([k, l, ph]) => `<div class="ar3"><span class="ak">${l}</span><div class="rv">${o.ro ? `<p class="av2">${roTxt(r[k])}</p>` : ce(`${base}.${k}`, ph, { cls: 'av2', label: l })}${k === 'next' ? btn : ''}</div></div>`).join('')}</div>${histOf(own, 'refl', kr)}</section>`;
   }
   function issueSec(t, w, o = {}) {
-    return `<section class="sec">${o.noHead ? '' : '<div class="sh"><h3>今週の課題</h3></div>'}<div class="issue">${ce(`wk.${t.id}|${w}.issue`, '空いている欄を押して、今週の課題を一文で書く', { cls: 'it', single: 1, label: '今週の課題' })}</div></section>`;
+    return `<section class="sec">${o.noHead ? '' : '<div class="sh"><h3>今週の一番の課題</h3></div>'}${o.lab ? '<p class="ik">今週の一番の課題</p>' : ''}<div class="issue">${ce(`wk.${t.id}|${w}.issue`, '「頑張る」「強化する」など抽象表現はNG。例：初回接触からヒアリングに入れず3分で断られている', { cls: 'it', single: 1, label: '今週の一番の課題' })}</div></section>`;
   }
+  /** 共有事項：数字に出ない姿勢・行動の引っかかり（遅刻・指示不履行・報連相など）を事実で残す。約束を決める前に確かめる */
+  const SHARE_PH = '遅刻が多い、伝えてもやらない、報連相が抜けるなど、事実ベースで残す。例：水曜の朝礼に8分遅刻／前回指摘した商談メモの修正が2件未反映';
+  function shareSec(t, w, o = {}) {
+    const own = rec(t.id, w), k = `share_${t.id}_${w}`;
+    const head = o.noHead ? `<p class="ah rh">共有事項${stampOf(own, 'share', k)}</p>` : `<div class="sh"><h3>共有事項</h3><span class="mut sm">数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）</span>${stampOf(own, 'share', k)}</div>`;
+    const body = o.ro ? `<p class="share ro">${roTxt(own.share)}</p>` : ce(`wk.${t.id}|${w}.share`, SHARE_PH, { cls: 'share', label: '共有事項' });
+    return `<section class="sec" id="sharesec">${head}${body}${histOf(own, 'share', k)}</section>`;
+  }
+  const shareSum = (t, w) => { const v = String(rec(t.id, w).share || '').trim(); return v ? `記入あり　${esc(v.length > 24 ? v.slice(0, 24) + '…' : v)}` : 'なし。数字に出ない引っかかりがあれば開いて書けます'; };
   function promRow(p) {
     const ch = p.carry ? chainOf(p) : [];
     const prog = ch.length ? `<p class="prog2">経過　${ch.map((x) => { const r = resOf(x); return `${md(x.wk)}の週 ${r ? EXEC[r.v] : '未入力'}${r && r.note ? `（${esc(r.note)}）` : ''}${r && r.next ? `、次の対応：${esc(r.next)}` : ''}`; }).join('　')}</p>` : '';
     const has = p.cond || p.vdate || p.crit || S.ui.pd[p.id];
-    const det = has ? `<div class="pd">${dl('完了条件', ce(`prom.${p.id}.cond`, '何ができたら完了か', { tag: 'span', single: 1, label: '完了条件' }))}${dl('効果の確認日', plainSel(`prom.${p.id}.vdate`, dateOpts(p.wk, p.vdate), { label: '効果の確認日', cls: 'auto' }))}${dl('判断基準', ce(`prom.${p.id}.crit`, 'どうなっていれば効果ありとするか', { tag: 'span', single: 1, label: '判断基準' }))}</div>` : `<button type="button" class="lnk pdo" data-a="pdOpen" data-id="${p.id}">完了条件と効果の確認日を書く</button>`;
-    return `<div class="pr" id="pr_${p.id}" data-pid="${p.id}"><div class="pw">${ce(`prom.${p.id}.what`, '何をするかを書く', { tag: 'span', cls: 'pt', single: 1, label: '何を' })}${p.carry ? '<span class="tag">持ち越し</span>' : ''}</div>${plainSel(`prom.${p.id}.who`, WHO(p), { label: '誰が' })}${plainSel(`prom.${p.id}.due`, dueOpts(p), { label: 'いつまで' })}<div class="pr2">${prog}${det}<div class="pmeta">${stampOf(p, 'prom', `prom_${p.id}`)}${histOf(p, 'prom', `prom_${p.id}`)}</div></div></div>`;
+    const det = has ? `<div class="pd">${dl('完了条件', ce(`prom.${p.id}.cond`, '「頑張る」ではなく、○×で判定できる完了ラインを書く', { tag: 'span', single: 1, label: '完了条件' }))}${dl('効果の確認日', plainSel(`prom.${p.id}.vdate`, dateOpts(p.wk, p.vdate), { label: '効果の確認日', cls: 'auto' }))}${dl('判断基準', ce(`prom.${p.id}.crit`, 'どの数字・行動が変われば効果ありとするか', { tag: 'span', single: 1, label: '判断基準' }))}</div>` : `<button type="button" class="lnk pdo" data-a="pdOpen" data-id="${p.id}">完了条件と効果の確認日を書く</button>`;
+    return `<div class="pr" id="pr_${p.id}" data-pid="${p.id}"><div class="pw">${ce(`prom.${p.id}.what`, '抽象目標はNG。誰が見てもやったか分かる具体行動を書く', { tag: 'span', cls: 'pt', single: 1, label: '何を' })}${p.carry ? '<span class="tag">持ち越し</span>' : ''}</div>${plainSel(`prom.${p.id}.who`, WHO(p), { label: '誰が' })}${plainSel(`prom.${p.id}.due`, dueOpts(p), { label: 'いつまで' })}<div class="pr2">${prog}${det}<div class="pmeta">${stampOf(p, 'prom', `prom_${p.id}`)}${histOf(p, 'prom', `prom_${p.id}`)}</div></div></div>`;
   }
   function promSec(t, w, o = {}) {
     const ps = promsOf(t.id, w), nc = ps.filter((p) => p.carry).length;
@@ -591,21 +609,23 @@ ${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1 })}
   /** 問題なし（報告なし）で完了した週：数字と申し送りメモだけを出す。記入済みの内容は消さずに残す */
   function quietView(t, w) {
     const r = rec(t.id, w), n = [r.pre, r.kat, r.refl].reduce((a, o) => a + Object.values(o || {}).filter((v) => String(v || '').trim()).length, 0) + (r.issue ? 1 : 0) + promsOf(t.id, w).length;
-    return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}書き込むときは「取り消して編集する」を押してください。</p></div>${comAside(t, w)}</div>`;
+    // 完了した週でも、数字に出ない引っかかり（共有事項）は確かめて書き足せる
+    return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}課題・約束を書き込むときは「取り消して編集する」を押してください。共有事項はこのまま書けます。</p>${shareSec(t, w)}</div>${comAside(t, w)}</div>`;
   }
   function tabNow(t, w) {
     const lt = light(t.id, w);
     if (rec(t.id, w).quiet) return quietView(t, w);
-    if (!lt) return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${promSec(t, w)}${reflSec(t, w)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
+    if (!lt) return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${promSec(t, w)}${reflSec(t, w)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
     const ps = promsOf(t.id, add(w, -7)), c = counts(ps), tw = promsOf(t.id, w), iss = rec(t.id, w).issue;
     const anaCount = (t, w) => { const r = rec(t.id, w); return [r.pre, r.kat, r.refl].reduce((n, o) => n + Object.values(o || {}).filter((v) => String(v || '').trim()).length, 0); };
     const acc = (k, title, sum, body) => `<details class="acc" data-k="${k}_${t.id}"${S.ui.open[`${k}_${t.id}`] ? ' open' : ''}><summary><b>${title}</b><span class="mut sm">${sum}</span>${DOWN}</summary><div class="accb">${body}</div></details>`;
     return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${monthNums(t, w)}
 <section class="sec"><div class="sh"><h3>約束と課題<em class="opt">任意</em></h3><span class="mut sm">押すと開きます</span></div><div class="accs">
 ${acc('last', '先週の振り返り', ps.length ? `${ps.length}件　実行済 ${c.done}　一部実行 ${c.partial}　未着手 ${c.no}${c.none ? `　未入力 ${c.none}` : ''}` : '約束はありません', lastSec(t, w, { noHead: 1, light: 1 }))}
-${acc('issue', '今週の課題', iss ? esc(iss) : '未記入', issueSec(t, w, { noHead: 1 }))}
+${acc('issue', '今週の一番の課題', iss ? esc(iss) : '未記入', issueSec(t, w, { noHead: 1 }))}
+${acc('share', '共有事項', shareSum(t, w), shareSec(t, w, { noHead: 1 }))}
 ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必要なら開いて書けます', promSec(t, w, { noHead: 1 }))}
-${acc('ana', '分析と管理者の振り返り', anaCount(t, w) ? `${anaCount(t, w)}項目記入` : '未記入。必要なときだけ開いて書けます', anaSec(t, w, { noHead: 1, noIssue: 1 }) + reflSec(t, w))}
+${acc('ana', '分析と教育担当者の振り返り', anaCount(t, w) ? `${anaCount(t, w)}項目記入` : '未記入。必要なときだけ開いて書けます', anaSec(t, w, { noHead: 1, noIssue: 1 }) + reflSec(t, w))}
 </div></section>${footer(t, w)}</div>${comAside(t, w)}</div>`;
   }
 
@@ -621,8 +641,9 @@ ${acc('ana', '分析と管理者の振り返り', anaCount(t, w) ? `${anaCount(t
     return `<div class="past"><div class="wl"><h6>週を選ぶ</h6>${list}</div><div class="wd">
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
 <div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div></div>
-<section class="sec"><div class="sh"><h3>この週の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の課題は書かれていません。</p>'}</section>
-${r.pre || r.kat ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">管理者の事前記入と片桐の指摘</span></div>') : ''}
+<section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
+${r.pre || r.kat ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策と片桐の指摘</span></div>') : ''}
+${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
 <section class="sec"><div class="sh"><h3>この週の約束と振り返り</h3><span class="mut sm">実行状況と効果検証は翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週の約束はありません。</p>'}</div></section>
 ${r.refl && Object.values(r.refl).some(Boolean) ? reflSec(t, sel, { ro: 1 }) : ''}
 ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h3>この週の申し送りメモ</h3><span class="mut sm">管理者・片桐</span></div>${comsOf(t.id, sel).map(comItem).join('')}</section>` : ''}
@@ -957,7 +978,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     pdOpen(el) { S.ui.pd[el.dataset.id] = 1; S.ui.focus = pidOf(`prom.${el.dataset.id}.cond`); render(); },
     refl2prom(el) {
       const tid = el.dataset.tid, w = S.ui.week, r = rec(tid, w).refl || {}, txt = String(r.next || '').trim();
-      if (!txt) { S.ui.focus = pidOf(`wk.${tid}|${w}.refl.next`); render(); toast('翌週変える行動を書いてから、約束に入れてください'); return; }
+      if (!txt) { S.ui.focus = pidOf(`wk.${tid}|${w}.refl.next`); render(); toast('来週、教育担当として変える具体行動を書いてから、約束に入れてください'); return; }
       const id = newId('q');
       // 主担当本人か片桐が押したときは主担当の約束、ほかの管理者が押したときはその人の約束にする
       const mn = mainOf(DS.trainee(tid)), ts = nowTs();
@@ -965,7 +986,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         meta: { prom: { name: ME, email: SES.email || '', ts } }, log: [{ g: 'prom', f: 'what', name: ME, email: SES.email || '', ts, text: txt }] };
       touch(tid, w); save(); render();
       document.getElementById('pr_' + id)?.scrollIntoView({ block: 'center' });
-      toast('管理者の約束に入れました');
+      toast('教育担当の約束に入れました');
     },
     addProm(el) {
       const tid = el.dataset.tid, w = S.ui.week, id = newId('q');

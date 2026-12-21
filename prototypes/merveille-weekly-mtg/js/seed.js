@@ -203,11 +203,21 @@
     /* 佐伯 陽（t25）：通常。先週は任意で約束を1件入れた */
     P('t25', '2026-12-07', '紹介の依頼を週3回切り出す', 'self', '2026-12-11', 'done', '3回切り出せた');
 
+    /* 共有事項：数字に出ない姿勢・行動の引っかかり（すべて架空） */
+    A(D, '2026-12-14', { share: '水曜の朝礼に8分遅刻。先週伝えた商談メモの記入漏れが2件続いており、面談冒頭で確認予定。' });
+    A(S, '2026-12-14', { share: '火曜に同行の集合場所を伝えたが、前日に確認の連絡がなく当日に聞き返してきた。見積もりの返事待ち3件を、聞くまで報告しなかった。' });
+    A(F, '2026-12-14', { share: '朝の訪問先確認で、決めた順番を2日続けて自分の判断で変えていた。理由を聞くと「近い順にした」。変える前に一言もらう約束を再確認する。' });
+
     // 「誰が」の主担当は、その新人の主担当名で出す（以前の 'u2' と同じ扱い）
     Object.values(prom).forEach((p) => { if (p.who === 'u2') p.who = 'main'; });
     /* 記入者と編集履歴：事前記入と振り返りは主担当、指摘は片桐が書いた想定 */
     Object.entries(wk).forEach(([k, r]) => {
       const [tid, w] = k.split('|');
+      if (r.share) {
+        const ts = `${plus(w, 2)}T09:20`;
+        r.meta = Object.assign(r.meta || {}, { share: { name: mainOf(tid), ts } });
+        (r.log = r.log || []).push({ g: 'share', f: 'share', name: mainOf(tid), ts, text: r.share });
+      }
       [['pre', mainOf(tid), `${w}T08:50`], ['kat', '片桐', `${w}T12:30`], ['refl', mainOf(tid), `${plus(w, 4)}T18:40`]].forEach(([g, name, ts]) => {
         if (!r[g]) return;
         r.meta = Object.assign(r.meta || {}, { [g]: { name, ts } });

@@ -132,6 +132,12 @@ span.ce{display:inline-block;padding:0 4px;min-width:8em}
 .issue{border-left:3px solid var(--navy);padding:4px 0 4px 16px;margin-top:14px}
 .issue .it,.issue.ro{font-size:19px;font-weight:700;line-height:1.5;padding:2px 4px}
 .issue.ro{border-left:3px solid var(--navy);padding-left:16px}
+.ik{font-size:12.5px;color:#55554f;margin:12px 0 -8px}
+.issue .it:empty::before{font-size:14.5px;font-weight:400;line-height:1.6}
+/* 共有事項：数字に出ない姿勢・行動の引っかかり */
+.share{display:block;border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:3.4em;line-height:1.7;margin-top:10px;background:var(--sf2);font-size:14px;white-space:pre-wrap;word-break:break-word}
+.share.ro{margin-bottom:0}
+#sharesec .sh .stamp{margin-left:auto}
 .pl{display:flex;flex-direction:column}
 .ph,.pr{display:grid;grid-template-columns:minmax(0,1fr) 120px 110px;gap:12px;align-items:center}
 .ph{color:#6b6b66;font-size:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
@@ -199,6 +205,7 @@ button.evw:hover{text-decoration:underline}
 .ana .ar3{grid-template-columns:1fr;gap:1px}.ana .ak{white-space:nowrap}
 .refl{border:1px solid var(--line);border-radius:8px;padding:4px 14px;margin-top:12px}
 .refl .ar3:first-child{border-top:0}
+.refl .ar3{grid-template-columns:1fr;gap:1px}
 .rv{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.rv .av2{align-self:stretch}
 .inp{padding:2px 4px}
 .pr2{grid-column:1/-1;display:flex;flex-direction:column;gap:2px;margin-top:-2px}
@@ -413,7 +420,7 @@ body.auth{background:var(--navy)}
   .rr{grid-template-columns:22px minmax(0,1fr)}.rwho{grid-column:2;text-align:left;flex-direction:row;gap:10px}
   .rseg button{min-height:44px;padding:4px 10px}
   .ph{display:none}.pr{grid-template-columns:1fr 1fr}.pr .pw{grid-column:1/-1}
-  .ar3,.ana .kat .ar3{grid-template-columns:1fr;gap:0}.dl{flex-wrap:wrap;gap:0 8px}.dk{width:auto}.dl .ce{flex-basis:100%}
+  .ar3,.ana .kat .ar3{grid-template-columns:1fr;gap:0}.ana .ak{white-space:normal}.dl{flex-wrap:wrap;gap:0 8px}.dk{width:auto}.dl .ce{flex-basis:100%}
   .rseg.ev{flex-wrap:wrap}.rseg.ev button{min-height:44px;flex:1 1 30%;border-top:1px solid #d6d6d1;margin-top:-1px}
   .pdo,.evw,.rw{min-height:44px}.ps.auto{min-height:44px}
   .ps{min-height:44px;font-size:15px}
