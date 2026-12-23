@@ -629,10 +629,11 @@ ${o.ro || o.noIssue ? '' : issueSec(t, w, { noHead: 1, lab: 1 })}
   function tabNow(t, w) {
     const lt = light(t.id, w);
     if (rec(t.id, w).quiet) return quietView(t, w);
-    if (!lt) return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${promSec(t, w)}${reflSec(t, w)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
+    const guide = '<p class="eguide" id="eguide">枠のある欄を押すとそのまま編集でき、外を押すと自動保存されます</p>';
+    if (!lt) return `<div class="now"><div class="nm">${stateBar(t, w)}${guide}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${promSec(t, w)}${reflSec(t, w)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
     const ps = promsOf(t.id, add(w, -7)), c = counts(ps), tw = promsOf(t.id, w), iss = rec(t.id, w).issue;
     const acc = (k, title, sum, body) => `<details class="acc" data-k="${k}_${t.id}"${S.ui.open[`${k}_${t.id}`] ? ' open' : ''}><summary><b>${title}</b><span class="mut sm">${sum}</span>${DOWN}</summary><div class="accb">${body}</div></details>`;
-    return `<div class="now"><div class="nm">${stateBar(t, w)}${numCards(t, w)}${monthNums(t, w)}
+    return `<div class="now"><div class="nm">${stateBar(t, w)}${guide}${numCards(t, w)}${monthNums(t, w)}
 <section class="sec"><div class="sh"><h3>約束と課題<em class="opt">任意</em></h3><span class="mut sm">押すと開きます</span></div><div class="accs">
 ${acc('last', '先週の振り返り', ps.length ? `${ps.length}件　実行済 ${c.done}　一部実行 ${c.partial}　未着手 ${c.no}${c.none ? `　未入力 ${c.none}` : ''}` : '約束はありません', lastSec(t, w, { noHead: 1, light: 1 }))}
 ${acc('issue', '今週の一番の課題', iss ? esc(iss) : '未記入', issueSec(t, w, { noHead: 1 }))}

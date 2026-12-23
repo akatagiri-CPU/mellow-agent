@@ -124,28 +124,30 @@ button.rw:hover{text-decoration:underline}
 .rseg button:first-child{border-left:0}
 .rseg button:hover{background:#f4f4f1}
 .rseg button.on{background:var(--navy);color:#fff}
-.ce{outline:none;border-radius:4px;cursor:text;min-height:1.6em;overflow-wrap:anywhere}
-.ce:hover{background:#f6f6f3}
-.ce:focus{background:var(--sf);box-shadow:0 0 0 1px #b9c1d3,0 0 0 4px #eef1f7}
+.ce{outline:none;border:1px solid #d5d5cf;border-radius:6px;background:#fff;cursor:text;min-height:1.6em;overflow-wrap:anywhere}
+.ce:hover{border-color:#a3a39c}
+.ce:focus{background:#fff;border-color:#7d8fb3;box-shadow:0 0 0 3px #eef1f7}
+.ce.bad{border-color:var(--r)}
 .ce:empty::before{content:attr(data-ph);color:#9a9a94}
-span.ce{display:inline-block;padding:0 4px;min-width:8em}
+span.ce{display:inline-block;padding:2px 8px;min-width:8em}
 .issue{border-left:3px solid var(--navy);padding:4px 0 4px 16px;margin-top:14px}
-.issue .it,.issue.ro{font-size:19px;font-weight:700;line-height:1.5;padding:2px 4px}
+.issue .it,.issue.ro{font-size:19px;font-weight:700;line-height:1.5;padding:4px 10px}
+.issue.ro{padding:2px 4px}
 .issue.ro{border-left:3px solid var(--navy);padding-left:16px}
 .ik{font-size:12.5px;color:#55554f;margin:12px 0 -8px}
 .issue .it:empty::before{font-size:14.5px;font-weight:400;line-height:1.6}
 /* 共有事項：数字に出ない姿勢・行動の引っかかり */
-.share{display:block;border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-height:3.4em;line-height:1.7;margin-top:10px;background:var(--sf2);font-size:14px;white-space:pre-wrap;word-break:break-word}
-.share.ro{margin-bottom:0}
+.share{display:block;border:1px solid #d5d5cf;border-radius:6px;padding:8px 12px;min-height:3.4em;line-height:1.7;margin-top:10px;background:#fff;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.share.ro{margin-bottom:0;border:0;border-radius:0;background:none;padding:2px 0;min-height:0}
 #sharesec .sh .stamp{margin-left:auto}
 .pl{display:flex;flex-direction:column}
 .ph,.pr{display:grid;grid-template-columns:minmax(0,1fr) 120px 110px;gap:12px;align-items:center}
 .ph{color:#6b6b66;font-size:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
 .pr{padding:9px 0;border-bottom:1px solid var(--line);align-items:start}
 .pr .pw{font-size:14.5px;padding-top:4px}
-.pr .pt{padding:2px 4px;min-width:6em}
-.ps{border:0;background:transparent;font:inherit;font-size:13.5px;color:var(--ink);padding:4px 2px;border-radius:4px;cursor:pointer;appearance:none;-webkit-appearance:none;width:100%}
-.ps:hover{background:#f4f4f1}.ps:focus{background:var(--sf);box-shadow:0 0 0 1px #b9c1d3}
+.pr .pt{padding:3px 8px;min-width:6em}
+.ps{border:1px solid #d5d5cf;background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2355554f' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;font:inherit;font-size:13.5px;color:var(--ink);padding:4px 22px 4px 8px;border-radius:6px;cursor:pointer;appearance:none;-webkit-appearance:none;width:100%}
+.ps:hover{border-color:#a3a39c}.ps:focus{outline:none;border-color:#7d8fb3;box-shadow:0 0 0 3px #eef1f7}
 .emptyrow{margin-top:10px;width:100%;text-align:left;border:1px dashed #cfcfca;border-radius:7px;background:none;color:#8a8a84;padding:9px 12px;cursor:pointer;font-size:13.5px}
 .emptyrow:hover{border-color:#a9a9a3;color:#55554f;background:#fafaf8}
 .foot{display:flex;align-items:center;gap:16px;margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
@@ -181,14 +183,14 @@ span.ce{display:inline-block;padding:0 4px;min-width:8em}
 .rmore{display:flex;flex-direction:column;gap:2px;margin-top:6px}
 .dl{display:flex;align-items:baseline;gap:10px;font-size:13px;color:#3f3f3b;line-height:1.6}
 .dk{flex:none;width:8.5em;color:#6b6b66;font-size:12px}
-.dl .ce{flex:1;padding:0 4px}
+.dl .ce{flex:1;padding:2px 8px}
 .dl.evl{align-items:center;margin-top:2px}
 .evw{border:0;background:none;padding:0;font-size:13px;font-weight:700;cursor:pointer;color:#3d4a66}
 button.evw:hover{text-decoration:underline}
 .evw.good{color:var(--g)}.evw.some{color:var(--y)}.evw.none{color:var(--r)}.evw.wait,.evw.hold{color:#55554f;font-weight:500}
 .rseg.ev button{padding:2px 9px;font-size:12.5px;min-height:28px}
 .wt{display:inline-block;font-size:11px;color:#55554f;border:1px solid #d6d6d1;border-radius:4px;padding:0 6px;margin-left:8px;line-height:1.6;vertical-align:2px;font-weight:400;white-space:nowrap}
-.ps.auto{width:auto;padding:0 4px;font-size:13px}
+.ps.auto{width:auto;padding:2px 22px 2px 8px;font-size:13px}
 .vsec{margin-top:14px;background:var(--sf2);border:1px solid var(--line);border-radius:8px;padding:10px 14px 2px}
 .vh{font-size:13px;font-weight:700;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
 .vsec .rr{border-bottom:0;border-top:1px solid var(--line);padding:10px 0}
@@ -197,14 +199,15 @@ button.evw:hover{text-decoration:underline}
 .ana>div{border:1px solid var(--line);border-radius:8px;padding:10px 14px 8px}
 .ana .mtg{background:#f7f8fb;border-color:#dde2ec;display:flex;flex-direction:column}
 .mtgs{margin:0 0 8px;line-height:1.5}
-.ana .mtgm{flex:1;min-height:220px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;margin:0}
-.ana .mtgm.ro{min-height:0}
+.ana .mtgm{flex:1;min-height:220px;background:#fff;border:1px solid #d5d5cf;border-radius:6px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;margin:0}
+.ana .mtgm.ro{min-height:0;border:0;border-radius:0;background:none;padding:2px 0}
 .ah{font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
 .ar3{display:grid;grid-template-columns:9em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;align-items:baseline}
 .ah+.ar3{border-top:0}
 .ak{color:#55554f;font-size:12.5px;display:flex;gap:6px;align-items:baseline}
 .ak i{font-style:normal;font-size:11px;color:#3d4a66;background:var(--navy2);border-radius:3px;padding:0 5px;flex:none}
-.av2{padding:0 4px;line-height:1.6}
+.av2{padding:3px 8px;line-height:1.6}
+p.av2{padding:2px 0}
 .ana .ar3{grid-template-columns:1fr;gap:1px}.ana .ak{white-space:nowrap}
 .refl{border:1px solid var(--line);border-radius:8px;padding:4px 14px;margin-top:12px}
 .refl .ar3:first-child{border-top:0}
@@ -258,9 +261,9 @@ button.evw:hover{text-decoration:underline}
 .kv .k{color:#55554f;font-size:13px}
 .kv .v{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .kv.wide{grid-template-columns:220px minmax(0,1fr);border:0}
-.ie{font:inherit;font-size:14.5px;color:var(--ink);border:1px solid transparent;background:transparent;border-radius:6px;padding:6px 10px;min-height:34px;width:min(100%,320px)}
+.ie{font:inherit;font-size:14.5px;color:var(--ink);border:1px solid #d5d5cf;background:#fff;border-radius:6px;padding:6px 10px;min-height:34px;width:min(100%,320px)}
 .ie::placeholder{color:#9a9a94}
-.ie:hover{background:#f6f6f3}
+.ie:hover{border-color:#a3a39c}
 .ie:focus{outline:none;border-color:var(--navy);background:var(--sf);box-shadow:0 0 0 3px #eef1f7}
 .ie.n{width:96px}.ie[type=date]{width:180px}.ie.boxed{border-color:#d6d6d1;background:var(--sf)}
 .ie.bad{border-color:var(--r)}
@@ -359,6 +362,8 @@ body.auth{background:var(--navy)}
 .qdone p{margin:0;color:#24543a}.qdone b{font-weight:600}.qdone span{color:#4f7a62;margin-left:2px}
 .qnote{margin:14px 0 0}
 .wst + .hw,.qdone + .hw{margin:-6px 0 12px}
+/* 今週の面談：入力できる欄の案内 */
+.eguide{font-size:12.5px;color:#55554f;margin:-4px 0 12px}
 .af label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mut);margin-top:12px}
 .af input{width:100%;min-height:38px;font-size:15px}
 .af .req{font-style:normal;font-size:11px;color:var(--r);margin-left:6px}
