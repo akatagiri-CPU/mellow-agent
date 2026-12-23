@@ -1692,6 +1692,98 @@ async function t19b(b, width) {
   }
 }
 
+/* ---------- T-20（t489u）：上の数値を変えると下の関連数値が自動で変わり、直接入力した欄は手動として残す ---------- */
+async function t20(b, width) {
+  const H = await open(b, width, `数値の自動連動${width}`);
+  const { pg, ok } = H;
+  const vals = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#numedp input[data-num]')].map((i) => [i.dataset.num, i.value])));
+  const nel = (k) => pg.locator(`#numedp .nef:has(input[data-num="${k}"]) .nel`);
+  const setv = async (k, v) => { const i = pg.locator(`input[data-num="${k}"]`); await i.fill(v); await i.press('Tab'); await H.w(300); };
+  const openEd = async (id) => { await H.go(`#p/${id}/now`); if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(200); } };
+  const logs = (id) => pg.evaluate((id) => { const S = JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')); return Object.entries(S.wk || {}).filter(([k]) => k.startsWith(id)).flatMap(([, r]) => (r.log || []).filter((e) => e.g === 'num').map((e) => e.text)); }, id);
+  const noScroll = async () => !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
+  await H.reset();
+  await openEd('t21');
+  let v = await vals();
+  ok('開いただけでは保存済みの数値は変わらない（今週2件、今月3件、生産性0.33）', v.wins === '2' && v.cum === '3' && v.prod === '0.33');
+  ok('自動で変わる欄には控えめな「自動」が出る', (await pg.locator('#numedp .neauto').count()) === 5 && (await pg.locator('#numedp .neman').count()) === 0);
+  ok('数値を編集の下に自動で変わることの案内が出る', (await pg.locator('#numedp .nehint').innerText()).trim() === '上の数値を変えると下の関連数値も自動で変わります。おかしいときだけ直接入力できます');
+  // 1. 単独を変えると 獲得件数、今月の獲得件数、生産性、着地予測 が続けて変わる
+  await setv('solo', '4');
+  v = await vals();
+  ok('単独を4件にすると獲得件数5件、今月の獲得件数6件、生産性0.55、着地予測9件に自動で変わる', v.wins === '5' && v.cum === '6' && v.prod === '0.55' && v.fc === '9');
+  const tt = await pg.locator('#toast').innerText().catch(() => '');
+  ok('知らせに自動で変わった数値が出る', tt.includes('単独（サポートなし）を4件にしました') && tt.includes('自動反映：獲得件数5件、今月の獲得件数6件、生産性0.55、着地予測9件'));
+  ok('自動で変わった数値は編集履歴に「自動反映」として残る', (await logs('t21')).some((x) => x === '今月の獲得件数 3件から6件（自動反映）'));
+  ok('自動で変わっても欄は「自動」のまま', (await pg.locator('#numedp .neman').count()) === 0);
+  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-1-auto-cascade.png' }); await pg.setViewportSize({ width, height: 900 }); }
+  ok('数値を編集を開いても横スクロールが出ない', await noScroll());
+  // 2. 今週の稼働日数を変えると 実稼働日数（月間）、生産性、着地予測 が変わる
+  await setv('wkWorked', '7');
+  v = await vals();
+  ok('今週の稼働日数を7日にすると実稼働日数（月間）13日、生産性0.46、着地予測8件に自動で変わる', v.worked === '13' && v.prod === '0.46' && v.fc === '8');
+  // 3. 生産性を直接入れると手動になり、上の数値を変えても上書きされない
+  await setv('prod', '0.90');
+  ok('生産性を直接入れると「手動」と「自動に戻す」が出る', (await nel('prod').locator('.neman').innerText()) === '手動' && (await nel('prod').locator('[data-a="numauto"]').innerText()) === '自動に戻す');
+  v = await vals();
+  ok('生産性を直接入れると着地予測は手動の生産性から計算する（0.90×17日で15件）', v.fc === '15');
+  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-2-manual-override.png' }); await pg.setViewportSize({ width, height: 900 }); }
+  await setv('assist', '3');
+  v = await vals();
+  ok('手動にした生産性は、先輩サポートありを変えても上書きされない', v.wins === '7' && v.cum === '8' && v.prod === '0.90' && v.fc === '15');
+  await pg.reload(); await H.w(400);
+  await openEd('t21');
+  ok('手動の指定は再読み込み後も残る', (await nel('prod').locator('.neman').count()) === 1 && (await vals()).prod === '0.90');
+  // 4. 自動に戻す
+  await pg.locator('[data-a="numauto"][data-num="prod"]').click(); await H.w(300);
+  v = await vals();
+  ok('「自動に戻す」で生産性は今月の獲得件数÷実稼働日数（月間）に戻り、着地予測も計算し直す', v.prod === '0.62' && v.fc === '11');
+  ok('「自動に戻す」のあと「手動」は消え、「自動」に戻る', (await nel('prod').locator('.neman').count()) === 0 && (await nel('prod').locator('.neauto').count()) === 1);
+  ok('「自動に戻す」が編集履歴に残る', (await logs('t21')).some((x) => x.includes('生産性を自動に戻しました')));
+  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-3-after-reset.png' }); await pg.setViewportSize({ width, height: 900 }); }
+  // 獲得件数を直接入れると手動になり、単独を変えても獲得件数は変わらない
+  await setv('wins', '9');
+  await setv('solo', '2');
+  v = await vals();
+  ok('獲得件数を直接入れたあとは、単独を変えても獲得件数は手動のまま', v.wins === '9' && (await nel('wins').locator('.neman').count()) === 1);
+  await pg.locator('[data-a="numauto"][data-num="wins"]').click(); await H.w(300);
+  ok('獲得件数の「自動に戻す」で単独と先輩サポートありの合計に戻る', (await vals()).wins === '5' && (await nel('wins').locator('.neauto').count()) === 1);
+  // 5 と 6. 今月が今週を下回る状態
+  await H.reset();
+  await openEd('t21');
+  await setv('cum', '1');
+  ok('今月の獲得件数を今週より少なく直接入れると、止めずに知らせる', (await pg.locator('#newarn').isVisible()) && (await pg.locator('#newarn').innerText()).includes('今月の獲得件数1件が、今週の獲得件数2件を下回っています'));
+  await setv('solo', '3');
+  v = await vals();
+  ok('今月の獲得件数を手動にしているときは、単独を変えても今月の獲得件数は変わらない', v.wins === '4' && v.cum === '1');
+  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
+  ok('今月の獲得件数の「自動に戻す」で今週の獲得件数を下回らない値に戻る', (await vals()).cum === '4');
+  await H.reset();
+  await openEd('t21');
+  await setv('worked', '2');
+  ok('実稼働日数（月間）を今週の稼働日数より少なく直接入れると、止めずに知らせる', (await pg.locator('#newarn').isVisible()) && (await pg.locator('#newarn').innerText()).includes('実稼働日数（月間）2日が、今週の稼働日数5日を下回っています'));
+  await H.reset();
+  await openEd('t21');
+  await setv('wins', '5'); await setv('cum', '3');
+  v = await vals();
+  ok('今週5件、今月3件の食い違いは、今月の獲得件数が手動なら残る', v.cum === '3');
+  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
+  ok('自動に戻すと今月の獲得件数は今週の獲得件数以上になる', Number((await vals()).cum) >= 5);
+  await H.reset();
+  await openEd('t21');
+  await setv('solo', '4'); await setv('cum', '3');
+  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
+  await setv('assist', '2');
+  v = await vals();
+  ok('単独を変えると、今月の獲得件数が今週を下回らないように自動で直る', v.wins === '6' && Number(v.cum) >= 6);
+  // 7. 記号
+  const body = await pg.locator('#numedp').innerText();
+  ok('数値を編集に禁止記号と「＋」がない', !/[★☆→■□▶▷※◆◇●＋]/.test(body));
+  ok('数値を編集を開いても横スクロールが出ない（手動の表示あり）', await noScroll());
+  await H.reset();
+  await H.ctx.close();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -1716,6 +1808,7 @@ async function t19b(b, width) {
     await t18(b, w);
     await t19(b, w);
     await t19b(b, w);
+    await t20(b, w);
   }
   await labels(b);
   await migrate(b);

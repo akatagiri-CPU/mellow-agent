@@ -579,7 +579,15 @@ body.auth{background:var(--navy)}
 .nei input.bad{border-color:var(--r)}
 .nei i{font-style:normal;font-size:12px;color:#55554f}
 .newarn{margin-top:6px;color:#8a5a12}
-@media (max-width:820px){.nedg{grid-template-columns:1fr;gap:4px}.negl{padding-top:0}.negs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.nedg{grid-template-columns:1fr;gap:4px}.negl{padding-top:0}.negs,.nedg[data-g="mo"] .negs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* T-20 数値の自動連動（自動と手動の表示） */
+.nel{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;white-space:nowrap;min-height:20px}
+.nedg[data-g="mo"] .negs{grid-template-columns:repeat(auto-fill,minmax(176px,1fr))}
+.neauto,.neman{font-style:normal;font-size:10.5px;line-height:1.5;padding:0 4px;border-radius:3px}
+.neauto{color:#8a8a84;border:1px solid #e2e2dc;background:#f4f4f0}
+.neman{color:#6b5316;border:1px solid #e6d3a3;background:#fbf5e6}
+.nel .neback{font-size:11px;padding:0;margin-left:1px}
+.nehint{margin:0 0 4px;font-size:12px}
 /* T-19 自動計算の表示と先週の振り返りの案内 */
 .nauto{grid-column:1 / -1;margin:2px 0 4px 84px;font-size:12.5px;color:#3f3f3b}
 .nauto b{font-variant-numeric:tabular-nums}
@@ -598,6 +606,7 @@ body.auth{background:var(--navy)}
 .pbrk .pbv{margin-left:auto}
 .pbrk .dep{margin-left:auto}
 .pbrk .pbv + .dep{margin-left:6px}
+@media (max-width:820px){.nel{flex-wrap:wrap;white-space:normal;min-height:34px;align-content:flex-start}}
 </style>
 </head>
 <body>

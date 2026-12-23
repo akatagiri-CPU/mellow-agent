@@ -462,17 +462,22 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     ['mo', '月間累計', [['prod', '生産性', '', 'num'], ['cum', '今月の獲得件数', '件', 'int'], ['worked', '実稼働日数（月間）', '日', 'int'], ['planned', '予定稼働日数（月間）', '日', 'int'], ['fc', '着地予測', '件', 'int'], ['face', '対面件数', '件', 'int'], ['inHome', '宅内商談件数', '件', 'int']]],
   ];
   const NUML = Object.fromEntries(NUMF.flatMap(([, , fs]) => fs.map(([k, l, u, t]) => [k, [l, u, t]])));
+  function stBadge(k, m, tid) {
+    if (!DERIVED.includes(k)) return '';
+    return m.manual && m.manual[k] ? `<em class="neman">手動</em><button type="button" class="lnk neback" data-a="numauto" data-num="${k}" data-tid="${tid}">自動に戻す</button>` : '<em class="neauto">自動</em>';
+  }
   function numEditor(t, w) {
     const m = met(t.id, w) || {};
     const inp = (k) => {
       const [l, u, ty] = NUML[k], v = m[k];
       const val = num(v) ? (ty === 'num' ? (+v).toFixed(2) : String(int(v))) : '';
-      return `<label class="nef"><span>${l}</span><span class="nei"><input type="text" inputmode="${ty === 'num' ? 'decimal' : 'numeric'}" data-num="${k}" data-tid="${t.id}" data-t="${ty}" value="${esc(val)}" placeholder="未入力" aria-label="${l}">${u ? `<i>${u}</i>` : ''}</span></label>`;
+      return `<div class="nef"><span class="nel">${l}${stBadge(k, m, t.id)}</span><span class="nei"><input type="text" inputmode="${ty === 'num' ? 'decimal' : 'numeric'}" data-num="${k}" data-tid="${t.id}" data-t="${ty}" value="${esc(val)}" placeholder="未入力" aria-label="${l}">${u ? `<i>${u}</i>` : ''}</span></div>`;
     };
     const r = rec(t.id, w), L = (r.log || []).filter((e) => e.g === 'num');
     return `<div class="numed-p" id="numedp"><div class="neh"><b>数値を編集</b><span class="mut sm">欄を直して外を押すと保存されます。件数と日数は整数、生産性は小数第2位まで</span>${L.length ? histOf(r, 'num', `num_${t.id}_${w}`) : ''}</div>
+<p class="nehint mut sm">上の数値を変えると下の関連数値も自動で変わります。おかしいときだけ直接入力できます</p>
 ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">${title}</p><div class="negs">${fs.map(([k]) => inp(k)).join('')}</div></div>${g === 'wk' ? `<p class="nauto" id="nauto_wk">${autoWkText(m)}</p>` : `<p class="nauto" id="nauto_mo">${autoMoText(m)}</p>`}`).join('')}
-<p class="newarn mut sm" id="newarn" hidden></p></div>`;
+<p class="newarn mut sm" id="newarn"${numWarn(t.id, w) ? '' : ' hidden'}>${esc(numWarn(t.id, w))}</p></div>`;
   }
   const nOrNull = (v) => { const x = Number(String(v ?? '').trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))); return String(v ?? '').trim() !== '' && isFinite(x) && x >= 0 ? x : null; };
   /** 今週ベースの自動計算：単独生産性・サポートあり生産性・獲得日率（今週の稼働日数で割る） */
@@ -494,6 +499,60 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
   }
   let numDown = null; // 押した先が数値の欄なら、保存で描き直したあとにその欄へ移る
   root.addEventListener('pointerdown', (e) => { const n = e.target.closest && e.target.closest('input[data-num]'); numDown = n ? { el: n, at: Date.now() } : null; }, true);
+  const DERIVED = ['wins', 'cum', 'worked', 'prod', 'fc'];
+  const isMan = (o, k) => !!(o.manual && o.manual[k]);
+  /** 自動で連動する欄の、今の上の数値から出した値。出せないときは undefined */
+  function autoVal(k, o) {
+    if (k === 'wins') return num(o.solo) || num(o.assist) ? int(num(o.solo) ? o.solo : 0) + int(num(o.assist) ? o.assist : 0) : undefined;
+    if (k === 'cum') return num(o.wins) ? Math.max(int(o.wins), num(o.cum) ? int(o.cum) : 0) : undefined;
+    if (k === 'worked') return num(o.wkWorked) ? Math.max(int(o.wkWorked), num(o.worked) ? int(o.worked) : 0) : undefined;
+    if (k === 'prod') return num(o.cum) && num(o.worked) && o.worked > 0 ? Math.round((int(o.cum) / int(o.worked)) * 100) / 100 : undefined;
+    if (k === 'fc') return num(o.prod) && num(o.planned) ? Math.round(o.prod * int(o.planned)) : undefined;
+    return undefined;
+  }
+  const sameVal = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 0.0001);
+  /** 変わった欄の先にある自動の欄を、順に計算し直す。手動にした欄は書き換えない */
+  function cascade(o, before, start, ch) {
+    const put = (k, v) => {
+      if (v === undefined || v == null || isMan(o, k)) return false;
+      const prev = num(o[k]) ? o[k] : null;
+      if (sameVal(prev, v)) return false;
+      o[k] = v; ch.push(k); return true;
+    };
+    const redoCum = (winsChanged) => {
+      if (isMan(o, 'cum') || !num(o.wins)) return;
+      const nw = int(o.wins), pc = num(before.cum) ? int(before.cum) : null, pw = num(before.wins) ? int(before.wins) : null;
+      if (pc == null) { put('cum', nw); return; }
+      if (!winsChanged) { if (pc < nw) put('cum', nw); return; }
+      const d = pw == null ? nw : nw - pw;
+      put('cum', Math.max(nw, Math.max(0, pc + d)));
+    };
+    const redoWorked = (prevWk) => {
+      if (isMan(o, 'worked') || !num(o.wkWorked)) return;
+      const nw = int(o.wkWorked), pw = num(before.worked) ? int(before.worked) : null;
+      if (pw == null) { put('worked', nw); return; }
+      const d = prevWk == null ? nw : nw - int(prevWk);
+      put('worked', Math.max(nw, Math.max(0, pw + d)));
+    };
+    if (start === 'solo' || start === 'assist') {
+      const c = put('wins', autoVal('wins', o));
+      redoCum(c);
+    } else if (start === 'wins') {
+      redoCum(true);
+    } else if (start === 'wkWorked') {
+      redoWorked(num(before.wkWorked) ? before.wkWorked : null);
+    }
+    if (ch.includes('cum') || ch.includes('worked') || start === 'cum' || start === 'worked') put('prod', autoVal('prod', o));
+    if (ch.includes('prod') || start === 'prod' || start === 'planned') put('fc', autoVal('fc', o));
+  }
+  const fmtOf = (k, x) => { const [, u, ty] = NUML[k]; return x == null ? '未入力' : ty === 'num' ? (+x).toFixed(2) : `${int(x)}${u}`; };
+  function logAuto(tid, w, o, before, ch, mark) {
+    if (!ch.length) return;
+    const r = rec(tid, w, true), ts = nowTs();
+    ch.forEach((k) => (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts, text: `${NUML[k][0]} ${fmtOf(k, num(before[k]) ? before[k] : null)}から${fmtOf(k, num(o[k]) ? o[k] : null)}（${mark}）` }));
+  }
+  const autoSummary = (o, ch) => (ch.length ? `（自動反映：${ch.map((k) => `${NUML[k][0]}${fmtOf(k, o[k])}`).join('、')}）` : '');
+  function showWarn(tid, w) { const wa = document.getElementById('newarn'); if (!wa) return; const warn = numWarn(tid, w); wa.hidden = !warn; wa.textContent = warn; }
   function saveNum(el, next) {
     const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, [l, u, ty] = NUML[k];
     const raw = String(el.value).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
@@ -506,34 +565,69 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     }
     el.classList.remove('bad');
     const m = met(tid, w) || {}, prev = num(m[k]) ? m[k] : null;
-    if ((prev == null && v == null) || (prev != null && v != null && Math.abs(prev - v) < 0.0001)) return;
     const key = `${tid}|${w}`;
+    const wasMan = !!(S.master.metrics && S.master.metrics[key] && S.master.metrics[key].manual && S.master.metrics[key].manual[k]);
+    const unchanged = (prev == null && v == null) || (prev != null && v != null && Math.abs(prev - v) < 0.0001);
+    if (unchanged && !(DERIVED.includes(k) && v == null && wasMan)) return;
+    const before = Object.assign({}, m);
     S.master.metrics = S.master.metrics || {};
-    const o = Object.assign({}, S.master.metrics[key] || {});
-    if (v == null) o[k] = null; else o[k] = v;
+    const o = Object.assign({}, m, S.master.metrics[key] || {});
+    o.manual = Object.assign({}, o.manual || {});
+    if (!unchanged) { if (v == null) o[k] = null; else o[k] = v; }
+    if (DERIVED.includes(k)) { if (v == null) delete o.manual[k]; else if (!unchanged) o.manual[k] = true; }
+    const ch = [];
+    if (!unchanged) cascade(o, before, k, ch);
+    if (!Object.keys(o.manual).length) delete o.manual;
     o.month = o.month || monthOf(w);
     S.master.metrics[key] = o;
     DS.useLocal(S.master);
-    const fmt = (x) => (x == null ? '未入力' : ty === 'num' ? (+x).toFixed(2) : `${int(x)}${u}`);
     const r = rec(tid, w, true);
-    (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l} ${fmt(prev)}から${fmt(v)}` });
+    if (!unchanged) (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l} ${fmtOf(k, prev)}から${fmtOf(k, v)}` });
+    logAuto(tid, w, o, before, ch, '自動反映');
     r.at = TODAY;
     touch(tid, w); save();
-    const warn = numWarn(tid, w);
     const nx0 = next && next.matches && next.matches('input[data-num]') ? next : numDown && Date.now() - numDown.at < 1500 ? numDown.el : null;
     const keep = nx0 && nx0.matches('input[data-num]') ? nx0.dataset.num : null;
     numDown = null;
     render();
     if (keep) { const nx = document.querySelector(`#numedp input[data-num="${keep}"]`); if (nx) nx.focus(); }
-    toast(`${l}を${fmt(v)}にしました`);
-    const wa = document.getElementById('newarn'); if (wa && warn) { wa.hidden = false; wa.textContent = warn; }
+    toast(unchanged ? `${l}を自動に戻しました${autoSummary(o, ch)}` : `${l}を${fmtOf(k, v)}にしました${autoSummary(o, ch)}`);
+    showWarn(tid, w);
   }
-  /** 単独と先輩サポートありの合計が獲得件数と合わないときは、編集欄の下で知らせる（保存は止めない） */
+  /** 手動にした欄を自動に戻し、今の上の数値から計算し直す（その先の自動の欄も続けて直す） */
+  function numAuto(el) {
+    const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, l = NUML[k][0];
+    const key = `${tid}|${w}`, m = met(tid, w) || {}, before = Object.assign({}, m);
+    S.master.metrics = S.master.metrics || {};
+    const o = Object.assign({}, m, S.master.metrics[key] || {});
+    o.manual = Object.assign({}, o.manual || {});
+    delete o.manual[k];
+    const ch = [];
+    const put = (f) => { const v = autoVal(f, o); if (v === undefined || isMan(o, f) || sameVal(num(o[f]) ? o[f] : null, v)) return false; o[f] = v; ch.push(f); return true; };
+    put(k);
+    if (k === 'wins' && !isMan(o, 'cum') && num(o.wins) && (!num(o.cum) || int(o.cum) < int(o.wins))) { o.cum = int(o.wins); ch.push('cum'); }
+    if (['wins', 'cum', 'worked'].includes(k) && (k !== 'wins' || ch.includes('cum'))) put('prod');
+    if (k === 'prod' || ch.includes('prod')) put('fc');
+    if (!Object.keys(o.manual).length) delete o.manual;
+    o.month = o.month || monthOf(w);
+    S.master.metrics[key] = o;
+    DS.useLocal(S.master);
+    const r = rec(tid, w, true);
+    (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l}を自動に戻しました` });
+    logAuto(tid, w, o, before, ch, '自動に戻す');
+    r.at = TODAY;
+    touch(tid, w); save(); render();
+    toast(`${l}を自動に戻しました${ch.length ? `（${ch.map((x) => `${NUML[x][0]}${fmtOf(x, o[x])}`).join('、')}）` : ''}`);
+    showWarn(tid, w);
+  }
+  /** 単独と先輩サポートありの合計が獲得件数と合わないときなどは、編集欄の下で知らせる（保存は止めない） */
   function numWarn(tid, w) {
-    const m = met(tid, w) || {};
-    if (num(m.solo) && num(m.assist) && num(m.wins) && int(m.solo) + int(m.assist) !== int(m.wins)) return `単独（サポートなし）${int(m.solo)}件と先輩サポートあり${int(m.assist)}件の合計が、獲得件数${int(m.wins)}件と合いません`;
-    if (num(m.winDays) && num(m.wkWorked) && int(m.winDays) > int(m.wkWorked)) return `獲得できた日数${int(m.winDays)}日が、今週の稼働日数${int(m.wkWorked)}日を超えています`;
-    return '';
+    const m = met(tid, w) || {}, out = [];
+    if (num(m.solo) && num(m.assist) && num(m.wins) && int(m.solo) + int(m.assist) !== int(m.wins)) out.push(`単独（サポートなし）${int(m.solo)}件と先輩サポートあり${int(m.assist)}件の合計が、獲得件数${int(m.wins)}件と合いません`);
+    if (num(m.winDays) && num(m.wkWorked) && int(m.winDays) > int(m.wkWorked)) out.push(`獲得できた日数${int(m.winDays)}日が、今週の稼働日数${int(m.wkWorked)}日を超えています`);
+    if (num(m.cum) && num(m.wins) && int(m.cum) < int(m.wins)) out.push(`今月の獲得件数${int(m.cum)}件が、今週の獲得件数${int(m.wins)}件を下回っています`);
+    if (num(m.worked) && num(m.wkWorked) && int(m.worked) < int(m.wkWorked)) out.push(`実稼働日数（月間）${int(m.worked)}日が、今週の稼働日数${int(m.wkWorked)}日を下回っています`);
+    return out.join('。');
   }
   function monthNums(t, w) {
     const m = met(t.id, w), tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null;
@@ -1400,6 +1494,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       toast('問題なしの完了を取り消しました。そのまま書き込めます');
     },
     addT() { openAdd(); },
+    numauto(el) { numAuto(el); },
     numEdit(el) { const tid = el.dataset.tid; S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = !S.ui.numEdit[tid]; save(); render(); },
     impD(el) { openImport(el.dataset.tid || null); },
     blank() {
