@@ -65,6 +65,10 @@
      *   face: 対面件数（月間累計）, inHome: 宅内商談件数（月間累計）, fc: 着地予測, asOf: 何日までの日報か }
      * 個々の値が null の場合は「未入力」「未算出」として扱い、ゼロ扱いしない。
      */
-    metric: (tid, week) => (blank() ? null : X.metrics[`${tid}|${week}`] || null),
+    // 日報の取り込みで入れた値は master.metrics に持ち、試作の日報の値より優先する（空から始めた実運用でも使う）
+    metric: (tid, week) => {
+      const k = `${tid}|${week}`, base = blank() ? null : X.metrics[k] || null, ov = (local.metrics || {})[k];
+      return ov ? Object.assign({}, base || {}, ov) : base;
+    },
   };
 })();

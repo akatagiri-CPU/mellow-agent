@@ -395,7 +395,7 @@
 <div class="brand"><i class="logo" aria-hidden="true"></i>週次面談</div>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${md(w)}の週</b><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${g.top.length ? `<optgroup label="来週の重点 ${g.top.length}名">${g.top.map(opt).join('')}</optgroup>` : ''}<optgroup label="面談する人 ${g.meet.length}名">${g.meet.map(opt).join('')}</optgroup><optgroup label="通常 ${g.norm.length}名">${g.norm.map(opt).join('')}</optgroup></select></label>
-<button type="button" class="addt" data-a="addT">新人を追加</button>
+<div class="addrow"><button type="button" class="addt" data-a="addT">新人を追加</button><button type="button" class="addt" data-a="impD">日報を取り込む</button></div>
 ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class="nxh">来週の重点<span>${g.top.length}名</span></h6>${g.top.map(row).join('')}` : ''}${f === NXF ? (g.top.length ? '' : empty) : `<h6>面談する人<span>${g.meet.length}名</span></h6>${g.meet.map(row).join('') || empty}
 <h6>通常<span>${g.norm.length}名</span></h6>${g.norm.map(row).join('') || empty}`}</div>
 <nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>
@@ -429,7 +429,8 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const gap = x.gap == null ? '<span class="na">差は出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}件</b>`;
     const ptxt = x.prod == null ? '<b class="big na">未入力</b>' : `<b class="big${x.std != null && x.prod >= x.std ? ' grn' : ''}">${x.prod.toFixed(2)}</b>`;
     const pdiff = x.prod == null ? '日報の生産性が未入力です' : x.std == null ? '基準値が未設定です' : x.prod >= x.std ? `基準を ${(x.prod - x.std).toFixed(2)} 上回っています` : `基準まであと ${(x.std - x.prod).toFixed(2)}`;
-    return `<div class="cards3">
+    const impH = endOf(t.id) ? '' : `<div class="numh"><h3>今週の数値</h3><button type="button" class="lnk impd" data-a="impD" data-tid="${t.id}">日報から取り込む</button>${rec(t.id, w).imp ? `<span class="stamp">${esc(impText(t.id, w))}</span>${histOf(rec(t.id, w), 'imp', `imp_${t.id}_${w}`)}` : ''}</div>`;
+    return `${impH}<div class="cards3">
 <div class="nc"><h4>今月の着地予測</h4><div class="gw">${gauge(x, c)}<div>${fcTxt}<span class="unit">${tgTxt}</span><p class="sub">目標との差 ${gap}</p></div></div></div>
 <div class="nc"><h4>生産性</h4><p>${ptxt}<span class="unit">基準 ${x.std == null ? '未設定' : x.std.toFixed(2)}</span></p>${prodBar(x)}<p class="sub">${pdiff}</p></div>
 <div class="nc"><h4>生産性の推移<span>直近4週</span></h4>${spark(t.id, w)}</div>
@@ -490,7 +491,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
    * meta（最新の記入者と日時）と log（編集ごとの記入者・日時・項目・内容）を持つ。appState/main で全員が共有する。 */
   const PROMF = { what: '何を', who: '誰が', due: 'いつまで', cond: '完了条件', vdate: '効果の確認日', crit: '判断基準' };
   const STF = { quiet: '今週の状態', nx: '来週の重点' };
-  const flabel = (g, f) => { if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; if (g === 'mtg') return 'MTGメモ'; const L = g === 'pre' ? PRE : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
+  const flabel = (g, f) => { if (g === 'imp') return (IMPL[f] || [f])[0]; if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; if (g === 'mtg') return 'MTGメモ'; const L = g === 'pre' ? PRE : g === 'refl' ? REFL : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
   const GNAME = { pre: '教育担当者から見た課題・解決策', mtg: 'MTGメモ', refl: '教育担当者の振り返り', prom: '約束', st: '今週の状態', share: '共有事項' };
   const TRACKED = /^(wk\.\w+\|[\d-]+\.((pre|refl)\.\w+|share|mtgMemo)|prom\.\w+\.(what|who|due|cond|vdate|crit))$/;
   function trackOf(path) {
@@ -841,6 +842,186 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 <div class="dbtns">${S.master.blank ? '' : '<button type="button" class="btn danger" data-a="blank">試作データをすべて消して空から始める</button>'}<button type="button" class="btn sec" data-a="reset">試作データに戻す</button></div></section>
 </div></section>`;
   }
+  /* ---------- Discord日報の取り込み ----------
+   * Discordに上がる複数名分の進捗投稿を貼り付けると、登録済みの新人だけを照合して、選んだ週の数値に反映する。
+   * 反映した値は master.metrics に持ち（共有データとして全員に届く）、記入者と日時・編集履歴を週の記録に残す。 */
+  const IMPF = [['worked', '実稼働日数', '日'], ['wins', '獲得件数', '件'], ['prod', '生産性', ''], ['planned', '予定稼働日数', '日'], ['cum', '今月の獲得件数', '件'], ['fc', '着地予測', '件'], ['face', '対面件数', '件'], ['inHome', '宅内商談件数', '件']];
+  const IMPL = Object.fromEntries(IMPF.map(([k, l, u]) => [k, [l, u]]));
+  const IMP_NOTE = 'Discordに毎日上がる複数名分の進捗投稿をそのまま貼り付けると、登録済みの新人名だけを自動照合して今週の数値を抜き出します（実運用ではDiscordからの自動取得にも切り替えられます）。';
+  const nfkc = (s) => String(s || '').normalize('NFKC');
+  const nospace = (s) => nfkc(s).replace(/\s+/g, '');
+  const NUMRE = '(\\d+(?:\\.\\d+)?)';
+  const IMPPAT = [
+    ['worked', '(?:実)?稼働(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
+    ['wins', '(?:今週の)?(?:成果|獲得)(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['prod', '生産性\\s*[:：]?\\s*' + NUMRE],
+    ['planned', '予定(?:稼働)?(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
+    ['cum', '(?:今月の?(?:獲得|成果)?(?:件数)?|月間累計|累計)\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['fc', '着地(?:予測)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['face', '対面(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['inHome', '宅内(?:商談)?(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+  ].map(([k, re]) => [k, new RegExp(re)]);
+  function impFields(block) {
+    const t = nfkc(block), out = {};
+    IMPPAT.forEach(([k, re]) => { const m = t.match(re); if (m) out[k] = +m[1]; });
+    Object.keys(out).forEach((k) => { if (k !== 'prod') out[k] = Math.round(out[k]); });
+    if (out.prod != null) out.prod = Math.round(out.prod * 100) / 100;
+    else if (out.wins != null && out.worked > 0) out.prod = Math.round((out.wins / out.worked) * 100) / 100;
+    return out;
+  }
+  /** 貼り付けた文を1人ずつのまとまりに分ける（【名前】、区切り線、空行、1行1人） */
+  /** 貼り付けた文を1人ずつのまとまりに分ける（【名前】、区切り線、空行、1行1人） */
+  function impSplit(text) {
+    let t = String(text || '').replace(/\r/g, '');
+    if (!t.trim()) return [];
+    const marks = /【[^】\n]{1,20}】/.test(t), sep = /^\s*[-=ー―─]{3,}\s*$/m.test(t), blank = /\n\s*\n/.test(t);
+    t = t.replace(/^\s*[-=ー―─]{3,}\s*$/gm, '');
+    if (marks) t = t.replace(/\n*(【[^】\n]{1,20}】)/g, '\n\n$1');
+    if (marks || sep || blank) return t.split(/\n\s*\n+/).map((s) => s.trim()).filter(Boolean);
+    return t.split('\n').map((s) => s.trim()).filter(Boolean);
+  }
+  /** 名前の照合：氏名がそのまま（空白は無視）あればそれ。なければ姓だけの一致が1人に決まるときだけ */
+  function impMatch(block, pool) {
+    const flat = nospace(block);
+    const full = pool.filter((t) => nospace(t.name) && flat.includes(nospace(t.name)));
+    if (full.length) return full.sort((a, b) => nospace(b.name).length - nospace(a.name).length)[0];
+    const sur = pool.filter((t) => { const s = nospace(nfkc(t.name).trim().split(/\s+/)[0]); return s.length >= 1 && flat.includes(s); });
+    const ids = new Set(sur.map((t) => t.id));
+    return ids.size === 1 ? sur[0] : null;
+  }
+  function impParse(text) {
+    const all = DS.trainees(), act = all.filter((t) => !endOf(t.id)), ended = all.filter((t) => endOf(t.id));
+    const rows = [], byId = {};
+    let skipped = 0;
+    impSplit(text).forEach((b) => {
+      const f = impFields(b);
+      const hasNum = Object.keys(f).length > 0;
+      const t = impMatch(b, act) || impMatch(b, ended);
+      // 数値も名前もないまとまり（見出しや日付だけ）は数えない
+      if (!t && !hasNum) return;
+      if (!t || endOf(t.id)) { skipped++; return; }
+      const lines = b.split('\n').map((s) => s.trim()).filter(Boolean);
+      const memoL = lines.find((l) => /^(?:状況|メモ|所感|ひとこと|コメント)\s*[:：]/.test(nfkc(l)));
+      const memo = memoL ? nfkc(memoL).replace(/^[^:：]*[:：]\s*/, '') : '';
+      if (byId[t.id]) { Object.assign(byId[t.id].f, f); if (memo) byId[t.id].memo = memo; return; }
+      const row = { tid: t.id, name: t.name, f, memo };
+      byId[t.id] = row; rows.push(row);
+    });
+    return { rows, skipped };
+  }
+  const impVal = (k, v) => (v == null || !num(v) ? '未入力' : k === 'prod' ? (+v).toFixed(2) : `${int(v)}${IMPL[k][1]}`);
+  /** 反映する項目：数値が読めた項目のうち、今の値と違うもの */
+  function impChanges(row, w) {
+    const m = met(row.tid, w) || {};
+    return IMPF.filter(([k]) => row.f[k] != null && !(num(m[k]) && (k === 'prod' ? Math.abs(m[k] - row.f[k]) < 0.005 : int(m[k]) === row.f[k])));
+  }
+  const impText = (tid, w) => { const r = rec(tid, w); return r.imp ? `日報から反映：${r.imp.name} ${fmtTs(r.imp.ts)}` : ''; };
+  let IMP = null; // { text, off: {tid: true}, tid }
+  function impSample() {
+    const act = DS.trainees().filter((t) => !endOf(t.id)).map((t) => t.name);
+    const n = (i, fb) => act[i] || fb;
+    return [
+      `【日報 ${md(S.ui.week)}の週】`,
+      '',
+      `【${n(0, '登録済みの新人')}】`,
+      '稼働 4日 ／ 成果 2件',
+      '状況：午前中の訪問で2件決まり、午後は再訪問を回った',
+      '',
+      `${n(1, '登録済みの新人')}　稼働日数：5日　成果件数：3件　今月累計：7件`,
+      'メモ：夕方の時間帯に反応が良かった',
+      '',
+      `${nospace(n(2, '登録済みの新人'))}`,
+      '実稼働 5日',
+      '獲得 2件',
+      '予定稼働 5日',
+      '',
+      '---',
+      '高橋 健太　稼働 4日 ／ 成果 1件',
+      '【渡辺 翔】',
+      '稼働：3日',
+      '成果：2件',
+      '',
+      '伊藤 美咲 稼働 5日 成果 4件',
+      '状況：紹介からの訪問が多かった',
+      '',
+      '中村 大輔',
+      '稼働日数 4日 ／ 獲得件数 1件',
+    ].join('\n');
+  }
+  function impPreview(w) {
+    if (!IMP || !IMP.text.trim()) return '<p class="imphint mut sm">貼り付けると、ここに照合結果が出ます。</p>';
+    const { rows, skipped } = impParse(IMP.text);
+    const badges = `<div class="impb"><span class="chip ok">照合できた新人：${rows.length}名</span><span class="chip">登録外のため対象外：${skipped}名</span></div>`;
+    if (!rows.length) return `${badges}<p class="imphint mut sm">登録済みの新人と照合できる名前が見つかりませんでした。</p>`;
+    const body = rows.map((r) => {
+      const ch = impChanges(r, w), keys = IMPF.filter(([k]) => r.f[k] != null);
+      const cur = met(r.tid, w) || {};
+      const cells = keys.map(([k, l]) => `<span class="ik2">${l}</span><span class="iv2">${impVal(k, num(cur[k]) ? cur[k] : null)}<span class="ia">から</span><b>${impVal(k, r.f[k])}</b></span>`).join('');
+      const upd = !keys.length ? '読み取れる数値がありません' : ch.length ? `反映する項目：${ch.map(([, l]) => l).join('、')}` : '今の数値と同じため変わりません';
+      const on = !IMP.off[r.tid] && ch.length > 0;
+      return `<label class="impr${ch.length ? '' : ' nochg'}"><input type="checkbox" data-imp="${r.tid}"${on ? ' checked' : ''}${ch.length ? '' : ' disabled'} aria-label="${esc(r.name)}に反映する"><span class="inm">${esc(r.name)}</span><span class="ivs">${cells || '<span class="mut sm">数値なし</span>'}</span><span class="iup mut sm">${upd}${r.memo ? `<span class="imemo">状況メモ（参考）：${esc(r.memo)}</span>` : ''}</span></label>`;
+    }).join('');
+    return `${badges}<div class="impl"><div class="imph"><span></span><span>新人</span><span>今の数値　から　日報の数値</span><span>反映する内容</span></div>${body}</div>`;
+  }
+  function impCount(w) {
+    if (!IMP) return 0;
+    return impParse(IMP.text).rows.filter((r) => !IMP.off[r.tid] && impChanges(r, w).length).length;
+  }
+  function impRefresh(m) {
+    const w = S.ui.week;
+    m.querySelector('#impprev').innerHTML = impPreview(w);
+    const n = impCount(w), btn = m.querySelector('[data-m="apply"]');
+    btn.disabled = !n; btn.textContent = n ? `選択した${n}名の今週の数値に反映する` : '選択した新人の今週の数値に反映する';
+  }
+  function openImport(tid) {
+    if (document.querySelector('.modal')) return;
+    IMP = { text: '', off: {}, tid: tid || null };
+    const w = S.ui.week;
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="mdl impm" role="dialog" aria-modal="true" aria-labelledby="mdlt"><h2 id="mdlt">Discord日報の取り込み</h2><p class="mut sm impnote">${IMP_NOTE}</p>
+<div class="imptop"><label for="impta">${md(w)}の週に反映します</label><button type="button" class="btn sec sm" data-m="sample">サンプル日報を入れる</button></div>
+<textarea id="impta" class="impta" rows="8" placeholder="Discordの日報をここに貼り付けてください" aria-label="Discordの日報"></textarea>
+<div id="impprev" aria-live="polite"></div>
+<p class="shnote mut sm">反映した数値は、今週の面談の数字に出ます。状況メモは参考として表示するだけで、記入済みの分析や共有事項は書き換えません。</p>
+<div class="mda"><button type="button" class="btn sec" data-m="no">やめる</button><button type="button" class="btn" data-m="apply" disabled>選択した新人の今週の数値に反映する</button></div></div>`;
+    document.body.appendChild(m);
+    const ta = m.querySelector('#impta');
+    impRefresh(m);
+    ta.focus();
+    ta.addEventListener('input', () => { IMP.text = ta.value; IMP.off = {}; impRefresh(m); });
+    m.addEventListener('change', (e) => { const c = e.target.closest('[data-imp]'); if (!c) return; if (c.checked) delete IMP.off[c.dataset.imp]; else IMP.off[c.dataset.imp] = true; impRefresh(m); });
+    const close = () => { m.remove(); IMP = null; setTimeout(tryRemote, 0); };
+    m.addEventListener('click', (e) => {
+      if (e.target === m || e.target.closest('[data-m="no"]')) return close();
+      if (e.target.closest('[data-m="sample"]')) { ta.value = impSample(); IMP.text = ta.value; IMP.off = {}; impRefresh(m); return; }
+      if (e.target.closest('[data-m="apply"]')) {
+        const rows = impParse(IMP.text).rows.filter((r) => !IMP.off[r.tid] && impChanges(r, w).length);
+        if (!rows.length) return;
+        const ts = nowTs();
+        S.master.metrics = S.master.metrics || {};
+        rows.forEach((row) => {
+          const ch = impChanges(row, w), k = `${row.tid}|${w}`;
+          const o = Object.assign({}, S.master.metrics[k] || {});
+          ch.forEach(([f]) => { o[f] = row.f[f]; });
+          o.month = o.month || monthOf(w);
+          S.master.metrics[k] = o;
+          const r = rec(row.tid, w, true), log = (r.log = r.log || []);
+          ch.forEach(([f, l]) => log.push({ g: 'imp', f, name: ME, email: SES.email || '', ts, text: `${l} ${impVal(f, row.f[f])}（日報から取り込み）` }));
+          r.imp = { name: ME, ts };
+          r.at = TODAY;
+        });
+        DS.useLocal(S.master);
+        save();
+        const n = rows.length;
+        m.remove(); IMP = null;
+        render();
+        toast(`${n}名の今週の数値に反映しました`);
+      }
+    });
+    m.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  }
+
   /* ---------- 新人を追加（1人ずつ） ---------- */
   function openAdd() {
     if (document.querySelector('.modal')) return;
@@ -1049,6 +1230,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       toast('問題なしの完了を取り消しました。そのまま書き込めます');
     },
     addT() { openAdd(); },
+    impD(el) { openImport(el.dataset.tid || null); },
     blank() {
       modal('試作データをすべて消して空から始めますか', `架空の新人と、約束・記入・申し送りメモ・編集履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーと生産性の基準値はそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
     },

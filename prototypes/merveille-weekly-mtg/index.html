@@ -456,6 +456,8 @@ body.auth{background:var(--navy)}
   .sfoot .rst,.sfoot .lo{min-height:32px}
   .acct{border:0;padding:0;margin:0;flex:1 1 0;display:flex;justify-content:flex-end;gap:8px}.acct .me{display:none}.acct .em{order:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;font-size:12px;flex:0 1 auto}.acct .lo{order:2;flex:none}
   .addt{grid-column:1;min-height:34px;width:136px}
+  .addrow{grid-column:1}
+  .addrow .addt{width:auto;min-width:0;font-size:12.5px}
   .mfil{grid-column:2;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.mfil button{min-height:34px;flex:none}
   .nxb,.qb{min-height:44px}.qb{flex:1 1 100%}
   .af input{min-height:44px;font-size:16px}
@@ -464,6 +466,41 @@ body.auth{background:var(--navy)}
   .ivr{grid-template-columns:1fr auto;gap:4px 10px}.ive{grid-column:1}.ivk{grid-column:2;grid-row:1}.iva{grid-column:2;grid-row:2}
   .ivf{grid-template-columns:1fr}.ivf input{min-height:44px;font-size:16px}.ivf .btn{height:44px}
   .authc{padding:26px 20px 22px}
+}
+/* Discord日報の取り込み */
+.addrow{display:flex;gap:6px}.addrow .addt{flex:1 1 0;padding:0 6px;white-space:nowrap}
+.numh{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 -4px}
+.numh h3{font-size:15px}
+.numh .impd{font-size:12.5px}
+.numh .hw{margin:0}
+.numh .stamp{margin-left:auto}
+.mdl.impm{max-width:780px;max-height:calc(100vh - 32px);overflow:auto}
+.impnote{font-size:12.5px}
+.imptop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 6px}
+.imptop label{font-size:12.5px;color:#55554f}
+.impta{width:100%;border:1px solid #d5d5cf;border-radius:6px;padding:8px 10px;font:inherit;font-size:13.5px;line-height:1.6;resize:vertical;background:#fff;color:var(--ink)}
+.impta:focus{outline:none;border-color:#7d8fb3;box-shadow:0 0 0 3px #eef1f7}
+.impb{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 8px}
+.impb .chip.ok{color:var(--g);background:var(--g2);border-color:#cfe3d6}
+.imphint{margin:8px 0}
+.impl{border:1px solid var(--line);border-radius:8px}
+.imph,.impr{display:grid;grid-template-columns:22px 110px minmax(0,1.2fr) minmax(0,1fr);gap:10px;align-items:start;padding:8px 12px}
+.imph{font-size:12px;color:#6b6b66;border-bottom:1px solid var(--line);padding-top:7px;padding-bottom:7px}
+.impr{border-top:1px solid var(--line);cursor:pointer;font-size:13px}
+.imph+.impr{border-top:0}
+.impr input{margin:4px 0 0;accent-color:var(--navy)}
+.impr .inm{font-weight:500}
+.ivs{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px}
+.ik2{color:#6b6b66;font-size:12px}
+.ia{color:#8a8a84;margin:0 6px;font-size:12px}
+.iv2 b{font-weight:600}
+.iup{display:flex;flex-direction:column;gap:2px}
+.imemo{display:block;color:#55554f}
+.impr.nochg{opacity:.7}
+.shnote{margin-top:10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:default}
+@media (max-width:820px){
+  .impm .imph{display:none}.impr{grid-template-columns:22px minmax(0,1fr);gap:6px 10px}.impr .inm{grid-column:2}.impr .ivs,.impr .iup{grid-column:2}.ivs{grid-template-columns:6.5em minmax(0,1fr)}.ia{margin:0 5px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>

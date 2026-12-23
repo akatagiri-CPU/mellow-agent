@@ -1344,6 +1344,70 @@ async function ops(b, width) {
   await H.ctx.close();
 }
 
+async function discordImport(b, width) {
+  const H = await open(b, width, `日報取り込み${width}`);
+  const { pg, ok } = H;
+  const mobile = width < 500;
+  await H.reset();
+  await H.go('#p/t04/now');
+  ok('左の「新人を追加」の並びに「日報を取り込む」がある', (await pg.locator('.side .addrow button').allInnerTexts()).join(',') === '新人を追加,日報を取り込む');
+  ok('今週の数値の見出しに「日報から取り込む」がある', (await pg.locator('.numh h3').innerText()) === '今週の数値' && (await pg.locator('.numh .impd').innerText()) === '日報から取り込む');
+  const before = {};
+  for (const tid of ['t21', 't04', 't22']) { await H.go(`#p/${tid}/now`); before[tid] = (await pg.locator('.cards3 .nc').nth(1).innerText()).replace(/\s+/g, ' '); }
+  await H.go('#p/t04/now');
+  await pg.locator('.numh .impd').click(); await H.w(200);
+  ok('「日報から取り込む」で「Discord日報の取り込み」が開く', (await pg.locator('.impm h2').innerText()) === 'Discord日報の取り込み');
+  ok('説明文は指定の文言', (await pg.locator('.impm .impnote').innerText()) === 'Discordに毎日上がる複数名分の進捗投稿をそのまま貼り付けると、登録済みの新人名だけを自動照合して今週の数値を抜き出します（実運用ではDiscordからの自動取得にも切り替えられます）。');
+  ok('貼り付ける前は反映ボタンを押せない', await pg.locator('[data-m="apply"]').isDisabled());
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  const sample = await pg.locator('#impta').inputValue();
+  const names = await pg.evaluate(() => [...document.querySelectorAll('.side .pp .nm')].map((e) => e.textContent));
+  ok('サンプル日報には登録済みの新人が3名入っている', ['藤井 蓮', '土屋 莉子', '白石 悠'].every((n) => sample.replace(/\s/g, '').includes(n.replace(/\s/g, ''))) && names.length >= 3);
+  ok('サンプル日報には登録外の4名（高橋 健太・渡辺 翔・伊藤 美咲・中村 大輔）が入っている', ['高橋 健太', '渡辺 翔', '伊藤 美咲', '中村 大輔'].every((n) => sample.includes(n)));
+  const badges = (await pg.locator('.impb .chip').allInnerTexts()).join('|');
+  ok('照合結果：照合できた新人3名、登録外のため対象外4名', badges === '照合できた新人：3名|登録外のため対象外：4名');
+  ok('照合結果に登録済みの3名がチェック付きで並ぶ', (await pg.locator('.impr .inm').allInnerTexts()).join(',') === '藤井 蓮,土屋 莉子,白石 悠' && (await pg.locator('.impr input:checked').count()) === 3);
+  const row04 = (await pg.locator('.impr', { hasText: '土屋 莉子' }).innerText()).replace(/\s+/g, ' ');
+  ok('照合結果に今の数値と日報の数値、反映する項目が出る', row04.includes('2件') && row04.includes('3件') && row04.includes('0.60') && row04.includes('反映する項目'));
+  ok('状況メモは参考として出る', row04.includes('状況メモ（参考）'));
+  const modalTxt = await pg.locator('.impm').innerText() + ' ' + sample;
+  ok('取り込み画面とサンプル日報に「＋」とAI記号がない', !/[+＋]/.test(modalTxt.replace(/[+＋]\d/g, '')) && !/[★☆→■□▶▷※◆◇●⇒]/.test(modalTxt) && !/\d+\s*分/.test(modalTxt));
+  // 姓だけ・1行1人・区切り線の形式
+  await pg.fill('#impta', '土屋 稼働 3日 成果 1件\n白石：稼働4日、成果2件\n高橋 稼働 2日'); await H.w(150);
+  ok('姓だけの書き方でも1人に決まるときは照合する', (await pg.locator('.impb .chip').allInnerTexts()).join('|') === '照合できた新人：2名|登録外のため対象外：1名');
+  await pg.fill('#impta', '岡 美月\n稼働 5日\n成果 4件\n---\n中村 大輔\n稼働 2日'); await H.w(150);
+  ok('区切り線で分けた形式でも照合する', (await pg.locator('.impb .chip').allInnerTexts()).join('|') === '照合できた新人：1名|登録外のため対象外：1名');
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  await pg.locator('input[data-imp="t22"]').uncheck(); await H.w(150);
+  ok('チェックを外すと反映する人数が減る', (await pg.locator('[data-m="apply"]').innerText()) === '選択した2名の今週の数値に反映する');
+  await pg.locator('[data-m="apply"]').click(); await H.w(500);
+  ok('反映すると画面が閉じ、「2名の今週の数値に反映しました」と出る', (await pg.locator('.modal').count()) === 0 && (await pg.locator('#toast').innerText()).includes('2名の今週の数値に反映しました'));
+  const card = async (tid) => { await H.go(`#p/${tid}/now`); return (await pg.locator('.cards3 .nc').nth(1).innerText()).replace(/\s+/g, ' '); };
+  ok('土屋 莉子の生産性が日報から計算した 0.60 になる', (await card('t04')).includes('0.60'));
+  ok('藤井 蓮の生産性が日報から計算した 0.50 になる', (await card('t21')).includes('0.50'));
+  ok('チェックを外した白石 悠の数値は変わらない', (await card('t22')) === before.t22);
+  await H.go('#p/t04/now');
+  ok('反映した人には「日報から反映：片桐 日時」が出る', /^日報から反映：片桐 \d+\/\d+ \d\d:\d\d$/.test((await pg.locator('.numh .stamp').innerText()).trim()));
+  const hw = pg.locator('.numh details.hist');
+  if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click();
+  const ht = (await hw.innerText()).replace(/\s+/g, ' ');
+  ok('編集履歴に取り込んだ項目と記入者が残る', ht.includes('片桐') && ht.includes('獲得件数 3件（日報から取り込み）') && ht.includes('生産性 0.60（日報から取り込み）'));
+  await H.go('#p/t04/trend');
+  const trend = await pg.locator('svg.bc').innerText().catch(() => '');
+  await pg.reload(); await H.w(300);
+  await H.go('#p/t04/now');
+  ok('反映した数値は再読み込み後も残る', (await pg.locator('.cards3 .nc').nth(1).innerText()).includes('0.60'));
+  await H.go('#p/t04/past');
+  const past = (await pg.locator('.wd .stats').innerText()).replace(/\s+/g, ' ');
+  ok('過去の週（12/7の週）の獲得件数は日報の取り込みで変わらない', past.includes('2件'));
+  // 左の「日報を取り込む」からも開ける
+  await pg.locator('.side .addrow button', { hasText: '日報を取り込む' }).click(); await H.w(200);
+  ok('左の「日報を取り込む」からも取り込み画面が開く', (await pg.locator('.impm h2').count()) === 1);
+  await pg.keyboard.press('Escape'); await H.w(150);
+  ok('Escで閉じる', (await pg.locator('.modal').count()) === 0);
+  await H.reset();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -1363,6 +1427,7 @@ async function ops(b, width) {
     await history(b, w);
     await ops(b, w);
     await shareNote(b, w);
+    await discordImport(b, w);
   }
   await labels(b);
   await migrate(b);
