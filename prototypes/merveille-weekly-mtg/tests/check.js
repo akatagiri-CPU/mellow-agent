@@ -535,6 +535,11 @@ async function weekly(b, width) {
   await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '未着手');
   ok('未着手でも持ち越しが入る', (await pg.locator('#promsec .pr', { hasText: '片桐と月間目標の立て方を確認する' }).locator('.tag').count()) === 1);
   await H.click('.foot .lnk', '確定');
+  ok('先週の結果を入れても、今週の一番の課題が空なら確定できない', (await pg.locator('#toast', { hasText: '未入力の項目があります' }).count()) === 1 && (await pg.locator('.okd').count()) === 0 && (await pg.locator('#toast').innerText()).includes('今週の一番の課題'));
+  await H.typeCe(pg.locator('#anasec .issue [contenteditable]'), '訪問件数が足りず、話す機会そのものが少ない');
+  await pg.locator('#promsec .emptyrow, #promsec [data-a="addProm"]').first().click(); await H.w(200);
+  await pg.keyboard.type('朝のうちに訪問先を10件決めてから出る'); await H.blur();
+  await H.click('.foot .lnk', '確定');
   ok('すべて入れると確定できる', (await pg.locator('.okd').innerText()) === '12/18 確定');
   await H.tab('過去の週');
   ok('過去の週：12/7の週の結果が反映', (await pg.locator('.wd .rr').nth(0).locator('svg.ri.done').count()) === 1);
@@ -1416,16 +1421,16 @@ async function prodBreak(b, width) {
   await H.go('#p/t22/now');
   const pc = await txt('.cards3 .nc.pnc');
   ok('生産性カードの見出しは「生産性（件数÷出勤）」', pc.includes('生産性（件数÷出勤）'));
-  ok('白石 悠：獲得日率 0.27（3日 / 11日）', pc.includes('獲得日率（獲得できた日÷出勤） 0.27（3日 / 11日）'));
-  ok('白石 悠：単独（補助なし）1件、単独生産性 0.09、単独率 33%', pc.includes('単独（補助なし） 1件 単独生産性 0.09 単独率 33%'));
+  ok('白石 悠：今週ベースの獲得日率（今週） 0.60（3日 / 5日）', pc.includes('今週ベース') && pc.includes('獲得日率（今週） 0.60（3日 / 5日）'));
+  ok('白石 悠：単独（補助なし）1件、単独生産性 0.20（今週の稼働5日で割る）、単独率 33%', pc.includes('単独（補助なし） 1件 単独生産性 0.20 単独率 33%'));
   ok('白石 悠：補助あり 2件で「補助依存に注意」が出る', /補助あり 2件\s*補助依存に注意/.test(pc) && (await pg.locator('.cards3 .dep').count()) === 1);
   ok('白石 悠：生産性 0.47 と基準 0.50 はそのまま出る', pc.includes('0.47') && pc.includes('基準 0.50'));
   await H.go('#p/t15/now');
   const od = await txt('.cards3 .nc.pnc');
   ok('小田 湊：単独4件・補助あり1件、単独率 80%で、補助依存の表示は出ない', od.includes('単独（補助なし） 4件') && od.includes('単独率 80%') && od.includes('補助あり 1件') && !od.includes('補助依存に注意'));
-  ok('小田 湊：獲得日率が高い（7日 / 11日）', od.includes('0.64（7日 / 11日）'));
-  const seed = await pg.evaluate(() => Object.entries(window.MV.seedExternal.metrics).map(([k, m]) => [k, m.wins, m.solo, m.assist, m.winDays, m.worked]));
-  ok('初期データは全週で 単独＋補助あり＝獲得件数、獲得できた日数は実稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
+  ok('小田 湊：獲得日率が高い（5日 / 5日）', od.includes('1.00（5日 / 5日）'));
+  const seed = await pg.evaluate(() => Object.entries(window.MV.seedExternal.metrics).map(([k, m]) => [k, m.wins, m.solo, m.assist, m.winDays, m.wkWorked]));
+  ok('初期データは全週で 単独＋補助あり＝獲得件数、獲得できた日数は今週の稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
   const brkTxt = pc + ' ' + od;
   ok('生産性の内訳に「＋」とAI記号がない', !/[＋]/.test(brkTxt) && !/[★☆→■□▶▷※◆◇●⇒]/.test(brkTxt));
   // 内訳の値が無いとき（以前のデータ）は未入力と出し、画面は壊れない
@@ -1441,9 +1446,9 @@ async function prodBreak(b, width) {
   await pg.locator('[data-m="sample"]').click(); await H.w(200);
   const rows = {};
   for (const n of ['藤井 蓮', '土屋 莉子', '白石 悠']) rows[n] = (await pg.locator('.impr', { hasText: n }).innerText()).replace(/\s+/g, ' ');
-  ok('サンプル日報の照合結果に単独・補助あり・獲得できた日数が出る（藤井 蓮）', rows['藤井 蓮'].includes('単独（補助なし） 1件から1件') && rows['藤井 蓮'].includes('補助あり 1件から1件') && rows['藤井 蓮'].includes('獲得できた日数 3日から3日') && rows['藤井 蓮'].includes('獲得件数 2件から2件'));
+  ok('サンプル日報の照合結果に単独・補助あり・獲得できた日数が出る（藤井 蓮）', rows['藤井 蓮'].includes('単独（補助なし） 1件から1件') && rows['藤井 蓮'].includes('補助あり 1件から1件') && rows['藤井 蓮'].includes('獲得できた日数 2日から3日') && rows['藤井 蓮'].includes('今週の稼働日数 5日から4日') && rows['藤井 蓮'].includes('獲得件数 2件から2件'));
   ok('「単独獲得件数」「補助あり」「獲得日数」の書き方を読み取る（土屋 莉子）', rows['土屋 莉子'].includes('単独（補助なし） 1件から1件') && rows['土屋 莉子'].includes('補助あり 1件から2件') && rows['土屋 莉子'].includes('獲得できた日数 2日から2日') && rows['土屋 莉子'].includes('獲得件数 2件から3件') && rows['土屋 莉子'].includes('今月の獲得件数 4件から7件'));
-  ok('「獲得 2件（単独 2件、補助あり 0件）」「獲得日 4日」を読み取る（白石 悠）', rows['白石 悠'].includes('獲得件数 3件から2件') && rows['白石 悠'].includes('単独（補助なし） 1件から2件') && rows['白石 悠'].includes('補助あり 2件から0件') && rows['白石 悠'].includes('獲得できた日数 3日から4日') && rows['白石 悠'].includes('実稼働日数 11日から5日'));
+  ok('「獲得 2件（単独 2件、補助あり 0件）」「獲得日 4日」を読み取る（白石 悠）', rows['白石 悠'].includes('獲得件数 3件から2件') && rows['白石 悠'].includes('単独（補助なし） 1件から2件') && rows['白石 悠'].includes('補助あり 2件から0件') && rows['白石 悠'].includes('獲得できた日数 3日から4日') && rows['白石 悠'].includes('今週の稼働日数 5日から5日') && !rows['白石 悠'].includes('実稼働日数（月間）'));
   await pg.fill('#impta', '白石 悠　補助なし 0件　補助あり 3件　獲得できた日数 2日　稼働 6日');
   await H.w(200);
   const r2 = (await pg.locator('.impr').first().innerText()).replace(/\s+/g, ' ');
@@ -1453,7 +1458,7 @@ async function prodBreak(b, width) {
   await H.go('#p/t22/now');
   const ap = await txt('.cards3 .nc.pnc');
   ok('反映後の白石 悠：単独2件・補助あり0件で、補助依存の表示が消える', ap.includes('単独（補助なし） 2件') && ap.includes('補助あり 0件') && !ap.includes('補助依存に注意'));
-  ok('反映後の白石 悠：獲得日率 0.80（4日 / 5日）', ap.includes('獲得日率（獲得できた日÷出勤） 0.80（4日 / 5日）'));
+  ok('反映後の白石 悠：獲得日率 0.80（4日 / 5日）', ap.includes('獲得日率（今週） 0.80（4日 / 5日）'));
   await H.go('#p/t04/now');
   const ap4 = await txt('.cards3 .nc.pnc');
   ok('反映後の土屋 莉子：補助あり 2件になり補助依存の表示が出る', ap4.includes('補助あり 2件') && ap4.includes('補助依存に注意'));
@@ -1473,6 +1478,79 @@ async function prodBreak(b, width) {
     ok('先週の振り返りが画面の高さの中に収まる', lb && lb.y + lb.height <= (await pg.evaluate(() => innerHeight)));
     ok('横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
   }
+  await H.reset();
+}
+
+async function t18(b, width) {
+  const H = await open(b, width, `精度改善${width}`);
+  const { pg, ok } = H;
+  const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
+  await H.reset();
+  await H.go('#p/t22/now');
+  ok('今週の数値の見出しに「数値を編集」がある', (await pg.locator('.numh .numed').innerText()) === '数値を編集');
+  await pg.locator('.numh .numed').click(); await H.w(200);
+  ok('押すと編集欄が開き、ボタンは「編集を閉じる」になる', (await pg.locator('#numedp').count()) === 1 && (await pg.locator('.numh .numed').innerText()) === '編集を閉じる');
+  ok('編集欄は「今週の数値」と「月間累計」に分かれている', (await pg.locator('#numedp .negl').allInnerTexts()).join(',') === '今週の数値,月間累計');
+  ok('今週の数値の欄は5つ、月間累計の欄は7つ', (await pg.locator('#numedp .nedg[data-g="wk"] input').count()) === 5 && (await pg.locator('#numedp .nedg[data-g="mo"] input').count()) === 7);
+  const st = await pg.locator('#numedp input[data-num="solo"]').evaluate((e) => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopColor, c.backgroundColor, c.borderTopLeftRadius].join('|'); });
+  ok('入力欄は枠1px・白地・角丸6px', st === '1px|rgb(213, 213, 207)|rgb(255, 255, 255)|6px');
+  ok('編集欄を開いても横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
+  const solo = pg.locator('input[data-num="solo"]');
+  await solo.fill('0'); await solo.press('Tab'); await H.w(300);
+  let pc = await txt('.cards3 .nc.pnc');
+  ok('単独を0件にすると単独生産性0.00・単独率0%になり、補助依存に注意が出る', pc.includes('単独（補助なし） 0件 単独生産性 0.00 単独率 0%') && pc.includes('補助依存に注意'));
+  const wk = pg.locator('input[data-num="wkWorked"]');
+  await wk.fill('6'); await wk.press('Tab'); await H.w(300);
+  pc = await txt('.cards3 .nc.pnc');
+  ok('今週の稼働日数を6日にすると獲得日率は3日 / 6日で0.50', pc.includes('獲得日率（今週） 0.50（3日 / 6日）'));
+  const wins = pg.locator('input[data-num="wins"]');
+  await wins.fill('1.5'); await wins.press('Tab'); await H.w(300);
+  ok('件数に小数を入れると保存せず知らせる', (await pg.locator('#toast').innerText()).includes('獲得件数は整数で入れてください'));
+  await pg.reload(); await H.w(300);
+  await H.go('#p/t22/now');
+  pc = await txt('.cards3 .nc.pnc');
+  ok('編集した数値は再読み込み後も残る', pc.includes('獲得日率（今週） 0.50（3日 / 6日）') && pc.includes('単独（補助なし） 0件'));
+  const hw = pg.locator('#numedp details.hist');
+  if (await hw.count()) { if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click(); }
+  const ht = (await pg.locator('#numedp .hw').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  ok('編集履歴に記入者と変更前から変更後が残る', ht.includes('片桐') && ht.includes('単独（補助なし） 1件から0件') && ht.includes('今週の稼働日数 5日から6日'));
+  // 月間の生産性を編集すると判定が変わる
+  await H.go('#p/t15/now');
+  if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(200); }
+  const pr = pg.locator('input[data-num="prod"]');
+  await pr.fill('0.30'); await pr.press('Tab'); await H.w(300);
+  ok('月間の生産性を基準より下にすると通常ではなくなる', (await pg.locator('.bh .bd.normal').count()) === 0);
+  await pg.locator('.numh .numed').click(); await H.w(200);
+  ok('「編集を閉じる」で編集欄が閉じる', (await pg.locator('#numedp').count()) === 0);
+  // Discord：今週の稼働は月間の実稼働日数を上書きしない
+  await H.reset();
+  await H.go('#p/t04/now');
+  await pg.locator('.numh .impd').click(); await H.w(200);
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  await pg.locator('[data-m="apply"]').click(); await H.w(500);
+  const mm = await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /master|mv|state/i.test(k))) || '{}'); return null; }).catch(() => null);
+  await H.go('#p/t24/now');
+  const mn = (await pg.locator('.mnum').innerText()).replace(/\s+/g, ' ');
+  ok('月間累計の欄は月間の項目だけで、単独・補助ありは混ざらない', mn.includes('実稼働日数（月間）') && mn.includes('予定稼働日数（月間）') && !mn.includes('単独') && !mn.includes('補助あり'));
+  await H.go('#p/t04/now');
+  await pg.locator('.numh .impd').click(); await H.w(200);
+  await pg.fill('#impta', '土屋 莉子　今週稼働 3日　成果 1件　月間稼働 13日'); await H.w(250);
+  const pv = (await pg.locator('#impprev').innerText()).replace(/\s+/g, ' ');
+  ok('今週稼働は今週の稼働日数、月間稼働は実稼働日数（月間）として読み取る', pv.includes('今週の稼働日数') && pv.includes('実稼働日数（月間）') && pv.includes('13日'));
+  await pg.keyboard.press('Escape'); await H.w(150);
+  // 確定の必須項目
+  await H.reset();
+  await H.go('#p/t22/now');
+  const rr = pg.locator('#lastsec .rlist .rr');
+  for (let i = 0; i < (await rr.count()); i++) { const b2 = rr.nth(i).locator('.rseg button', { hasText: '実行済' }); if (await b2.count()) { await b2.click(); await H.w(150); } }
+  const cause = pg.locator('#anasec [data-b$=".pre.cause"]');
+  await cause.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.press('Delete'); await H.blur(); await H.w(200);
+  await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
+  const tt = await pg.locator('#toast').innerText().catch(() => '');
+  ok('白石 悠：本当の原因が空なら、課題・解決策（本当の原因）を挙げて確定を止める', tt.includes('未入力の項目があります：課題・解決策（本当の原因）') && (await pg.locator('.okd').count()) === 0);
+  await cause.click(); await pg.keyboard.type('最後の一言は決めたが、場面ごとに使い分けられていない'); await H.blur(); await H.w(200);
+  await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
+  ok('必須項目がそろえば確定できる', (await pg.locator('.okd').count()) === 1);
   await H.reset();
 }
 
@@ -1497,6 +1575,7 @@ async function prodBreak(b, width) {
     await shareNote(b, w);
     await discordImport(b, w);
     await prodBreak(b, w);
+    await t18(b, w);
   }
   await labels(b);
   await migrate(b);

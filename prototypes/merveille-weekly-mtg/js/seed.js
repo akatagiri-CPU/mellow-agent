@@ -60,10 +60,16 @@
     m.assist = wins - m.solo;
     m.winDays = Math.min(m.worked, Math.max(wins ? 1 : 0, Math.round(m.worked * (WINR[tid] ?? 0.4))));
   });
+  // 今週の稼働日数（架空）。獲得できた日数は今週の稼働日数を超えない
+  const WKW = { '2026-10-26': 5, '2026-11-02': 4, '2026-11-09': 5, '2026-11-16': 5, '2026-11-23': 5, '2026-11-30': 4, '2026-12-07': 5, '2026-12-14': 5 };
+  Object.entries(metrics).forEach(([k, m]) => {
+    m.wkWorked = WKW[k.split('|')[1]] || 5;
+    m.winDays = Math.min(m.winDays, m.wkWorked, m.wins || 0);
+  });
   // 白石 悠：獲得3件のうち単独は1件で、補助ありに頼っている（単独でクロージングできるかの注意）
-  Object.assign(metrics['t22|2026-12-14'], { solo: 1, assist: 2, winDays: 3 });
+  Object.assign(metrics['t22|2026-12-14'], { solo: 1, assist: 2, winDays: 3, wkWorked: 5 });
   // 小田 湊：獲得5件のうち単独が4件で、単独で安定している
-  Object.assign(metrics['t15|2026-12-14'], { solo: 4, assist: 1, winDays: 7 });
+  Object.assign(metrics['t15|2026-12-14'], { solo: 4, assist: 1, winDays: 5, wkWorked: 5 });
 
   // 岡（t24）の12月の数字は完成イメージに合わせる
   Object.assign(metrics['t24|2026-12-14'], { cum: 7, face: 142, inHome: 9 });

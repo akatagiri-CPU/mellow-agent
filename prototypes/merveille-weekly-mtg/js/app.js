@@ -425,7 +425,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
   /** 生産性の内訳：獲得日率（獲得できた日÷出勤）と、単独（補助なし）・補助ありの獲得件数 */
   function prodBreak(tid, w) {
     const m = met(tid, w) || {};
-    const worked = num(m.worked) ? int(m.worked) : null;
+    const worked = num(m.wkWorked) ? int(m.wkWorked) : null; // 今週ベース：今週の稼働日数で割る
     const wd = num(m.winDays) ? int(m.winDays) : null;
     const solo = num(m.solo) ? int(m.solo) : null, as = num(m.assist) ? int(m.assist) : null;
     const rate = wd != null && worked ? (wd / worked).toFixed(2) : null;
@@ -433,7 +433,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const tot = solo != null && as != null ? solo + as : null;
     const ratio = tot ? Math.round((solo / tot) * 100) : null;
     const dep = solo != null && as != null && (as > solo || (solo === 0 && as > 0));
-    return `<div class="pbrk"><p class="pbr"><span class="pbk">獲得日率（獲得できた日÷出勤）</span><span class="pbv">${rate == null ? '<span class="na">未入力</span>' : `<b>${rate}</b>（${wd}日 / ${worked}日）`}</span></p>
+    return `<div class="pbrk"><p class="pbh"><span class="pbt">今週ベース</span>今週の稼働日数で割った数字${worked == null ? '' : `（今週の稼働 ${worked}日）`}</p><p class="pbr"><span class="pbk">獲得日率（今週）</span><span class="pbv">${rate == null ? '<span class="na">未入力</span>' : `<b>${rate}</b>（${wd}日 / ${worked}日）`}</span></p>
 <div class="pbs"><p class="pbr"><span class="pbk">単独（補助なし）</span><span class="pbv">${solo == null ? '<span class="na">未入力</span>' : `<b>${solo}件</b>${sp == null ? '' : `　単独生産性 <b>${sp}</b>`}${ratio == null ? '' : `　単独率 ${ratio}%`}`}</span></p>
 <p class="pbr"><span class="pbk">補助あり</span><span class="pbv">${as == null ? '<span class="na">未入力</span>' : `<b>${as}件</b>`}${dep ? '<span class="dep">補助依存に注意</span>' : ''}</span></p></div></div>`;
   }
@@ -444,12 +444,68 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const gap = x.gap == null ? '<span class="na">差は出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}件</b>`;
     const ptxt = x.prod == null ? '<b class="big na">未入力</b>' : `<b class="big${x.std != null && x.prod >= x.std ? ' grn' : ''}">${x.prod.toFixed(2)}</b>`;
     const pdiff = x.prod == null ? '日報の生産性が未入力です' : x.std == null ? '基準値が未設定です' : x.prod >= x.std ? `基準を ${(x.prod - x.std).toFixed(2)} 上回っています` : `基準まであと ${(x.std - x.prod).toFixed(2)}`;
-    const impH = endOf(t.id) ? '' : `<div class="numh"><h3>今週の数値</h3><button type="button" class="lnk impd" data-a="impD" data-tid="${t.id}">日報から取り込む</button>${rec(t.id, w).imp ? `<span class="stamp">${esc(impText(t.id, w))}</span>${histOf(rec(t.id, w), 'imp', `imp_${t.id}_${w}`)}` : ''}</div>`;
+    const impH = endOf(t.id) ? '' : `<div class="numh"><h3>今週の数値</h3><button type="button" class="lnk impd" data-a="impD" data-tid="${t.id}">日報から取り込む</button><button type="button" class="lnk numed" data-a="numEdit" data-tid="${t.id}" aria-expanded="${numEditOpen(t.id) ? 'true' : 'false'}">${numEditOpen(t.id) ? '編集を閉じる' : '数値を編集'}</button>${rec(t.id, w).imp ? `<span class="stamp">${esc(impText(t.id, w))}</span>${histOf(rec(t.id, w), 'imp', `imp_${t.id}_${w}`)}` : ''}</div>`;
     return `${impH}<div class="cards3">
 <div class="nc"><h4>今月の着地予測</h4><div class="gw">${gauge(x, c)}<div>${fcTxt}<span class="unit">${tgTxt}</span><p class="sub">目標との差 ${gap}</p></div></div></div>
 <div class="nc pnc"><h4>生産性（件数÷出勤）</h4><p>${ptxt}<span class="unit">基準 ${x.std == null ? '未設定' : x.std.toFixed(2)}</span></p>${prodBar(x)}<p class="sub">${pdiff}</p>${prodBreak(t.id, w)}</div>
 <div class="nc"><h4>生産性の推移<span>直近4週</span></h4>${spark(t.id, w)}</div>
-</div>`;
+</div>${numEditOpen(t.id) && !endOf(t.id) ? numEditor(t, w) : ''}`;
+  }
+  /** 数値を編集：今週の数値と月間累計を分けて、その場で直せる */
+  const numEditOpen = (tid) => !!((S.ui.numEdit || {})[tid]);
+  const NUMF = [
+    ['wk', '今週の数値', [['wkWorked', '今週の稼働日数', '日', 'int'], ['wins', '獲得件数', '件', 'int'], ['solo', '単独（補助なし）', '件', 'int'], ['assist', '補助あり', '件', 'int'], ['winDays', '獲得できた日数', '日', 'int']]],
+    ['mo', '月間累計', [['prod', '生産性', '', 'num'], ['cum', '今月の獲得件数', '件', 'int'], ['worked', '実稼働日数（月間）', '日', 'int'], ['planned', '予定稼働日数（月間）', '日', 'int'], ['fc', '着地予測', '件', 'int'], ['face', '対面件数', '件', 'int'], ['inHome', '宅内商談件数', '件', 'int']]],
+  ];
+  const NUML = Object.fromEntries(NUMF.flatMap(([, , fs]) => fs.map(([k, l, u, t]) => [k, [l, u, t]])));
+  function numEditor(t, w) {
+    const m = met(t.id, w) || {};
+    const inp = (k) => {
+      const [l, u, ty] = NUML[k], v = m[k];
+      const val = num(v) ? (ty === 'num' ? (+v).toFixed(2) : String(int(v))) : '';
+      return `<label class="nef"><span>${l}</span><span class="nei"><input type="text" inputmode="${ty === 'num' ? 'decimal' : 'numeric'}" data-num="${k}" data-tid="${t.id}" data-t="${ty}" value="${esc(val)}" placeholder="未入力" aria-label="${l}">${u ? `<i>${u}</i>` : ''}</span></label>`;
+    };
+    const r = rec(t.id, w), L = (r.log || []).filter((e) => e.g === 'num');
+    return `<div class="numed-p" id="numedp"><div class="neh"><b>数値を編集</b><span class="mut sm">欄を直して外を押すと保存されます。件数と日数は整数、生産性は小数第2位まで</span>${L.length ? histOf(r, 'num', `num_${t.id}_${w}`) : ''}</div>
+${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">${title}</p><div class="negs">${fs.map(([k]) => inp(k)).join('')}</div></div>`).join('')}
+<p class="newarn mut sm" id="newarn" hidden></p></div>`;
+  }
+  function saveNum(el) {
+    const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, [l, u, ty] = NUML[k];
+    const raw = String(el.value).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    let v;
+    if (raw === '') v = null;
+    else {
+      const n = Number(raw);
+      if (!isFinite(n) || n < 0 || (ty === 'int' && !Number.isInteger(n))) { el.classList.add('bad'); toast(ty === 'int' ? `${l}は整数で入れてください（例：3）` : `${l}は0以上の数で入れてください（例：0.45）`); return; }
+      v = ty === 'num' ? Math.round(n * 100) / 100 : n;
+    }
+    el.classList.remove('bad');
+    const m = met(tid, w) || {}, prev = num(m[k]) ? m[k] : null;
+    if ((prev == null && v == null) || (prev != null && v != null && Math.abs(prev - v) < 0.0001)) return;
+    const key = `${tid}|${w}`;
+    S.master.metrics = S.master.metrics || {};
+    const o = Object.assign({}, S.master.metrics[key] || {});
+    if (v == null) o[k] = null; else o[k] = v;
+    o.month = o.month || monthOf(w);
+    S.master.metrics[key] = o;
+    DS.useLocal(S.master);
+    const fmt = (x) => (x == null ? '未入力' : ty === 'num' ? (+x).toFixed(2) : `${int(x)}${u}`);
+    const r = rec(tid, w, true);
+    (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l} ${fmt(prev)}から${fmt(v)}` });
+    r.at = TODAY;
+    touch(tid, w); save();
+    const warn = numWarn(tid, w);
+    render();
+    toast(`${l}を${fmt(v)}にしました`);
+    const wa = document.getElementById('newarn'); if (wa && warn) { wa.hidden = false; wa.textContent = warn; }
+  }
+  /** 単独と補助ありの合計が獲得件数と合わないときは、編集欄の下で知らせる（保存は止めない） */
+  function numWarn(tid, w) {
+    const m = met(tid, w) || {};
+    if (num(m.solo) && num(m.assist) && num(m.wins) && int(m.solo) + int(m.assist) !== int(m.wins)) return `単独（補助なし）${int(m.solo)}件と補助あり${int(m.assist)}件の合計が、獲得件数${int(m.wins)}件と合いません`;
+    if (num(m.winDays) && num(m.wkWorked) && int(m.winDays) > int(m.wkWorked)) return `獲得できた日数${int(m.winDays)}日が、今週の稼働日数${int(m.wkWorked)}日を超えています`;
+    return '';
   }
   function monthNums(t, w) {
     const m = met(t.id, w), tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null;
@@ -457,7 +513,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const v = (k) => (m && num(m[k]) ? int(m[k]) : null); // 件数・日数は整数で出す
     const cell = (l, val, u, s) => `<div class="mc"><h4>${l}</h4><p>${val == null ? '<b class="na">未入力</b>' : `<b>${val}</b><span class="unit">${u}</span>`}</p>${s ? `<p class="sub">${s}</p>` : ''}</div>`;
     return `<section class="sec"><div class="sh"><h3>今月の数字</h3><span class="mut sm">${mLabel(monthOf(w))}の月間目標 ${num(tg) ? tg + '件' : '未入力'}</span></div>
-<div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数', v('worked'), '日', '')}${cell('予定稼働日数', v('planned'), '日', '')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}${m && (num(m.solo) || num(m.assist) || num(m.winDays)) ? `${cell('単独（補助なし）', v('solo'), '件', '今週の獲得')}${cell('補助あり', v('assist'), '件', '今週の獲得')}${cell('獲得できた日数', v('winDays'), '日', '今月の累計')}` : ''}</div></section>`;
+<div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数（月間）', v('worked'), '日', '月間累計')}${cell('予定稼働日数（月間）', v('planned'), '日', '月間累計')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}</div></section>`;
   }
   /** 先週の約束1件：実行状況（未着手／一部実行／実行済）と効果検証を、アイコンと言葉で出す */
   const dateOpts = (w, cur) => { const o = [['', '未設定']]; for (let i = 0; i < 21; i++) { const d = add(w, i); o.push([d, ymd(d)]); } if (cur && !o.some((x) => x[0] === cur)) o.splice(1, 0, [cur, ymd(cur)]); return o; };
@@ -670,7 +726,7 @@ ${acc('ana', '分析と教育担当者の振り返り', anaCount(t, w) ? `${anaC
     const c = r.cls || clsOf(t.id, sel).c;
     return `<div class="past"><div class="wl"><h6>週を選ぶ</h6>${list}</div><div class="wd">
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
-<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) ? `<div><span>獲得日率</span><b>${num(m.worked) && m.worked ? (int(m.winDays) / int(m.worked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.worked) ? int(m.worked) + '日' : '未入力'}</small></div>` : ''}${num(m.solo) ? `<div><span>単独（補助なし）</span><b>${int(m.solo)}件</b>${num(m.worked) && m.worked ? `<small class="mut">単独生産性 ${(int(m.solo) / int(m.worked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>補助あり</span><b>${int(m.assist)}件</b>${num(m.solo) && int(m.assist) > int(m.solo) ? '<small class="dep">補助依存に注意</small>' : ''}</div>` : ''}</div>
+<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) || num(m.solo) || num(m.assist) ? `<div><span>今週の稼働日数</span><b>${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</b><small class="mut">今週ベース</small></div>` : ''}${num(m.winDays) ? `<div><span>獲得日率（今週）</span><b>${num(m.wkWorked) && m.wkWorked ? (int(m.winDays) / int(m.wkWorked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</small></div>` : ''}${num(m.solo) ? `<div><span>単独（補助なし）</span><b>${int(m.solo)}件</b>${num(m.wkWorked) && m.wkWorked ? `<small class="mut">単独生産性 ${(int(m.solo) / int(m.wkWorked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>補助あり</span><b>${int(m.assist)}件</b>${num(m.solo) && int(m.assist) > int(m.solo) ? '<small class="dep">補助依存に注意</small>' : ''}</div>` : ''}</div>
 <section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
 ${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策とMTGメモ</span></div>') : ''}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
@@ -860,17 +916,18 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   /* ---------- Discord日報の取り込み ----------
    * Discordに上がる複数名分の進捗投稿を貼り付けると、登録済みの新人だけを照合して、選んだ週の数値に反映する。
    * 反映した値は master.metrics に持ち（共有データとして全員に届く）、記入者と日時・編集履歴を週の記録に残す。 */
-  const IMPF = [['worked', '実稼働日数', '日'], ['wins', '獲得件数', '件'], ['prod', '生産性', ''], ['planned', '予定稼働日数', '日'], ['cum', '今月の獲得件数', '件'], ['fc', '着地予測', '件'], ['face', '対面件数', '件'], ['inHome', '宅内商談件数', '件'], ['solo', '単独（補助なし）', '件'], ['assist', '補助あり', '件'], ['winDays', '獲得できた日数', '日']];
+  const IMPF = [['wkWorked', '今週の稼働日数', '日'], ['worked', '実稼働日数（月間）', '日'], ['wins', '獲得件数', '件'], ['prod', '生産性', ''], ['planned', '予定稼働日数（月間）', '日'], ['cum', '今月の獲得件数', '件'], ['fc', '着地予測', '件'], ['face', '対面件数', '件'], ['inHome', '宅内商談件数', '件'], ['solo', '単独（補助なし）', '件'], ['assist', '補助あり', '件'], ['winDays', '獲得できた日数', '日']];
   const IMPL = Object.fromEntries(IMPF.map(([k, l, u]) => [k, [l, u]]));
   const IMP_NOTE = 'Discordに毎日上がる複数名分の進捗投稿をそのまま貼り付けると、登録済みの新人名だけを自動照合して今週の数値を抜き出します（実運用ではDiscordからの自動取得にも切り替えられます）。';
   const nfkc = (s) => String(s || '').normalize('NFKC');
   const nospace = (s) => nfkc(s).replace(/\s+/g, '');
   const NUMRE = '(\\d+(?:\\.\\d+)?)';
   const IMPPAT = [
-    ['worked', '(?:実)?稼働(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
+    ['worked', '(?:月間実稼働|月間稼働|今月の?稼働|実稼働[（(]月間[）)])(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
+    ['wkWorked', '(?<!予定)(?:今週の?)?(?:実)?稼働(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
     ['wins', '(?:今週の)?(?:成果|獲得)(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
     ['prod', '生産性\\s*[:：]?\\s*' + NUMRE],
-    ['planned', '予定(?:稼働)?(?:日数)?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
+    ['planned', '(?:月間)?予定(?:稼働)?(?:日数)?(?:[（(]月間[）)])?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
     ['cum', '(?:今月の?(?:獲得|成果)?(?:件数)?|月間累計|累計)\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
     ['fc', '着地(?:予測)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
     ['face', '対面(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
@@ -882,13 +939,13 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   function impFields(block) {
     const t = nfkc(block), out = {};
     let rest = t;
-    const NEWK = ['solo', 'assist', 'winDays'];
+    const NEWK = ['solo', 'assist', 'winDays', 'planned', 'worked'];
     // 単独・補助あり・獲得日の書き方を先に取り出し、獲得件数や稼働日数の読み取りと混ざらないようにする
     IMPPAT.filter(([k]) => NEWK.includes(k)).forEach(([k, re]) => { const m = rest.match(re); if (m) { out[k] = +m[1]; rest = rest.replace(m[0], ' '); } });
-    IMPPAT.filter(([k]) => !NEWK.includes(k)).forEach(([k, re]) => { const m = rest.match(re); if (m) out[k] = +m[1]; });
+    IMPPAT.filter(([k]) => !NEWK.includes(k)).forEach(([k, re]) => { const m = rest.match(re); if (m) { out[k] = +m[1]; if (k === 'wkWorked') rest = rest.replace(m[0], ' '); } });
     Object.keys(out).forEach((k) => { if (k !== 'prod') out[k] = Math.round(out[k]); });
     if (out.prod != null) out.prod = Math.round(out.prod * 100) / 100;
-    else if (out.wins != null && out.worked > 0) out.prod = Math.round((out.wins / out.worked) * 100) / 100;
+    else if (out.wins != null && out.wkWorked > 0) out.prod = Math.round((out.wins / out.wkWorked) * 100) / 100;
     return out;
   }
   /** 貼り付けた文を1人ずつのまとまりに分ける（【名前】、区切り線、空行、1行1人） */
@@ -946,19 +1003,19 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       `【日報 ${md(S.ui.week)}の週】`,
       '',
       `【${n(0, '登録済みの新人')}】`,
-      '稼働 4日 ／ 成果 2件',
+      '今週稼働 4日 ／ 成果 2件',
       '単独 1件 ／ 補助あり 1件 ／ 獲得できた日数 3日',
       '状況：午前中の訪問で2件決まり、午後は再訪問を回った',
       '',
-      `${n(1, '登録済みの新人')}　稼働日数：5日　成果件数：3件　今月累計：7件`,
+      `${n(1, '登録済みの新人')}　今週の稼働日数：5日　成果件数：3件　今月累計：7件　月間稼働：12日`,
       '単独獲得件数：1件　補助あり：2件　獲得日数：2日',
       'メモ：夕方の時間帯に反応が良かった',
       '',
       `${nospace(n(2, '登録済みの新人'))}`,
-      '実稼働 5日',
+      '今週稼働 5日',
       '獲得 2件（単独 2件、補助あり 0件）',
       '獲得日 4日',
-      '予定稼働 5日',
+      '月間予定稼働 18日',
       '',
       '---',
       '高橋 健太　稼働 4日 ／ 成果 1件',
@@ -1226,9 +1283,29 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
           return;
         }
       }
+      const r0 = rec(tid, w);
+      let soft = '';
+      if (!light(tid, w) && !r0.quiet) {
+        const miss = [], blank = (v) => !String(v || '').trim();
+        if (blank(r0.issue)) miss.push(['今週の一番の課題', '#anasec .issue [contenteditable], #anasec .issue']);
+        const pre = r0.pre || {}, sub = [['gap', '事実'], ['cause', '本当の原因'], ['plan', '解決策'], ['expect', '合格基準']].filter(([k]) => blank(pre[k]));
+        if (sub.length) miss.push([`課題・解決策（${sub.map(([, l]) => l).join('・')}）`, `#anasec [data-b$=".pre.${sub[0][0]}"], #anasec`]);
+        const ps = promsOf(tid, w).filter((p) => !blank(p.what) && !blank(p.who) && !blank(p.due));
+        if (!ps.length) miss.push(['今週の約束', '#promsec']);
+        if (miss.length) {
+          const tgt = miss[0][1].split(', ').map((q) => document.querySelector(q)).find(Boolean);
+          if (tgt) { tgt.scrollIntoView({ block: 'center' }); const f = tgt.matches('[contenteditable], input, textarea, button') ? tgt : tgt.querySelector('[contenteditable], input, textarea, button'); if (f) f.focus({ preventScroll: true }); }
+          toast(`未入力の項目があります：${miss.map(([l]) => l).join('、')}`);
+          return;
+        }
+        const short = [];
+        if (String(pre.plan || '').trim().length < 8) short.push('解決策');
+        if (ps.some((p) => String(p.what).trim().length < 8)) short.push('今週の約束');
+        if (short.length) soft = `。具体性の確認：${short.join('と')}が短めです`;
+      }
       const r = rec(tid, w, true); const s = snap();
       r.done = TODAY; r.cls = clsOf(tid, w).c; touch(tid, w); save(); render();
-      toast(`${md(w)}の週の面談を確定しました`, s);
+      toast(`${md(w)}の週の面談を確定しました${soft}`, s);
     },
     unconfirm(el) { const r = rec(el.dataset.tid, S.ui.week, true); delete r.done; delete r.cls; save(); render(); },
     nx(el) {
@@ -1255,6 +1332,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       toast('問題なしの完了を取り消しました。そのまま書き込めます');
     },
     addT() { openAdd(); },
+    numEdit(el) { const tid = el.dataset.tid; S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = !S.ui.numEdit[tid]; save(); render(); },
     impD(el) { openImport(el.dataset.tid || null); },
     blank() {
       modal('試作データをすべて消して空から始めますか', `架空の新人と、約束・記入・申し送りメモ・編集履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーと生産性の基準値はそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
@@ -1387,6 +1465,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
   root.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.dataset && el.dataset.num) { saveNum(el); return; }
     if (el.dataset.a2 === 'pick') { if (el.value) location.hash = `#p/${el.value}/${tab === 'end' ? 'now' : tab}`; return; }
     if (!el.dataset.b) return;
     const prev = getP(el.dataset.b);
