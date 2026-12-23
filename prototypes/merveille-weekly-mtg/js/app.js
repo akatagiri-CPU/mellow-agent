@@ -422,6 +422,21 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
   }
 
   /* ---------- 今週の面談 ---------- */
+  /** 生産性の内訳：獲得日率（獲得できた日÷出勤）と、単独（補助なし）・補助ありの獲得件数 */
+  function prodBreak(tid, w) {
+    const m = met(tid, w) || {};
+    const worked = num(m.worked) ? int(m.worked) : null;
+    const wd = num(m.winDays) ? int(m.winDays) : null;
+    const solo = num(m.solo) ? int(m.solo) : null, as = num(m.assist) ? int(m.assist) : null;
+    const rate = wd != null && worked ? (wd / worked).toFixed(2) : null;
+    const sp = solo != null && worked ? (solo / worked).toFixed(2) : null;
+    const tot = solo != null && as != null ? solo + as : null;
+    const ratio = tot ? Math.round((solo / tot) * 100) : null;
+    const dep = solo != null && as != null && (as > solo || (solo === 0 && as > 0));
+    return `<div class="pbrk"><p class="pbr"><span class="pbk">獲得日率（獲得できた日÷出勤）</span><span class="pbv">${rate == null ? '<span class="na">未入力</span>' : `<b>${rate}</b>（${wd}日 / ${worked}日）`}</span></p>
+<div class="pbs"><p class="pbr"><span class="pbk">単独（補助なし）</span><span class="pbv">${solo == null ? '<span class="na">未入力</span>' : `<b>${solo}件</b>${sp == null ? '' : `　単独生産性 <b>${sp}</b>`}${ratio == null ? '' : `　単独率 ${ratio}%`}`}</span></p>
+<p class="pbr"><span class="pbk">補助あり</span><span class="pbv">${as == null ? '<span class="na">未入力</span>' : `<b>${as}件</b>`}${dep ? '<span class="dep">補助依存に注意</span>' : ''}</span></p></div></div>`;
+  }
   function numCards(t, w) {
     const x = nums(t.id, w), c = clsOf(t.id, w).c;
     const fcTxt = x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc}</b>`;
@@ -432,7 +447,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const impH = endOf(t.id) ? '' : `<div class="numh"><h3>今週の数値</h3><button type="button" class="lnk impd" data-a="impD" data-tid="${t.id}">日報から取り込む</button>${rec(t.id, w).imp ? `<span class="stamp">${esc(impText(t.id, w))}</span>${histOf(rec(t.id, w), 'imp', `imp_${t.id}_${w}`)}` : ''}</div>`;
     return `${impH}<div class="cards3">
 <div class="nc"><h4>今月の着地予測</h4><div class="gw">${gauge(x, c)}<div>${fcTxt}<span class="unit">${tgTxt}</span><p class="sub">目標との差 ${gap}</p></div></div></div>
-<div class="nc"><h4>生産性</h4><p>${ptxt}<span class="unit">基準 ${x.std == null ? '未設定' : x.std.toFixed(2)}</span></p>${prodBar(x)}<p class="sub">${pdiff}</p></div>
+<div class="nc pnc"><h4>生産性（件数÷出勤）</h4><p>${ptxt}<span class="unit">基準 ${x.std == null ? '未設定' : x.std.toFixed(2)}</span></p>${prodBar(x)}<p class="sub">${pdiff}</p>${prodBreak(t.id, w)}</div>
 <div class="nc"><h4>生産性の推移<span>直近4週</span></h4>${spark(t.id, w)}</div>
 </div>`;
   }
@@ -442,7 +457,7 @@ ${filt}<div class="plist">${!activeAt(w).length ? '' : g.top.length ? `<h6 class
     const v = (k) => (m && num(m[k]) ? int(m[k]) : null); // 件数・日数は整数で出す
     const cell = (l, val, u, s) => `<div class="mc"><h4>${l}</h4><p>${val == null ? '<b class="na">未入力</b>' : `<b>${val}</b><span class="unit">${u}</span>`}</p>${s ? `<p class="sub">${s}</p>` : ''}</div>`;
     return `<section class="sec"><div class="sh"><h3>今月の数字</h3><span class="mut sm">${mLabel(monthOf(w))}の月間目標 ${num(tg) ? tg + '件' : '未入力'}</span></div>
-<div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数', v('worked'), '日', '')}${cell('予定稼働日数', v('planned'), '日', '')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}</div></section>`;
+<div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数', v('worked'), '日', '')}${cell('予定稼働日数', v('planned'), '日', '')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}${m && (num(m.solo) || num(m.assist) || num(m.winDays)) ? `${cell('単独（補助なし）', v('solo'), '件', '今週の獲得')}${cell('補助あり', v('assist'), '件', '今週の獲得')}${cell('獲得できた日数', v('winDays'), '日', '今月の累計')}` : ''}</div></section>`;
   }
   /** 先週の約束1件：実行状況（未着手／一部実行／実行済）と効果検証を、アイコンと言葉で出す */
   const dateOpts = (w, cur) => { const o = [['', '未設定']]; for (let i = 0; i < 21; i++) { const d = add(w, i); o.push([d, ymd(d)]); } if (cur && !o.some((x) => x[0] === cur)) o.splice(1, 0, [cur, ymd(cur)]); return o; };
@@ -655,7 +670,7 @@ ${acc('ana', '分析と教育担当者の振り返り', anaCount(t, w) ? `${anaC
     const c = r.cls || clsOf(t.id, sel).c;
     return `<div class="past"><div class="wl"><h6>週を選ぶ</h6>${list}</div><div class="wd">
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
-<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div></div>
+<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) ? `<div><span>獲得日率</span><b>${num(m.worked) && m.worked ? (int(m.winDays) / int(m.worked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.worked) ? int(m.worked) + '日' : '未入力'}</small></div>` : ''}${num(m.solo) ? `<div><span>単独（補助なし）</span><b>${int(m.solo)}件</b>${num(m.worked) && m.worked ? `<small class="mut">単独生産性 ${(int(m.solo) / int(m.worked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>補助あり</span><b>${int(m.assist)}件</b>${num(m.solo) && int(m.assist) > int(m.solo) ? '<small class="dep">補助依存に注意</small>' : ''}</div>` : ''}</div>
 <section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
 ${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策とMTGメモ</span></div>') : ''}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
@@ -845,7 +860,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   /* ---------- Discord日報の取り込み ----------
    * Discordに上がる複数名分の進捗投稿を貼り付けると、登録済みの新人だけを照合して、選んだ週の数値に反映する。
    * 反映した値は master.metrics に持ち（共有データとして全員に届く）、記入者と日時・編集履歴を週の記録に残す。 */
-  const IMPF = [['worked', '実稼働日数', '日'], ['wins', '獲得件数', '件'], ['prod', '生産性', ''], ['planned', '予定稼働日数', '日'], ['cum', '今月の獲得件数', '件'], ['fc', '着地予測', '件'], ['face', '対面件数', '件'], ['inHome', '宅内商談件数', '件']];
+  const IMPF = [['worked', '実稼働日数', '日'], ['wins', '獲得件数', '件'], ['prod', '生産性', ''], ['planned', '予定稼働日数', '日'], ['cum', '今月の獲得件数', '件'], ['fc', '着地予測', '件'], ['face', '対面件数', '件'], ['inHome', '宅内商談件数', '件'], ['solo', '単独（補助なし）', '件'], ['assist', '補助あり', '件'], ['winDays', '獲得できた日数', '日']];
   const IMPL = Object.fromEntries(IMPF.map(([k, l, u]) => [k, [l, u]]));
   const IMP_NOTE = 'Discordに毎日上がる複数名分の進捗投稿をそのまま貼り付けると、登録済みの新人名だけを自動照合して今週の数値を抜き出します（実運用ではDiscordからの自動取得にも切り替えられます）。';
   const nfkc = (s) => String(s || '').normalize('NFKC');
@@ -860,10 +875,17 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     ['fc', '着地(?:予測)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
     ['face', '対面(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
     ['inHome', '宅内(?:商談)?(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['solo', '(?:単独|補助なし)(?:獲得)?(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['assist', '補助あり(?:獲得)?(?:件数)?\\s*[:：]?\\s*' + NUMRE + '\\s*件?'],
+    ['winDays', '獲得(?:できた)?日数?\\s*[:：]?\\s*' + NUMRE + '\\s*日?'],
   ].map(([k, re]) => [k, new RegExp(re)]);
   function impFields(block) {
     const t = nfkc(block), out = {};
-    IMPPAT.forEach(([k, re]) => { const m = t.match(re); if (m) out[k] = +m[1]; });
+    let rest = t;
+    const NEWK = ['solo', 'assist', 'winDays'];
+    // 単独・補助あり・獲得日の書き方を先に取り出し、獲得件数や稼働日数の読み取りと混ざらないようにする
+    IMPPAT.filter(([k]) => NEWK.includes(k)).forEach(([k, re]) => { const m = rest.match(re); if (m) { out[k] = +m[1]; rest = rest.replace(m[0], ' '); } });
+    IMPPAT.filter(([k]) => !NEWK.includes(k)).forEach(([k, re]) => { const m = rest.match(re); if (m) out[k] = +m[1]; });
     Object.keys(out).forEach((k) => { if (k !== 'prod') out[k] = Math.round(out[k]); });
     if (out.prod != null) out.prod = Math.round(out.prod * 100) / 100;
     else if (out.wins != null && out.worked > 0) out.prod = Math.round((out.wins / out.worked) * 100) / 100;
@@ -925,14 +947,17 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       '',
       `【${n(0, '登録済みの新人')}】`,
       '稼働 4日 ／ 成果 2件',
+      '単独 1件 ／ 補助あり 1件 ／ 獲得できた日数 3日',
       '状況：午前中の訪問で2件決まり、午後は再訪問を回った',
       '',
       `${n(1, '登録済みの新人')}　稼働日数：5日　成果件数：3件　今月累計：7件`,
+      '単独獲得件数：1件　補助あり：2件　獲得日数：2日',
       'メモ：夕方の時間帯に反応が良かった',
       '',
       `${nospace(n(2, '登録済みの新人'))}`,
       '実稼働 5日',
-      '獲得 2件',
+      '獲得 2件（単独 2件、補助あり 0件）',
+      '獲得日 4日',
       '予定稼働 5日',
       '',
       '---',

@@ -399,7 +399,7 @@ async function invites(b) {
     await pg.click('.mdl [data-m="no"]'); await pg.waitForTimeout(200);
     ok('やめると外さない', (await rows().count()) === 2);
     await rows().nth(1).locator('[data-a="invDel"]').click(); await pg.click('.mdl [data-m="ok"]'); await pg.waitForTimeout(500);
-    ok('確認して外すと、一覧と invites から消える', (await rows().count()) === 1 && !(await fsGet(pg))['invites/hara@example.com']);
+    ok('確認して外すと、一覧と invitesから消える', (await rows().count()) === 1 && !(await fsGet(pg))['invites/hara@example.com']);
     ok('横スクロールなし', await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await ctx.close();
   }
@@ -1041,7 +1041,7 @@ async function owners(b, width) {
   // 約束の「誰が」：本人・主担当（名前）・片桐
   await H.go('#p/t04/now');
   const who = await pg.locator('#promsec .pr').first().locator('select[aria-label="誰が"] option').allInnerTexts();
-  ok('約束の「誰が」は 本人・主担当（原）・片桐 から選ぶ（固定の「主担当 原」ではない）', who.join(',') === '本人,主担当（原）,片桐');
+  ok('約束の「誰が」は 本人・主担当（原）・片桐から選ぶ（固定の「主担当 原」ではない）', who.join(',') === '本人,主担当（原）,片桐');
   if (!mobile) {
     // PC：左サイドバーは画面の高さに固定し、縦に長いページでも左下が見える
     await pg.setViewportSize({ width: 1280, height: 720 }); await H.w(200);
@@ -1408,6 +1408,74 @@ async function discordImport(b, width) {
   await H.reset();
 }
 
+async function prodBreak(b, width) {
+  const H = await open(b, width, `生産性内訳${width}`);
+  const { pg, ok } = H;
+  const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
+  await H.reset();
+  await H.go('#p/t22/now');
+  const pc = await txt('.cards3 .nc.pnc');
+  ok('生産性カードの見出しは「生産性（件数÷出勤）」', pc.includes('生産性（件数÷出勤）'));
+  ok('白石 悠：獲得日率 0.27（3日 / 11日）', pc.includes('獲得日率（獲得できた日÷出勤） 0.27（3日 / 11日）'));
+  ok('白石 悠：単独（補助なし）1件、単独生産性 0.09、単独率 33%', pc.includes('単独（補助なし） 1件 単独生産性 0.09 単独率 33%'));
+  ok('白石 悠：補助あり 2件で「補助依存に注意」が出る', /補助あり 2件\s*補助依存に注意/.test(pc) && (await pg.locator('.cards3 .dep').count()) === 1);
+  ok('白石 悠：生産性 0.47 と基準 0.50 はそのまま出る', pc.includes('0.47') && pc.includes('基準 0.50'));
+  await H.go('#p/t15/now');
+  const od = await txt('.cards3 .nc.pnc');
+  ok('小田 湊：単独4件・補助あり1件、単独率 80%で、補助依存の表示は出ない', od.includes('単独（補助なし） 4件') && od.includes('単独率 80%') && od.includes('補助あり 1件') && !od.includes('補助依存に注意'));
+  ok('小田 湊：獲得日率が高い（7日 / 11日）', od.includes('0.64（7日 / 11日）'));
+  const seed = await pg.evaluate(() => Object.entries(window.MV.seedExternal.metrics).map(([k, m]) => [k, m.wins, m.solo, m.assist, m.winDays, m.worked]));
+  ok('初期データは全週で 単独＋補助あり＝獲得件数、獲得できた日数は実稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
+  const brkTxt = pc + ' ' + od;
+  ok('生産性の内訳に「＋」とAI記号がない', !/[＋]/.test(brkTxt) && !/[★☆→■□▶▷※◆◇●⇒]/.test(brkTxt));
+  // 内訳の値が無いとき（以前のデータ）は未入力と出し、画面は壊れない
+  await pg.evaluate(() => { const k = 't22|' + location.hash; });
+  await H.go('#p/t22/past');
+  const past = await txt('.wd .stats');
+  ok('過去の週の数字に獲得日率・単独・補助ありと補助依存の表示が出る', past.includes('獲得日率') && past.includes('単独（補助なし）') && past.includes('補助あり'));
+  // 月間累計（通常の人）
+  await H.go('#p/t04/now').catch(() => {});
+  // Discord日報：単独・補助あり・獲得日の読み取り
+  await H.go('#p/t22/now');
+  await pg.locator('.numh .impd').click(); await H.w(200);
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  const rows = {};
+  for (const n of ['藤井 蓮', '土屋 莉子', '白石 悠']) rows[n] = (await pg.locator('.impr', { hasText: n }).innerText()).replace(/\s+/g, ' ');
+  ok('サンプル日報の照合結果に単独・補助あり・獲得できた日数が出る（藤井 蓮）', rows['藤井 蓮'].includes('単独（補助なし） 1件から1件') && rows['藤井 蓮'].includes('補助あり 1件から1件') && rows['藤井 蓮'].includes('獲得できた日数 3日から3日') && rows['藤井 蓮'].includes('獲得件数 2件から2件'));
+  ok('「単独獲得件数」「補助あり」「獲得日数」の書き方を読み取る（土屋 莉子）', rows['土屋 莉子'].includes('単独（補助なし） 1件から1件') && rows['土屋 莉子'].includes('補助あり 1件から2件') && rows['土屋 莉子'].includes('獲得できた日数 2日から2日') && rows['土屋 莉子'].includes('獲得件数 2件から3件') && rows['土屋 莉子'].includes('今月の獲得件数 4件から7件'));
+  ok('「獲得 2件（単独 2件、補助あり 0件）」「獲得日 4日」を読み取る（白石 悠）', rows['白石 悠'].includes('獲得件数 3件から2件') && rows['白石 悠'].includes('単独（補助なし） 1件から2件') && rows['白石 悠'].includes('補助あり 2件から0件') && rows['白石 悠'].includes('獲得できた日数 3日から4日') && rows['白石 悠'].includes('実稼働日数 11日から5日'));
+  await pg.fill('#impta', '白石 悠　補助なし 0件　補助あり 3件　獲得できた日数 2日　稼働 6日');
+  await H.w(200);
+  const r2 = (await pg.locator('.impr').first().innerText()).replace(/\s+/g, ' ');
+  ok('「補助なし」の書き方も単独として読み取り、獲得件数と取り違えない', r2.includes('単独（補助なし） 1件から0件') && r2.includes('補助あり 2件から3件') && r2.includes('獲得できた日数 3日から2日') && !r2.includes('獲得件数'));
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  await pg.locator('[data-m="apply"]').click(); await H.w(500);
+  await H.go('#p/t22/now');
+  const ap = await txt('.cards3 .nc.pnc');
+  ok('反映後の白石 悠：単独2件・補助あり0件で、補助依存の表示が消える', ap.includes('単独（補助なし） 2件') && ap.includes('補助あり 0件') && !ap.includes('補助依存に注意'));
+  ok('反映後の白石 悠：獲得日率 0.80（4日 / 5日）', ap.includes('獲得日率（獲得できた日÷出勤） 0.80（4日 / 5日）'));
+  await H.go('#p/t04/now');
+  const ap4 = await txt('.cards3 .nc.pnc');
+  ok('反映後の土屋 莉子：補助あり 2件になり補助依存の表示が出る', ap4.includes('補助あり 2件') && ap4.includes('補助依存に注意'));
+  const hw = pg.locator('.numh details.hist');
+  if (await hw.count()) {
+    if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click();
+    ok('編集履歴に補助ありの取り込みが残る', (await hw.innerText()).includes('補助あり 2件（日報から取り込み）'));
+  }
+  await pg.reload(); await H.w(300);
+  await H.go('#p/t22/now');
+  ok('取り込んだ単独・補助ありは再読み込み後も残る', (await txt('.cards3 .nc.pnc')).includes('単独（補助なし） 2件'));
+  // 広い画面で先週の振り返りが見えている
+  if (width >= 1280) {
+    await H.reset();
+    await H.go('#p/t22/now');
+    const lb = await pg.locator('#lastsec').boundingBox();
+    ok('先週の振り返りが画面の高さの中に収まる', lb && lb.y + lb.height <= (await pg.evaluate(() => innerHeight)));
+    ok('横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
+  }
+  await H.reset();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -1428,6 +1496,7 @@ async function discordImport(b, width) {
     await ops(b, w);
     await shareNote(b, w);
     await discordImport(b, w);
+    await prodBreak(b, w);
   }
   await labels(b);
   await migrate(b);
