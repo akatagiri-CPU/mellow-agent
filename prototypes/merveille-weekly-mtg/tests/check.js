@@ -485,11 +485,11 @@ async function weekly(b, width) {
   await H.reset();
   await H.person('土屋 莉子');
   const rows = pg.locator('#lastsec .rlist .rr');
-  ok('先週の振り返り 12/7の週・3件', (await rows.count()) === 3 && (await pg.locator('#lastsec .sh').innerText()).includes('12/7の週'));
+  ok('先週の約束 12/7の週・3件', (await rows.count()) === 3 && (await pg.locator('#lastsec .sh').innerText()).includes('12/7の週'));
   const icons = await rows.evaluateAll((rs) => rs.map((r) => r.querySelector('svg.ri').classList[1]));
   const words = await rows.locator('.rw').allInnerTexts();
-  ok('実行状況はアイコンと言葉の両方（実行済・一部実行・未着手）', icons.join(',') === 'done,partial,no' && words.join(',') === '実行済,一部実行,未着手');
-  ok('件数 実行済1 一部実行1 未着手1', (await pg.locator('#lastsec .cnt').innerText()).includes('実行済 1　一部実行 1　未着手 1'));
+  ok('実行状況はアイコンと言葉の両方（実行済・一部実行・未着手）', icons.join(',') === 'done,partial,no' && words.join(',') === '○ できた,× できなかった,× できなかった');
+  ok('件数 実行済1 一部実行1 未着手1', (await pg.locator('#lastsec .cnt').innerText()).includes('○ 1　× 2') && (await rows.nth(1).locator('.ptag').innerText()) === '一部のみ');
   ok('持ち越しには「今週に持ち越し」', (await rows.nth(1).innerText()).includes('今週に持ち越し') && (await rows.nth(2).innerText()).includes('今週に持ち越し'));
   ok('今週の約束：持ち越し2件を自動で入れている', (await has('持ち越し 2件を自動で入れています')) && (await pg.locator('#promsec .pr .tag', { hasText: '持ち越し' }).count()) === 2);
   ok('今週の課題（大きな一文）', (await pg.locator('.issue .it').innerText()) === '断られた後の切り返しで止まる');
@@ -519,21 +519,26 @@ async function weekly(b, width) {
   await H.person('藤井 蓮');
   ok('未入力の行は灰色の点線の丸', (await pg.locator('#lastsec .rlist svg.ri.none').count()) === 2 && (await pg.locator('#lastsec .cnt').innerText()).includes('未入力 2'));
   ok('期限超過は1か所だけ控えめに出す', (await pg.locator('.od').count()) === 1 && (await pg.locator('.od').innerText()) === '期限を過ぎて未入力 2件' && (await pg.locator('.side .od, .rr .od').count()) === 0);
-  await H.click('#lastsec .rlist .rr >> nth=0 >> .rseg button', '一部実行');
+  await H.click('#lastsec .rlist .rr >> nth=0 >> .rseg button', '× できなかった');
   const r0 = pg.locator('#lastsec .rlist .rr').nth(0);
-  ok('選んだあともアイコンと言葉で結果が分かる', (await r0.locator('svg.ri.partial').count()) === 1 && (await r0.locator('.rw').innerText()) === '一部実行');
+  ok('選んだあともアイコンと言葉で結果が分かる', (await r0.locator('svg.ri.no').count()) === 1 && (await r0.locator('.rw').innerText()) === '× できなかった');
   ok('一部にすると今週の約束に持ち越しが自動で入る', (await pg.locator('#promsec .pr', { hasText: '1日10件の訪問を3日続ける' }).locator('.tag').count()) === 1 && (await has('持ち越し 1件を自動で入れています')) && (await r0.innerText()).includes('今週に持ち越し'));
   await H.typeCe(r0.locator('.note'), '3日中2日');
   await H.click('#lastsec .rlist .rr >> nth=0 >> .rw');
-  await H.click('#lastsec .rlist .rr >> nth=0 >> .rseg button', '実行済');
-  ok('実行済に変えると手を入れていない持ち越しは外れる', (await pg.locator('#promsec .pr', { hasText: '1日10件の訪問を3日続ける' }).count()) === 0 && (await pg.locator('#lastsec .rlist .rr').nth(0).locator('svg.ri.done').count()) === 1);
+  await H.click('#lastsec .rlist .rr >> nth=0 >> .rseg button', '○ できた');
+  ok('○ できたに変えると手を入れていない持ち越しは外れる', (await pg.locator('#promsec .pr', { hasText: '1日10件の訪問を3日続ける' }).count()) === 0 && (await pg.locator('#lastsec .rlist .rr').nth(0).locator('svg.ri.done').count()) === 1);
   ok('事実の一言は残る', (await pg.locator('#lastsec .rlist .rr').nth(0).innerText()).includes('3日中2日'));
   ok('期限超過の件数が減る', (await pg.locator('.od').innerText()) === '期限を過ぎて未入力 1件');
   await H.click('.foot .lnk', '確定');
   const foc = await pg.evaluate(() => { const a = document.activeElement; return !!(a && a.closest('#seg_' + (document.querySelectorAll('#lastsec .rlist .rr')[1].dataset.pid))); });
   ok('未入力があると確定できず、未入力の結果へ移る', foc && (await pg.locator('#toast', { hasText: '1件未入力' }).count()) === 1 && (await pg.locator('.okd').count()) === 0);
-  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '未着手');
-  ok('未着手でも持ち越しが入る', (await pg.locator('#promsec .pr', { hasText: '片桐と月間目標の立て方を確認する' }).locator('.tag').count()) === 1);
+  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '× できなかった');
+  ok('× できなかったでも持ち越しが入る', (await pg.locator('#promsec .pr', { hasText: '片桐と月間目標の立て方を確認する' }).locator('.tag').count()) === 1);
+  await H.click('.foot .lnk', '確定');
+  ok('×の約束にできなかった理由・翌週のアクションが空なら確定できない', (await pg.locator('#toast', { hasText: '×の約束に未入力があります：できなかった理由・翌週のアクション' }).count()) === 1 && (await pg.locator('.okd').count()) === 0 && (await pg.evaluate(() => document.activeElement && document.activeElement.dataset.b)) === `pres.${await pg.locator('#lastsec .rlist .rr').nth(1).getAttribute('data-pid')}.why`);
+  const r1 = pg.locator('#lastsec .rlist .rr').nth(1);
+  await H.typeCe(r1.locator('[data-b$=".why"]'), '訪問の件数が足りなかった');
+  await H.typeCe(r1.locator('[data-b$=".next"]'), '午前中に訪問を3件入れる');
   await H.click('.foot .lnk', '確定');
   ok('先週の結果を入れても、今週の一番の課題が空なら確定できない', (await pg.locator('#toast', { hasText: '未入力の項目があります' }).count()) === 1 && (await pg.locator('.okd').count()) === 0 && (await pg.locator('#toast').innerText()).includes('今週の一番の課題'));
   await H.typeCe(pg.locator('#anasec .issue [contenteditable]'), '訪問件数が足りず、話す機会そのものが少ない');
@@ -809,8 +814,8 @@ async function phone(b) {
   await H.go('#p/t22/now');
   ok('管理者のスマホ：人を選ぶ切り替えと前後の人', (await pg.locator('.psel select').isVisible()) && (await pg.locator('.tnav .btn').count()) === 2);
   ok('タブは5つで1行', (await pg.locator('.tabs a').allInnerTexts()).join(',') === '今週の面談,過去の週,推移,基本情報,管理終了' && (await pg.evaluate(() => { const t = document.querySelector('.tabs'); return t.scrollWidth <= t.clientWidth + 1; })));
-  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '一部実行');
-  ok('白石の未入力の結果をその場で入れられる', (await pg.locator('#lastsec .rlist .rr').nth(1).locator('svg.ri.partial').count()) === 1 && (await pg.locator('#lastsec .rlist .rr').nth(1).locator('.evw').innerText()) === '検証待ち');
+  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '× できなかった');
+  ok('白石の未入力の結果をその場で入れられる', (await pg.locator('#lastsec .rlist .rr').nth(1).locator('svg.ri.no').count()) === 1 && (await pg.locator('#lastsec .rlist .rr').nth(1).locator('.rw').innerText()) === '× できなかった');
   await pg.locator('.cm textarea').fill('一言の練習より先に、迷った理由を日報に書く話をします。');
   await H.click('.cm .btn', '書き込む');
   ok('スマホでも申し送りメモを書ける', (await pg.locator('.cm .ci').last().innerText()).includes('迷った理由を日報に書く'));
@@ -839,10 +844,10 @@ async function review(b, width) {
   // 実行状況と効果検証の2軸
   ok('効果検証：実行済は一部改善、一部実行は検証待ち、未着手は効果検証なし', (await rows.nth(0).locator('.evw').innerText()) === '一部改善' && (await rows.nth(1).locator('.evw').innerText()) === '検証待ち' && (await rows.nth(2).locator('.evw').count()) === 0);
   ok('検証待ちは控えめな印で出す', (await rows.nth(1).locator('.wt').innerText()) === '検証待ち' && (await rows.nth(0).locator('.wt').count()) === 0);
-  ok('一部実行・未着手には未実行理由と次の対応・再予定', (await rows.nth(1).innerText()).includes('未実行理由') && (await rows.nth(1).innerText()).includes('次の対応・再予定') && (await rows.nth(2).innerText()).includes('朝礼後') === false && (await rows.nth(2).innerText()).includes('日報の最初の欄') && (await rows.nth(0).innerText()).includes('未実行理由') === false);
+  ok('一部実行・未着手には未実行理由と次の対応・再予定', (await rows.nth(1).innerText()).includes('できなかった理由') && (await rows.nth(1).innerText()).includes('翌週のアクション') && (await rows.nth(2).innerText()).includes('朝礼後') === false && (await rows.nth(2).innerText()).includes('日報の最初の欄') && (await rows.nth(0).innerText()).includes('できなかった理由') === false && !(await pg.locator('#lastsec').innerText()).match(/未実行理由|次の対応・再予定/));
   await H.click('#lastsec .rlist .rr >> nth=1 >> .rw');
-  ok('実行状況は押してその場で切り替えられる（未着手／一部実行／実行済）', (await rows.nth(1).locator('.rseg button').allInnerTexts()).join(',') === '未着手,一部実行,実行済');
-  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '一部実行');
+  ok('実行状況は押してその場で切り替えられる（未着手／一部実行／実行済）', (await rows.nth(1).locator('.rseg button').allInnerTexts()).join(',') === '○ できた,× できなかった');
+  await H.click('#lastsec .rlist .rr >> nth=1 >> .rseg button', '× できなかった');
   // 効果検証を切り替える
   await H.click('#lastsec .rlist .rr >> nth=0 >> .evw');
   ok('効果検証の5つ（検証待ち／改善あり／一部改善／改善なし／判断保留）', (await rows.nth(0).locator('.rseg.ev button').allInnerTexts()).join(',') === '検証待ち,改善あり,一部改善,改善なし,判断保留');
@@ -887,7 +892,7 @@ async function review(b, width) {
   const p0 = pg.locator('#promsec .pr').nth(0);
   ok('約束の2行目に完了条件・効果の確認日・判断基準', (await p0.locator('.pd').innerText()).includes('完了条件') && (await p0.locator('select[aria-label="効果の確認日"]').inputValue()) === '2026-12-21' && (await p0.locator('.pd').innerText()).includes('5件中3件以上'));
   const pc = pg.locator('#promsec .pr', { hasText: '同行して、決めた切り返しを確かめる' });
-  ok('持ち越しは同じ約束を重ねず、経過を書き足す', (await pc.locator('.prog2').innerText()).includes('12/7の週 一部実行') && (await pg.locator('#promsec .pr', { hasText: 'ロープレの型を見せる' }).count()) === 0);
+  ok('持ち越しは同じ約束を重ねず、経過を書き足す', (await pc.locator('.prog2').innerText()).includes('12/7の週 × できなかった') && (await pg.locator('#promsec .pr', { hasText: 'ロープレの型を見せる' }).count()) === 0);
   ok('空の完了条件は「書く」のリンクだけ（行を圧迫しない）', (await pc.locator('.pd').count()) === 0 && (await pc.locator('.pdo').count()) === 1);
   await pc.locator('.pdo').click(); await H.w();
   ok('リンクを押すと完了条件の欄に移る', (await pg.evaluate(() => document.activeElement.getAttribute('aria-label'))) === '完了条件');
@@ -915,7 +920,7 @@ async function review(b, width) {
   await H.person('土屋 莉子');
   await H.tab('過去の週');
   const wd = await pg.locator('.wd').innerText();
-  ok('過去の週：その週の教育担当者から見た課題・解決策・MTGメモ・実行状況と効果検証・教育担当者の振り返り', wd.includes('教育担当者から見た課題・解決策') && wd.includes('会話が1往復で終わる訪問が多く') && wd.includes('教育担当者から見た課題・解決策とMTGメモ') && wd.includes('断られた後の沈黙を本人が自覚できたのは良い前進') && wd.includes('一部実行') && wd.includes('効果検証') && wd.includes('教育担当者の振り返り') && wd.includes('同行の日程を週の初めに2回押さえる'));
+  ok('過去の週：その週の教育担当者から見た課題・解決策・MTGメモ・実行状況と効果検証・教育担当者の振り返り', wd.includes('教育担当者から見た課題・解決策') && wd.includes('会話が1往復で終わる訪問が多く') && wd.includes('教育担当者から見た課題・解決策とMTGメモ') && wd.includes('断られた後の沈黙を本人が自覚できたのは良い前進') && wd.includes('× できなかった') && wd.includes('効果検証') && wd.includes('教育担当者の振り返り') && wd.includes('同行の日程を週の初めに2回押さえる'));
   ok('過去の週：約束の完了条件と効果の確認日も見返せる', wd.includes('訪問した件数のうち8割以上でメモがある') && wd.includes('2026/12/14'));
   if (width >= 500) ok('過去の週：課題・解決策とMTGメモを左右に並べて読むだけで出す', await pg.evaluate(() => { const a = document.querySelector('.wd .pre').getBoundingClientRect(), k = document.querySelector('.wd .mtg').getBoundingClientRect(); return Math.abs(a.top - k.top) < 2 && k.left > a.right - 1 && !document.querySelector('.wd .mtg [contenteditable]') && document.querySelector('.wd .mtg .stamp').textContent.startsWith('記入：片桐 '); }));
   ok('過去の週は読むだけ（入力欄なし）', (await pg.locator('.wd [contenteditable], .wd .rseg').count()) === 0);
@@ -958,7 +963,7 @@ async function banned(b, width) {
       const plusBtn = [...document.querySelectorAll('button,a')].filter((e) => /[+＋](?![\d.])/.test(e.textContent)).length; // 差の「+0.4」は数字なので対象外
       return {
         plus: plusBtn,
-        sym: (txt.match(/[★☆→■□▶▷※◆◇●○]/g) || []).join(''),
+        sym: (txt.match(/[★☆→■□▶▷※◆◇●]/g) || []).join(''),
         emoji: /\p{Extended_Pictographic}/u.test(txt),
         time: (txt.match(/\d+\s*分|分間|所要|時間/g) || []).join(','),
         ai: /施策/.test(txt.replace(/改善施策|次の施策/g, '')), // 「施策」は事前記入の項目名だけ
@@ -1201,7 +1206,7 @@ const BADSCAN = () => {
   const txt = (document.body.innerText + ' ' + [...document.querySelectorAll('[placeholder],[data-ph],[title],[aria-label]')].map((e) => (e.getAttribute('placeholder') || '') + (e.getAttribute('data-ph') || '') + (e.getAttribute('title') || '') + (e.getAttribute('aria-label') || '')).join(' ')).replace(/冒頭\d+分|朝礼後\d+分|\d+分で断られ|\d+分遅刻/g, '').replace(/○×/g, '');
   const r = {
     plus: [...document.querySelectorAll('button,a')].filter((e) => /[+＋](?![\d.])/.test(e.textContent)).length,
-    sym: (txt.match(/[★☆→■□▶▷※◆◇●○]/g) || []).join(''),
+    sym: (txt.match(/[★☆→■□▶▷※◆◇●]/g) || []).join(''),
     emoji: /\p{Extended_Pictographic}/u.test(txt),
     time: (txt.match(/\d+\s*分|分間|所要|時間/g) || []).join(','),
     dec: (txt.match(/\d\.\d+\s*件|[+\-−±]\d+\.\d/g) || []).join(','),
@@ -1422,54 +1427,54 @@ async function prodBreak(b, width) {
   const pc = await txt('.cards3 .nc.pnc');
   ok('生産性カードの見出しは「生産性（件数÷出勤）」', pc.includes('生産性（件数÷出勤）'));
   ok('白石 悠：今週ベースの獲得日率（今週） 0.60（3日 / 5日）', pc.includes('今週ベース') && pc.includes('獲得日率（今週） 0.60（3日 / 5日）'));
-  ok('白石 悠：単独（補助なし）1件、単独生産性 0.20（今週の稼働5日で割る）、単独率 33%', pc.includes('単独（補助なし） 1件 単独生産性 0.20 単独率 33%'));
-  ok('白石 悠：補助あり 2件で「補助依存に注意」が出る', /補助あり 2件\s*補助依存に注意/.test(pc) && (await pg.locator('.cards3 .dep').count()) === 1);
+  ok('白石 悠：単独（サポートなし）1件、単独生産性 0.20（今週の稼働5日で割る）、単独率 33%', pc.includes('単独（サポートなし） 1件 単独生産性 0.20 単独率 33%'));
+  ok('白石 悠：先輩サポートあり 2件で「サポート依存に注意」が出る', /先輩サポートあり 2件[\s\S]*サポート依存に注意/.test(pc) && (await pg.locator('.cards3 .dep').count()) === 1);
   ok('白石 悠：生産性 0.47 と基準 0.50 はそのまま出る', pc.includes('0.47') && pc.includes('基準 0.50'));
   await H.go('#p/t15/now');
   const od = await txt('.cards3 .nc.pnc');
-  ok('小田 湊：単独4件・補助あり1件、単独率 80%で、補助依存の表示は出ない', od.includes('単独（補助なし） 4件') && od.includes('単独率 80%') && od.includes('補助あり 1件') && !od.includes('補助依存に注意'));
+  ok('小田 湊：単独4件・先輩サポートあり1件、単独率 80%で、補助依存の表示は出ない', od.includes('単独（サポートなし） 4件') && od.includes('単独率 80%') && od.includes('先輩サポートあり 1件') && !od.includes('サポート依存に注意'));
   ok('小田 湊：獲得日率が高い（5日 / 5日）', od.includes('1.00（5日 / 5日）'));
   const seed = await pg.evaluate(() => Object.entries(window.MV.seedExternal.metrics).map(([k, m]) => [k, m.wins, m.solo, m.assist, m.winDays, m.wkWorked]));
-  ok('初期データは全週で 単独＋補助あり＝獲得件数、獲得できた日数は今週の稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
+  ok('初期データは全週で 単独と先輩サポートありの合計が獲得件数、獲得できた日数は今週の稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
   const brkTxt = pc + ' ' + od;
   ok('生産性の内訳に「＋」とAI記号がない', !/[＋]/.test(brkTxt) && !/[★☆→■□▶▷※◆◇●⇒]/.test(brkTxt));
   // 内訳の値が無いとき（以前のデータ）は未入力と出し、画面は壊れない
   await pg.evaluate(() => { const k = 't22|' + location.hash; });
   await H.go('#p/t22/past');
   const past = await txt('.wd .stats');
-  ok('過去の週の数字に獲得日率・単独・補助ありと補助依存の表示が出る', past.includes('獲得日率') && past.includes('単独（補助なし）') && past.includes('補助あり'));
+  ok('過去の週の数字に獲得日率・単独・先輩サポートありと補助依存の表示が出る', past.includes('獲得日率') && past.includes('単独（サポートなし）') && past.includes('先輩サポートあり'));
   // 月間累計（通常の人）
   await H.go('#p/t04/now').catch(() => {});
-  // Discord日報：単独・補助あり・獲得日の読み取り
+  // Discord日報：単独・先輩サポートあり・獲得日の読み取り
   await H.go('#p/t22/now');
   await pg.locator('.numh .impd').click(); await H.w(200);
   await pg.locator('[data-m="sample"]').click(); await H.w(200);
   const rows = {};
   for (const n of ['藤井 蓮', '土屋 莉子', '白石 悠']) rows[n] = (await pg.locator('.impr', { hasText: n }).innerText()).replace(/\s+/g, ' ');
-  ok('サンプル日報の照合結果に単独・補助あり・獲得できた日数が出る（藤井 蓮）', rows['藤井 蓮'].includes('単独（補助なし） 1件から1件') && rows['藤井 蓮'].includes('補助あり 1件から1件') && rows['藤井 蓮'].includes('獲得できた日数 2日から3日') && rows['藤井 蓮'].includes('今週の稼働日数 5日から4日') && rows['藤井 蓮'].includes('獲得件数 2件から2件'));
-  ok('「単独獲得件数」「補助あり」「獲得日数」の書き方を読み取る（土屋 莉子）', rows['土屋 莉子'].includes('単独（補助なし） 1件から1件') && rows['土屋 莉子'].includes('補助あり 1件から2件') && rows['土屋 莉子'].includes('獲得できた日数 2日から2日') && rows['土屋 莉子'].includes('獲得件数 2件から3件') && rows['土屋 莉子'].includes('今月の獲得件数 4件から7件'));
-  ok('「獲得 2件（単独 2件、補助あり 0件）」「獲得日 4日」を読み取る（白石 悠）', rows['白石 悠'].includes('獲得件数 3件から2件') && rows['白石 悠'].includes('単独（補助なし） 1件から2件') && rows['白石 悠'].includes('補助あり 2件から0件') && rows['白石 悠'].includes('獲得できた日数 3日から4日') && rows['白石 悠'].includes('今週の稼働日数 5日から5日') && !rows['白石 悠'].includes('実稼働日数（月間）'));
+  ok('サンプル日報の照合結果に単独・先輩サポートあり・獲得できた日数が出る（藤井 蓮）', rows['藤井 蓮'].includes('単独（サポートなし） 1件から1件') && rows['藤井 蓮'].includes('先輩サポートあり 1件から1件') && rows['藤井 蓮'].includes('獲得できた日数 2日から3日') && rows['藤井 蓮'].includes('今週の稼働日数 5日から4日') && rows['藤井 蓮'].includes('獲得件数 2件から2件'));
+  ok('「単独獲得件数」「先輩サポートあり」「獲得日数」の書き方を読み取る（土屋 莉子）', rows['土屋 莉子'].includes('単独（サポートなし） 1件から1件') && rows['土屋 莉子'].includes('先輩サポートあり 1件から2件') && rows['土屋 莉子'].includes('獲得できた日数 2日から2日') && rows['土屋 莉子'].includes('獲得件数 2件から3件') && rows['土屋 莉子'].includes('今月の獲得件数 4件から7件'));
+  ok('「獲得 2件（単独 2件、先輩サポートあり 0件）」「獲得日 4日」を読み取る（白石 悠）', rows['白石 悠'].includes('獲得件数 3件から2件') && rows['白石 悠'].includes('単独（サポートなし） 1件から2件') && rows['白石 悠'].includes('先輩サポートあり 2件から0件') && rows['白石 悠'].includes('獲得できた日数 3日から4日') && rows['白石 悠'].includes('今週の稼働日数 5日から5日') && !rows['白石 悠'].includes('実稼働日数（月間）'));
   await pg.fill('#impta', '白石 悠　補助なし 0件　補助あり 3件　獲得できた日数 2日　稼働 6日');
   await H.w(200);
   const r2 = (await pg.locator('.impr').first().innerText()).replace(/\s+/g, ' ');
-  ok('「補助なし」の書き方も単独として読み取り、獲得件数と取り違えない', r2.includes('単独（補助なし） 1件から0件') && r2.includes('補助あり 2件から3件') && r2.includes('獲得できた日数 3日から2日') && !r2.includes('獲得件数'));
+  ok('「補助なし」の書き方も単独として読み取り、獲得件数と取り違えない', r2.includes('単独（サポートなし） 1件から0件') && r2.includes('先輩サポートあり 2件から3件') && r2.includes('獲得できた日数 3日から2日') && !r2.includes('獲得件数'));
   await pg.locator('[data-m="sample"]').click(); await H.w(200);
   await pg.locator('[data-m="apply"]').click(); await H.w(500);
   await H.go('#p/t22/now');
   const ap = await txt('.cards3 .nc.pnc');
-  ok('反映後の白石 悠：単独2件・補助あり0件で、補助依存の表示が消える', ap.includes('単独（補助なし） 2件') && ap.includes('補助あり 0件') && !ap.includes('補助依存に注意'));
+  ok('反映後の白石 悠：単独2件・先輩サポートあり0件で、補助依存の表示が消える', ap.includes('単独（サポートなし） 2件') && ap.includes('先輩サポートあり 0件') && !ap.includes('サポート依存に注意'));
   ok('反映後の白石 悠：獲得日率 0.80（4日 / 5日）', ap.includes('獲得日率（今週） 0.80（4日 / 5日）'));
   await H.go('#p/t04/now');
   const ap4 = await txt('.cards3 .nc.pnc');
-  ok('反映後の土屋 莉子：補助あり 2件になり補助依存の表示が出る', ap4.includes('補助あり 2件') && ap4.includes('補助依存に注意'));
+  ok('反映後の土屋 莉子：先輩サポートあり 2件になり補助依存の表示が出る', ap4.includes('先輩サポートあり 2件') && ap4.includes('サポート依存に注意'));
   const hw = pg.locator('.numh details.hist');
   if (await hw.count()) {
     if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click();
-    ok('編集履歴に補助ありの取り込みが残る', (await hw.innerText()).includes('補助あり 2件（日報から取り込み）'));
+    ok('編集履歴に先輩サポートありの取り込みが残る', (await hw.innerText()).includes('先輩サポートあり 2件（日報から取り込み）'));
   }
   await pg.reload(); await H.w(300);
   await H.go('#p/t22/now');
-  ok('取り込んだ単独・補助ありは再読み込み後も残る', (await txt('.cards3 .nc.pnc')).includes('単独（補助なし） 2件'));
+  ok('取り込んだ単独・先輩サポートありは再読み込み後も残る', (await txt('.cards3 .nc.pnc')).includes('単独（サポートなし） 2件'));
   // 広い画面で先週の振り返りが見えている
   if (width >= 1280) {
     await H.reset();
@@ -1498,7 +1503,7 @@ async function t18(b, width) {
   const solo = pg.locator('input[data-num="solo"]');
   await solo.fill('0'); await solo.press('Tab'); await H.w(300);
   let pc = await txt('.cards3 .nc.pnc');
-  ok('単独を0件にすると単独生産性0.00・単独率0%になり、補助依存に注意が出る', pc.includes('単独（補助なし） 0件 単独生産性 0.00 単独率 0%') && pc.includes('補助依存に注意'));
+  ok('単独を0件にすると単独生産性0.00・単独率0%になり、サポート依存に注意が出る', pc.includes('単独（サポートなし） 0件 単独生産性 0.00 単独率 0%') && pc.includes('サポート依存に注意'));
   const wk = pg.locator('input[data-num="wkWorked"]');
   await wk.fill('6'); await wk.press('Tab'); await H.w(300);
   pc = await txt('.cards3 .nc.pnc');
@@ -1509,11 +1514,11 @@ async function t18(b, width) {
   await pg.reload(); await H.w(300);
   await H.go('#p/t22/now');
   pc = await txt('.cards3 .nc.pnc');
-  ok('編集した数値は再読み込み後も残る', pc.includes('獲得日率（今週） 0.50（3日 / 6日）') && pc.includes('単独（補助なし） 0件'));
+  ok('編集した数値は再読み込み後も残る', pc.includes('獲得日率（今週） 0.50（3日 / 6日）') && pc.includes('単独（サポートなし） 0件'));
   const hw = pg.locator('#numedp details.hist');
   if (await hw.count()) { if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click(); }
   const ht = (await pg.locator('#numedp .hw').innerText().catch(() => '')).replace(/\s+/g, ' ');
-  ok('編集履歴に記入者と変更前から変更後が残る', ht.includes('片桐') && ht.includes('単独（補助なし） 1件から0件') && ht.includes('今週の稼働日数 5日から6日'));
+  ok('編集履歴に記入者と変更前から変更後が残る', ht.includes('片桐') && ht.includes('単独（サポートなし） 1件から0件') && ht.includes('今週の稼働日数 5日から6日'));
   // 月間の生産性を編集すると判定が変わる
   await H.go('#p/t15/now');
   if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(200); }
@@ -1531,7 +1536,7 @@ async function t18(b, width) {
   const mm = await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /master|mv|state/i.test(k))) || '{}'); return null; }).catch(() => null);
   await H.go('#p/t24/now');
   const mn = (await pg.locator('.mnum').innerText()).replace(/\s+/g, ' ');
-  ok('月間累計の欄は月間の項目だけで、単独・補助ありは混ざらない', mn.includes('実稼働日数（月間）') && mn.includes('予定稼働日数（月間）') && !mn.includes('単独') && !mn.includes('補助あり'));
+  ok('月間累計の欄は月間の項目だけで、単独・先輩サポートありは混ざらない', mn.includes('実稼働日数（月間）') && mn.includes('予定稼働日数（月間）') && !mn.includes('単独') && !mn.includes('先輩サポートあり'));
   await H.go('#p/t04/now');
   await pg.locator('.numh .impd').click(); await H.w(200);
   await pg.fill('#impta', '土屋 莉子　今週稼働 3日　成果 1件　月間稼働 13日'); await H.w(250);
@@ -1542,7 +1547,7 @@ async function t18(b, width) {
   await H.reset();
   await H.go('#p/t22/now');
   const rr = pg.locator('#lastsec .rlist .rr');
-  for (let i = 0; i < (await rr.count()); i++) { const b2 = rr.nth(i).locator('.rseg button', { hasText: '実行済' }); if (await b2.count()) { await b2.click(); await H.w(150); } }
+  for (let i = 0; i < (await rr.count()); i++) { const b2 = rr.nth(i).locator('.rseg button', { hasText: '○ できた' }); if (await b2.count()) { await b2.click(); await H.w(150); } }
   const cause = pg.locator('#anasec [data-b$=".pre.cause"]');
   await cause.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.press('Delete'); await H.blur(); await H.w(200);
   await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
@@ -1552,6 +1557,139 @@ async function t18(b, width) {
   await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
   ok('必須項目がそろえば確定できる', (await pg.locator('.okd').count()) === 1);
   await H.reset();
+}
+
+async function t19(b, width) {
+  const H = await open(b, width, `生産性2種${width}`);
+  const { pg, ok } = H;
+  const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
+  await H.reset();
+  await H.go('#p/t22/now');
+  const pc = await txt('.cards3 .nc.pnc');
+  ok('生産性カードに単独（サポートなし）1件・単独生産性 0.20 と、先輩サポートあり2件・サポートあり生産性 0.40 が出る', pc.includes('単独（サポートなし） 1件 単独生産性 0.20') && pc.includes('先輩サポートあり 2件 サポートあり生産性 0.40') && pc.includes('サポート依存に注意'));
+  ok('画面に古い言い方（補助）が残っていない', !(await pg.locator('body').innerText()).includes('補助'));
+  ok('先週の振り返りの案内文が出る', (await pg.locator('#lastsec #lguide').innerText()).trim() === '先週の面談で決めた約束が自動で並びます。○か×を選び、×のときは理由と翌週のアクションを残すと、○になるまで毎週ずっと自動で繰り越されます。削除は管理者（片桐側）のみできます。');
+  const ce = pg.locator('#lastsec .rlist .rr .what .ce');
+  ok('先週の約束の文が枠付きで直せる', (await ce.count()) === (await pg.locator('#lastsec .rlist .rr').count()) && (await ce.first().evaluate((e) => { const c = getComputedStyle(e); return e.isContentEditable && c.borderTopWidth === '1px' && c.borderTopColor === 'rgb(213, 213, 207)' && c.borderTopLeftRadius === '6px'; })));
+  const waitRow = pg.locator('#lastsec .rlist .rr', { hasText: '検証待ち' }).first();
+  if (await waitRow.count()) ok('検証待ちの表示は約束の文の編集欄の外にある', (await waitRow.locator('.what .ce .wt').count()) === 0 && (await waitRow.locator('.what .wt').count()) === 1);
+  const before = (await ce.first().textContent()).trim();
+  await ce.first().click(); await pg.keyboard.press('End'); await pg.keyboard.type('（言い回しを直した）'); await H.blur(); await H.w(300);
+  await pg.reload(); await H.w(300);
+  await H.go('#p/t22/now');
+  ok('直した約束の文は再読み込み後も残る', (await pg.locator('#lastsec .rlist .rr .what .ce').first().textContent()).trim() === `${before}（言い回しを直した）`);
+  const hist = await pg.evaluate(() => Object.values(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => localStorage.getItem(k) && localStorage.getItem(k).includes('"prom"'))) || '{}').prom || {}).some((p) => (p.log || []).some((e) => e.g === 'prom' && e.f === 'what')));
+  ok('約束の文の編集が編集履歴に残る', hist);
+  await H.go('#p/t22/past');
+  ok('過去の週では約束の文を直せず、案内文も出ない', (await pg.locator('.wd .rr .what .ce').count()) === 0 && (await pg.locator('#lguide').count()) === 0);
+  const past = await txt('.wd .stats');
+  ok('過去の週に単独生産性とサポートあり生産性（今週ベース）が出る', past.includes('単独（サポートなし）') && past.includes('単独生産性') && past.includes('先輩サポートあり') && past.includes('サポートあり生産性'));
+  // 数値を編集：入力中に自動計算が変わる
+  await H.reset();
+  await H.go('#p/t22/now');
+  await pg.locator('.numh .numed').click(); await H.w(200);
+  ok('数値を編集に自動計算（今週ベース）と月間の自動計算目安が出る', (await txt('#nauto_wk')) === '自動計算（今週ベース）：単独生産性 0.20 サポートあり生産性 0.40 獲得日率 0.60' && (await txt('#nauto_mo')).includes('自動計算目安 0.45'));
+  const solo = pg.locator('input[data-num="solo"]');
+  await solo.fill('3'); await H.w(150);
+  ok('入力中（欄を離れる前）に単独生産性が 0.60 に変わる', (await txt('#nauto_wk')).includes('単独生産性 0.60'));
+  const wk = pg.locator('input[data-num="wkWorked"]');
+  await wk.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type('6'); await H.w(150);
+  ok('今週の稼働日数を入力中に変えるとサポートあり生産性も計算し直す', (await txt('#nauto_wk')).includes('単独生産性 0.50') && (await txt('#nauto_wk')).includes('サポートあり生産性 0.33'));
+  await wk.press('Tab'); await H.w(300);
+  await solo.press('Tab').catch(() => {});
+  ok('保存した後も自動計算の表示が合っている', (await txt('#nauto_wk')).includes('サポートあり生産性 0.33'));
+  // Discord：新しい言い方と以前の言い方の両方を読む
+  await H.reset();
+  await H.go('#p/t22/now');
+  await pg.locator('.numh .impd').click(); await H.w(200);
+  await pg.fill('#impta', '白石 悠　今週稼働 5日　獲得 3件　単独 1件　先輩サポートあり 2件');
+  await H.w(250);
+  const a1 = (await pg.locator('#impprev').innerText()).replace(/\s+/g, ' ');
+  await pg.fill('#impta', '白石 悠　今週稼働 5日　獲得 3件　サポートなし 1件　サポートあり 2件');
+  await H.w(250);
+  const a2 = (await pg.locator('#impprev').innerText()).replace(/\s+/g, ' ');
+  await pg.fill('#impta', '白石 悠　今週稼働 5日　獲得 3件　補助なし 1件　補助あり 2件');
+  await H.w(250);
+  const a3 = (await pg.locator('#impprev').innerText()).replace(/\s+/g, ' ');
+  const good = (x) => x.includes('単独（サポートなし） 1件から1件') && x.includes('先輩サポートあり 2件から2件') && x.includes('獲得件数 3件から3件');
+  ok('日報の「先輩サポートあり」「サポートあり・サポートなし」「補助あり・補助なし」をどれも読み取る', good(a1) && good(a2) && good(a3));
+  await pg.locator('[data-m="sample"]').click(); await H.w(200);
+  ok('サンプル日報は「先輩サポートあり」の言い方になっている', (await pg.locator('#impta').inputValue()).includes('先輩サポートあり') && !(await pg.locator('#impta').inputValue()).includes('補助'));
+  await pg.keyboard.press('Escape'); await H.w(150);
+  // 通常の人の折りたたみの先週の振り返りにも案内文
+  await H.go('#p/t25/now');
+  ok('通常の人の先週の振り返りにも案内文が出る', (await pg.locator('#lguide').count()) === 1);
+  if (width >= 1280) ok('横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
+  await H.reset();
+}
+
+/* ---------- T-19 追加（t488u）：先週の約束を ○／× にし、× は ○ になるまで持ち越し、削除は管理者だけ ---------- */
+async function t19b(b, width) {
+  const H = await open(b, width, `先週の約束${width}`);
+  const { pg, ok } = H;
+  const tags = (sel) => pg.locator(sel).allInnerTexts();
+  await H.reset();
+  await H.go('#p/t04/now');
+  ok('見出しは「先週の約束」、補足は「12/7の週に決めた約束　○／×と結果」', (await pg.locator('#lastsec .sh h3').innerText()).startsWith('先週の約束') && (await pg.locator('#lastsec .sh h3 span').innerText()) === '12/7の週に決めた約束　○／×と結果' && !(await pg.locator('body').innerText()).includes('先週の振り返り'));
+  ok('一部実行だった約束は「× できなかった」と「一部のみ」で出る', (await pg.locator('#lastsec .rlist .rr').nth(1).locator('.rw').innerText()) === '× できなかった' && (await pg.locator('#lastsec .rlist .rr').nth(1).locator('.ptag').innerText()) === '一部のみ');
+  ok('管理者には先週の約束と今週の約束に「削除」が出る', (await pg.locator('#lastsec .rlist .delp').count()) === (await pg.locator('#lastsec .rlist .rr').count()) && (await pg.locator('#promsec .pr .delp').count()) === (await pg.locator('#promsec .pr').count()));
+  // 約束の文を直すと、自動で入れた持ち越しの文もそろう
+  await H.go('#p/t21/now');
+  const src = pg.locator('#lastsec .rlist .rr').nth(0);
+  await src.locator('.rseg button', { hasText: '× できなかった' }).click(); await H.w(200);
+  const srcId = await src.getAttribute('data-pid');
+  const sce = src.locator('.what .ce');
+  await sce.click(); await pg.keyboard.press('End'); await pg.keyboard.type('（言い方を直した）'); await H.blur(); await H.w(250);
+  ok('先週の約束の文を直すと、自動の持ち越しの文も同じになる', await pg.evaluate((id) => { const S = JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')); const c = Object.values(S.prom).find((x) => x.carry === id); return !!c && c.what === S.prom[id].what && /（言い方を直した）$/.test(c.what); }, srcId));
+  // × は ○ になるまで毎週持ち越し、持ち越し（N週目）が出る
+  await H.reset();
+  await H.go('#p/t04/now');
+  await H.click('.wsw .ib[data-d="-1"]'); await H.click('.wsw .ib[data-d="-1"]');
+  const e0 = pg.locator('#lastsec .rlist .rr').nth(0);
+  await e0.locator('.rw').click(); await H.w(150);
+  await e0.locator('.rseg button', { hasText: '× できなかった' }).click(); await H.w(200);
+  const fill = async (loc, t) => { await loc.click(); await pg.keyboard.type(t); await H.blur(); await H.w(150); };
+  if (!(await e0.locator('[data-b$=".why"]').innerText()).trim()) await fill(e0.locator('[data-b$=".why"]'), '朝の準備が間に合わなかった');
+  if (!(await e0.locator('[data-b$=".next"]').innerText()).trim()) await fill(e0.locator('[data-b$=".next"]'), '前日の夕方に準備する');
+  ok('11/30の週：× にすると今週の約束に持ち越し（2週目）が入る', (await tags('#promsec .pr .pw')).some((x) => x.includes('1日の訪問を計画どおり12件にする') && x.includes('持ち越し（2週目）')));
+  await H.click('.wsw .ib[data-d="1"]');
+  const cr = pg.locator('#lastsec .rlist .rr', { hasText: '持ち越し（2週目）' }).first();
+  ok('12/7の週：先週の約束に持ち越し（2週目）が出る', (await cr.count()) === 1);
+  await cr.locator('.rseg button', { hasText: '× できなかった' }).click(); await H.w(200);
+  await fill(cr.locator('[data-b$=".why"]'), 'まだ準備が間に合わない');
+  await fill(cr.locator('[data-b$=".next"]'), '朝礼で前日の準備を確認する');
+  ok('× が続くと持ち越し（3週目）として翌週の約束に入る', (await tags('#promsec .pr .pw')).some((x) => x.includes('1日の訪問を計画どおり12件にする') && x.includes('持ち越し（3週目）')));
+  await H.click('.wsw .ib[data-d="1"]');
+  const c3 = pg.locator('#lastsec .rlist .rr', { hasText: '持ち越し（3週目）' }).first();
+  ok('12/14の週：先週の約束に持ち越し（3週目）が出る', (await c3.count()) === 1);
+  await c3.locator('.rseg button', { hasText: '○ できた' }).click(); await H.w(200);
+  ok('○ できたにすると持ち越しは止まる', !(await tags('#promsec .pr .pw')).some((x) => x.includes('1日の訪問を計画どおり12件にする')));
+  // 削除：確認してから消し、記録が残る
+  const before = await pg.locator('#promsec .pr').count();
+  const dname = (await pg.locator('#promsec .pr').first().locator('.pt').innerText()).trim();
+  await pg.locator('#promsec .pr').first().locator('.delp').click(); await H.w(200);
+  ok('削除は確認の画面を出す', (await pg.locator('.mdl').innerText()).includes('約束を削除しますか'));
+  await pg.locator('.mdl [data-m="no"]').click(); await H.w(200);
+  ok('「やめる」なら消えない', (await pg.locator('#promsec .pr').count()) === before);
+  await pg.locator('#promsec .pr').first().locator('.delp').click(); await H.w(200);
+  await pg.locator('.mdl [data-m="ok"]').click(); await H.w(300);
+  await pg.reload(); await H.w(300);
+  ok('「削除する」で約束が消え、再読み込み後も戻らない', (await pg.locator('#promsec .pr').count()) === before - 1 && !(await tags('#promsec .pr .pt')).includes(dname));
+  ok('削除の記録が残る', await pg.evaluate((n) => { const S = JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')); return ((S.master.log || {}).t04 || []).some((e) => e.text.includes(`約束「${n}」を削除`)) && Object.entries(S.wk).some(([k, r]) => k.startsWith('t04') && (r.log || []).some((e) => e.g === 'prom' && e.text.includes('を削除'))); }, dname));
+  if (width >= 1280) ok('先週の約束の画面で横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
+  await H.reset();
+  await H.ctx.close();
+  // 管理者以外：削除は出さず、持ち越しには「削除は管理者のみ」
+  {
+    const { ctx, pg: q } = await page(b, { width, user: 'kawamura@example.com', name: '河村', tag: `先週の約束・河村${width}` });
+    const ok2 = okf(`先週の約束・河村${width}`);
+    await q.goto(`${ORIGIN}/index.html`);
+    await q.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/kawamura@example.com': { email: 'kawamura@example.com', name: '河村' } })));
+    await q.goto(`${ORIGIN}/index.html#p/t04/now`); await q.reload(); await q.waitForTimeout(1200);
+    ok2('管理者以外には「削除」が出ない', (await q.locator('.delp').count()) === 0 && (await q.locator('#lastsec .rlist .rr').count()) > 0);
+    ok2('管理者以外には、持ち越しの約束に「削除は管理者のみ」と出る', (await q.locator('#promsec .pr .delno', { hasText: '削除は管理者のみ' }).count()) >= 1);
+    await ctx.close();
+  }
 }
 
 (async () => {
@@ -1576,6 +1714,8 @@ async function t18(b, width) {
     await discordImport(b, w);
     await prodBreak(b, w);
     await t18(b, w);
+    await t19(b, w);
+    await t19b(b, w);
   }
   await labels(b);
   await migrate(b);
