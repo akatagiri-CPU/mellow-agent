@@ -81,9 +81,9 @@ export function checkConfig(c, { needFields = true, allowEmpty = false } = {}) {
 
 /* ---------- MV日報（読み取りだけ） ---------- */
 export function authHeaders(env) {
-  const cookie = String(env.MV_NIPPO_COOKIE ?? '').trim(), token = String(env.MV_NIPPO_AUTH_TOKEN ?? '').trim();
+  const rawCookie = String(env.MV_NIPPO_COOKIE ?? '').trim(), rawToken = String(env.MV_NIPPO_AUTH_TOKEN ?? '').trim(); const cookieNl = (rawCookie.match(/[\r\n]+/g) || []).length; const cookie = rawCookie.replace(/[\r\n]+/g, '').trim(), token = rawToken.replace(/[\r\n]+/g, '').trim();
   if (!cookie && !token) throw new SyncError('config', '環境変数 MV_NIPPO_COOKIE か MV_NIPPO_AUTH_TOKEN を設定してください');
-  if (/[\r\n]/.test(cookie + token)) throw new SyncError('config', 'MV日報の認証情報に改行が入っています');
+    if (cookieNl) { const names = cookie.split(';').map((p) => p.trim().split('=')[0]).filter(Boolean); console.log(`[調整] MV日報Cookieの改行を除去しました（改行箇所=${cookieNl}, 項目数=${names.length}, 長さ=${cookie.length}, has0=${names.includes('sb-merveille-auth-token.0')}, has1=${names.includes('sb-merveille-auth-token.1')}）`); }
   return { accept: 'application/json', ...(cookie ? { cookie } : {}), ...(token ? { authorization: `Bearer ${token.replace(/^Bearer\s+/i, '')}` } : {}) };
 }
 const expired = (why) => new SyncError('auth', `MV日報のログインが切れています（${why}）。ログインし直して、環境変数の認証情報を入れ替えてください`);
