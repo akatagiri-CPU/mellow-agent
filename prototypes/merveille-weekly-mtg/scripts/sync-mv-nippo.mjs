@@ -52,6 +52,8 @@ const REQUIRED = [['day', 'date'], ['day', 'worked'], ['day', 'wins'], ['totals'
 // 日別明細と行動量の項目（すべて任意）。並びは画面の js/mv-nippo.js の COL と同じ
 const DETAIL = ['visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
 const KNOWN = { day: ['date', 'worked', 'wins', 'plan', ...DETAIL], totals: ['wins', 'worked', 'planned', 'face', 'inHome', 'visits', 'main', 'outTalk', 'inDeal', 'outDeal', 'rest', 'fc', 'fcWd'] };
+const FIRST_TG = 15; // 以前、人を追加したときに自動で入れていた月間目標。手で直した印が無ければ MV日報の計画で上書きする
+const QUEUE_TRIES = 3; // 即時取得がうまくいかないとき、この回数で依頼を消して毎朝の集計に任せる
 const KEEP_MONTHS = 6; // 日別明細を共有データに残す月数（1人1か月で約1.5KB）
 export function checkConfig(c, { needFields = true, allowEmpty = false } = {}) {
   const bad = (m) => { throw new SyncError('config', m); };
@@ -241,7 +243,16 @@ export function buildValues(byMonth, fields, period) {
   } else warns.push(`${period.month} の対象者ではないため、月間の数字は入れません`);
   if (Object.values(byMonth).some((x) => x.sync?.pending)) warns.push('MV日報がまだ同期中です。次の朝に最新の値へ直ります');
   for (const k of Object.keys(v)) if (v[k] == null) delete v[k];
-  return { values: v, target: r ? read('月間目標', r.sales_target) : null, warns };
+  return { values: v, target: r ? read('月間目標', r.sales_target) ?? planSum(r, period.month, F) : null, warns };
+}
+/** 月間目標が空のときに使う、日別の計画の合計（月末まで）。1日も入っていなければ null */
+function planSum(r, month, F) {
+  const byDay = new Map();
+  for (const d of r.days) {
+    const date = dayOf(pick(d, F.day.date), month), n = toNum(pick(d, F.day.plan || 'plan'));
+    if (date && date.slice(0, 7) === month && n != null) byDay.set(date, n);
+  }
+  return byDay.size ? toInt([...byDay.values()].reduce((a, b) => a + b, 0)) : null;
 }
 
 /** 日別の予定（出勤する予定か）。項目が無ければ undefined */
@@ -321,14 +332,16 @@ export function applyValues(state, tid, period, { values, target }, now) {
 
   const lastT = (SY.targets || {})[tkey], curT = (M.targets || {})[tkey];
   let setT = false;
-  if (target != null && !same(curT, target)) { if (mayWrite(curT, lastT)) { setT = true; changed.push('target'); } else kept.push('target'); }
+  // 画面で直した印がある目標と、初期値15件でも前回入れた値でもない目標は、手入力として残す
+  const freeT = (M.targetManual || {})[tkey] !== true && (curT == null || curT === FIRST_TG || same(curT, lastT));
+  if (target != null && !same(curT, target)) { if (freeT) { setT = true; changed.push('target'); } else kept.push('target'); }
   if (!changed.length) return { changed, kept };
 
   next.month = next.month || period.month;
   M.metrics = { ...M.metrics, [key]: next };
   if (setT) M.targets = { ...M.targets, [tkey]: target };
   const targets = { ...SY.targets, ...(target != null && (setT || same(curT, target)) ? { [tkey]: target } : {}) };
-  M.mvSync = { ...SY, metrics: { ...SY.metrics, [key]: last }, targets };
+  M.mvSync = { ...SY, metrics: { ...SY.metrics, [key]: last }, targets, at: jstStamp(now) };
   // 記録は週ごとに1件だけ持ち、毎朝増やさない（共有データの大きさを抑える）
   state.wk = isObj(state.wk) ? state.wk : {};
   const r = (state.wk[key] = isObj(state.wk[key]) ? state.wk[key] : {}), ts = jstStamp(now);
@@ -352,6 +365,27 @@ export function applyDetail(state, tid, detail, now) {
   M.mv = MV;
   M.mvSync = { ...(isObj(M.mvSync) ? M.mvSync : {}), at };
   return true;
+}
+
+/* ---------- 即時取得の依頼（画面で人を追加したときに master.mvQueue に入る） ---------- */
+const queueOf = (state) => (Array.isArray(state?.master?.mvQueue) ? state.master.mvQueue : []).filter((x) => isObj(x) && typeof x.tid === 'string');
+/** 読んだときの依頼 taken だけを片付ける。failed の人は回数を増やして残し、上限に達したら消す。あとから入った依頼には触れない */
+function settleQueue(state, taken, failed) {
+  const mine = (x) => taken.some((q) => q.tid === x.tid && same(q.at, x.at));
+  state.master.mvQueue = queueOf(state).flatMap((x) => {
+    if (!mine(x)) return [x];
+    const tries = (num(x.tries) ? x.tries : 0) + 1;
+    return failed.has(x.tid) && tries < QUEUE_TRIES ? [{ ...x, tries }] : [];
+  });
+}
+/** 取得を始める前に止まったとき（ログイン切れなど）に、失敗した回数だけを残す */
+async function failQueue(db, taken, wait) {
+  for (let i = 0; i < 4; i++) {
+    if (i) await wait(1000 * i);
+    const doc = await db.read(), state = structuredClone(doc.state);
+    settleQueue(state, taken, new Set(taken.map((x) => x.tid)));
+    if (await db.write(state, doc.version)) return;
+  }
 }
 
 /* ---------- Firestore（標準のREST。サービスアカウントで接続） ---------- */
@@ -432,7 +466,40 @@ export function shapeOf(o) {
   return Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([k]) => !/^(one_day_|morning_)/.test(k)).map(([k, v]) => [k, v === null ? '空' : Array.isArray(v) ? '一覧' : isObj(v) ? shapeOf(v) : typeof v]));
 }
 
-export async function run({ env, config, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log, store }) {
+export async function run(o) {
+  const { env, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log } = o;
+  if (env.QUEUE_ONLY !== '1' || env.INSPECT === '1') return sync(o);
+  // 即時取得：依頼が無ければ、MV日報には接続せずに終わる
+  const db = await openStore(o.store, env, fetchImpl, now);
+  if (!db) throw new SyncError('config', 'QUEUE_ONLY には、共有データを読み書きする環境変数が必要です');
+  const first = await db.read(), taken = queueOf(first.state), live = new Set(traineesOf(first.state).map((t) => t.tid));
+  if (!taken.length) { log('即時取得の依頼はありません（MV日報には接続していません）'); return { code: EXIT.ok, wrote: false, results: [], skipped: [], failed: 0 }; }
+  log(`即時取得の依頼：${taken.length}名`);
+  if (!taken.some((x) => live.has(x.tid))) {
+    // 追加したあとに管理終了や削除をした人だけなら、取得せずに依頼を消す（保存が重なったら次の回に消す）
+    settleQueue(first.state, taken, new Set());
+    const wrote = env.DRY_RUN !== '1' && await db.write(first.state, first.version);
+    log('依頼の人は登録から外れています（MV日報には接続していません）');
+    return { code: EXIT.ok, wrote, results: [], skipped: [], failed: 0 };
+  }
+  // 失敗を知らせるのは、新しい依頼を含む最初の1回だけにする（5分おきに同じ知らせを出さない）
+  const again = taken.every((x) => num(x.tries) && x.tries > 0);
+  try {
+    const r = await sync({ ...o, store: db, queue: taken });
+    return r.code === EXIT.partial && again ? { ...r, code: EXIT.ok } : r;
+  } catch (e) {
+    if (env.DRY_RUN !== '1') await failQueue(db, taken, wait).catch(() => {});
+    if (e instanceof SyncError) e.again = again;
+    throw e;
+  }
+}
+async function openStore(store, env, fetchImpl, now) {
+  const sa = env.FIREBASE_SERVICE_ACCOUNT_JSON, token = String(env.FIREBASE_ACCESS_TOKEN ?? '').trim(), pid = String(env.FIREBASE_PROJECT_ID ?? '').trim();
+  return store || (sa ? await createStore(sa, { fetchImpl, now }) : token && pid ? createStoreWithToken(token, pid, { fetchImpl }) : null);
+}
+
+/** queue があるときは、その人の分だけを取得する */
+async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log, store, queue = null }) {
   const inspect = env.INSPECT === '1', dry = env.DRY_RUN === '1';
   // 公開リポジトリの実行ログに氏名を残さないため、人数だけを出す
   const quiet = env.MV_NIPPO_QUIET_LOGS === '1';
@@ -460,18 +527,21 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
     return { code: EXIT.ok };
   }
 
-  const db = store || (sa ? await createStore(sa, { fetchImpl, now }) : accessToken && projectId ? createStoreWithToken(accessToken, projectId, { fetchImpl }) : null);
+  const db = await openStore(store, env, fetchImpl, now);
   let doc = db ? await db.read() : null;
   if (doc && !doc.state.master.blank) log('注意：週次面談は試作データのままです。画面から登録した新人だけを対象にします');
   if (!doc) log('注意：共有データを読んでいないため、週次面談への登録は確かめていません');
   const targets = doc ? mergePeople(people, doc.state) : people;
   if (!targets.length) throw new SyncError('config', '集計する新人がいません。週次面談の「氏名紐付け」で登録するか、対応表の people に書いてください');
-  const { matched, skipped } = matchPeople(targets, doc ? traineesOf(doc.state) : null, members);
+  const found = matchPeople(targets, doc ? traineesOf(doc.state) : null, members);
+  const asked = (tid) => !queue || queue.some((x) => x.tid === tid);
+  const askedNames = queue && new Set(traineesOf(doc.state).filter((t) => asked(t.tid)).map((t) => normName(t.name)));
+  const matched = found.matched.filter((p) => asked(p.tid)), skipped = found.skipped.filter((s) => !askedNames || askedNames.has(normName(s.name)));
   if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名`); }
   else skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
-  const results = [];
+  const results = [], missed = new Set();
   let failed = 0;
   for (const p of matched) {
     try {
@@ -485,7 +555,7 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
     } catch (e) {
       // ログイン切れと項目名の食い違いは全員に関わるので、何も書かずに止める
       if (!(e instanceof SyncError) || e.kind !== 'network') throw e;
-      failed++; if (!quiet) log(`取得できず：${p.appName}（${e.message}）`);
+      failed++; missed.add(p.tid); if (!quiet) log(`取得できず：${p.appName}（${e.message}）`);
     }
   }
   if (quiet) log(`取得成功：${results.length}名／取得失敗：${failed}名`);
@@ -503,8 +573,11 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
       if (labels(kept)) { keptCount++; lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`); }
     }
     if (quiet) lines.splice(0, lines.length, ...(n ? [`更新${dry ? '予定' : ''}：${n}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
-    if (!n || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
-    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(`${n}名の数値を保存しました`); return done(true); }
+    // 取り込めた人・MV日報に見つからない人・登録から外れた人の依頼を消す（見つからない人は毎朝の集計で探す）
+    if (queue) settleQueue(state, queue, missed);
+    else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now) };
+    if ((!n && !queue) || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
+    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(queue && !n ? '変わった数値はありません。依頼を片付けました' : `${n}名の数値を保存しました`); return done(true); }
     log('ほかの人の保存と重なったため、読み直します');
   }
   throw new SyncError('network', 'ほかの人の保存と重なり続けたため、書き込みませんでした');
@@ -538,6 +611,7 @@ export async function main(env = process.env, opts = {}) {
     return r.code;
   } catch (e) {
     if (!(e instanceof SyncError)) { error(`想定外のエラーで止まりました（${e?.name || 'Error'}）`); return EXIT.partial; }
+    if (e.again) { error(`即時取得をまだ完了できません（通知済みのため、正常終了にします）：${e.message}`); return EXIT.ok; }
     if (e.kind === 'auth') {
       let first = true;
       if (!trial) try { first = await noticeOnce(file, env); } catch { error('通知済みの印を保存できません。直るまで毎回エラーで知らせます'); }
