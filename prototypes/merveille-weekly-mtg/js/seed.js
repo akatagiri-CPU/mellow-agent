@@ -75,6 +75,23 @@
   Object.assign(metrics['t24|2026-12-14'], { cum: 7, face: 142, inHome: 9 });
 
   // 配属・ラベルと主担当の選択肢の初期値（全員で共有し、画面から追加と削除ができる）。いま登録されている新人の配属と主担当は画面側で足す
+  /* MV日報の見本（すべて架空）。月の稼働日数と獲得件数は、上の週の数値にそろえる */
+  const mv = {}, OFF = { '2026-11': [1, 3, 8, 11, 15, 18, 22, 23, 25, 29, 30], '2026-12': [2, 3, 6, 9, 10, 13] };
+  T.forEach(([id, , , , start], ti) => ['2026-11', '2026-12'].forEach((mo) => {
+    const last = mo === '2026-12' ? 17 : 30, ws = WEEKS.filter((w) => (metrics[`${id}|${w}`] || {}).month === mo), end = ws[ws.length - 1];
+    if (!end) return;
+    const m = metrics[`${id}|${end}`], days = [];
+    for (let d = 1; d <= last; d++) {
+      const date = `${mo}-${String(d).padStart(2, '0')}`, on = !OFF[mo].includes(d), k = (d * 7 + ti * 5) % 11;
+      if (date < start) continue;
+      const main = on ? 11 + (k % 6) : 0;
+      days.push([d, on ? 1 : 0, on ? 1 : 0, 0, on ? 142 + k * 3 : 0, on ? 10 + (k % 7) : 0, on ? 32 + k + (ti % 3) : 0, main, on ? 1 + (k % 3) : 0, on ? 1 + (k % 2) : 0, 0, 0]);
+    }
+    const work = days.filter((x) => x[1]);
+    for (let i = 0; i < m.cum && work.length; i++) { const x = work[Math.floor((i * work.length) / m.cum) % work.length]; x[3]++; if (i % 5 === 4) x[11]++; else x[10]++; }
+    const rest = Math.max(0, m.planned - work.length);
+    mv[`${id}|${mo}`] = { asOf: `${mo}-${last}`, days, sum: { rest, fcWd: Math.round(m.cum + (work.length ? m.cum / work.length : 0) * rest) } };
+  }));
   MV.seedOptions = { dept: ['インハウス', '協力店', '協力会社'], main: ['原', '河村', '片桐'] };
 
   MV.seedExternal = {
@@ -82,7 +99,7 @@
       { id: 'u1', name: '片桐', role: 'コンサル' },
       { id: 'u2', name: '原', role: '主担当' },
     ],
-    trainees, targets, metrics, weeks: WEEKS, today: '2026-12-18',
+    trainees, targets, metrics, mv, weeks: WEEKS, today: '2026-12-18',
   };
 
   /* 以前の試作（v1）の新人。以前の保存内容に入力が残っている人だけ、移行時に箱を作り直す */

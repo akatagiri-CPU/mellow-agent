@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyValues, buildValues, checkConfig, createStore, main, matchPeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
+import { API, EXIT, applyDetail, applyValues, buildDetail, buildValues, checkConfig, createStore, main, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
 
 const NOW = new Date('2026-12-16T22:00:00Z'); // 日本時間 12/17(木) 07:00
 const fields = { day: { date: 'm_date', worked: 'm_work', wins: 'm_wins' }, totals: { wins: 'm_wins', worked: 'm_days', planned: 'm_plan', face: 'm_face', inHome: 'm_home' } };
@@ -187,4 +187,28 @@ test('Firestore：読んだ版と違えば保存しない条件を付け、想�
   await assert.rejects(db.write({ x: 'あ'.repeat(400000) }, 'T1'), kind('schema'));
   data = '{}'; await assert.rejects(db.read(), kind('schema'));
   await assert.rejects(createStore('{"a":', { fetchImpl: f }), kind('config'));
+});
+test('日別明細：設定した項目だけを1日1行で入れ、未設定と空は null のまま0にしない', () => {
+  const f = structuredClone(fields); f.day.visits = 'm_visit'; f.totals.visits = 'm_visit';
+  const m = monthly({ days: [{ ...day('2026-12-14', 1, 2), m_visit: 150 }, { ...day('2026-12-15', 0, null), m_visit: null }, { ...day('2026-12-17', 1, 9), m_visit: 9 }] }); m.totals.m_visit = 1700;
+  const d = buildDetail({ '2026-12': m }, f, periodOf('2026-12-17'))['2026-12'];
+  assert.deepEqual(d.days, [[14, 1, null, 2, 150, null, null, null, null, null, null, null], [15, 0, null, null, null, null, null, null, null, null, null, null]]);
+  assert.deepEqual(d.sum, { work: 11, wins: 7, visits: 1700, face: 142, inTalk: 9, rest: 9 }); assert.equal(d.asOf, '2026-12-16');
+  f.day.main = 'm_none'; assert.throws(() => buildDetail({ '2026-12': m }, f, periodOf('2026-12-17')), kind('schema'));
+});
+test('日別明細：集計日時を残し、同じ日の2回目は変えず、翌日は日時だけでも更新する。6か月分だけ残す', () => {
+  const s = state(), e = { asOf: '2026-12-16', days: [[1, 1]], sum: { wins: 1 } };
+  s.master.mv = Object.fromEntries(['04', '05', '06', '07', '08', '09'].map((x) => [`a1|2026-${x}`, {}])); s.master.mv['a2|2026-01'] = {};
+  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, NOW), true); assert.equal(s.master.mvSync.at, '2026-12-17T07:00');
+  assert.ok(!s.master.mv['a1|2026-04'] && s.master.mv['a2|2026-01'] && s.master.mv['a1|2026-05']);
+  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, NOW), false);
+  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, new Date(NOW.getTime() + 864e5)), true); assert.equal(s.master.mv['a1|2026-12'].at, '2026-12-18T07:00');
+});
+test('画面の氏名紐付け：対応表に無い人も集計し、両方にあるときは画面を優先する。終了した人は外す', async () => {
+  const s = state(); s.master.mvMap = { a1: { name: '見本太郎', id: 'p1' }, a2: { name: '対象外 次郎', id: '' }, zz: { name: '不明', id: '' } };
+  assert.deepEqual(mergePeople(config().people, s).map((p) => [p.tid, p.displayName]), [['a1', '見本太郎'], ['a2', '対象外 次郎']]);
+  const db = mockStore(s), c = config(); c.people = [];
+  const r = await go({ store: db, config: c }); assert.deepEqual(r.results.map((x) => x.personId), ['p1', 'p9']);
+  assert.ok(db.doc.master.mv['a1|2026-12'].days.length === 4 && db.doc.master.mvMap.a1);
+  const e = mockStore(); await assert.rejects(go({ store: e, config: c }), kind('config'));
 });

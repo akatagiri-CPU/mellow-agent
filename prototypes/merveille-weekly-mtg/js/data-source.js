@@ -66,6 +66,8 @@
      * 個々の値が null の場合は「未入力」「未算出」として扱い、ゼロ扱いしない。
      */
     // 日報の取り込みで入れた値は master.metrics に持ち、試作の日報の値より優先する（空から始めた実運用でも使う）
+    /** MV日報の1か月分の実績（自動集計が master.mv に入れる）。無ければ、試作のときだけ見本を返す */
+    mv: (tid, month) => { const k = `${tid}|${month}`; return (local.mv || {})[k] || (blank() ? null : (X.mv || {})[k]) || null; },
     metric: (tid, week) => {
       const k = `${tid}|${week}`, base = blank() ? null : X.metrics[k] || null, ov = (local.metrics || {})[k];
       return ov ? Object.assign({}, base || {}, ov) : base;

@@ -12,7 +12,7 @@
   const root = document.getElementById('app');
   const host = location.hostname;
   const LOCAL = (host === '127.0.0.1' || host === 'localhost') && new URLSearchParams(location.search).get('localtest') === '1';
-  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/app.js'];
+  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/app.js'];
   const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
   const lower = (e) => String(e || '').trim().toLowerCase();
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

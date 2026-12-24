@@ -49,10 +49,13 @@ export const rate2 = (a, b) => (a == null || !b ? null : Math.round((a / b + Num
 /* ---------- 設定 ---------- */
 export const normName = (s) => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
 const REQUIRED = [['day', 'date'], ['day', 'worked'], ['day', 'wins'], ['totals', 'wins'], ['totals', 'worked']];
-const KNOWN = { day: ['date', 'worked', 'wins'], totals: ['wins', 'worked', 'planned', 'face', 'inHome'] };
-export function checkConfig(c, { needFields = true } = {}) {
+// 日別明細と行動量の項目（すべて任意）。並びは画面の js/mv-nippo.js の COL と同じ
+const DETAIL = ['visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
+const KNOWN = { day: ['date', 'worked', 'wins', 'plan', ...DETAIL], totals: ['wins', 'worked', 'planned', 'face', 'inHome', 'visits', 'main', 'outTalk', 'inDeal', 'outDeal', 'rest', 'fc', 'fcWd'] };
+const KEEP_MONTHS = 6; // 日別明細を共有データに残す月数（1人1か月で約1.5KB）
+export function checkConfig(c, { needFields = true, allowEmpty = false } = {}) {
   const bad = (m) => { throw new SyncError('config', m); };
-  if (!isObj(c) || !Array.isArray(c.people) || !c.people.length) bad('対応表の people に、集計する新人を1人以上書いてください');
+  if (!isObj(c) || !Array.isArray(c.people) || (!c.people.length && !allowEmpty)) bad('対応表の people に、集計する新人を1人以上書いてください');
   const seen = new Set(), ids = new Set(), names = new Set();
   const people = c.people.map((p) => {
     const appName = String(p?.appName ?? '').trim(), displayName = String(p?.displayName ?? '').trim(), personId = String(p?.personId ?? '').trim();
@@ -128,13 +131,19 @@ export function traineesOf(state) {
     .filter(([id, t]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && isObj(t) && !(M.ended || {})[id])
     .map(([id, t]) => ({ tid: id, name: String((M.edits || {})[id]?.name ?? t.name ?? '') }));
 }
+/** 画面の「氏名紐付け」（master.mvMap）を対応表に足す。同じ新人が両方にいるときは画面の内容を使う */
+export function mergePeople(people, state) {
+  const map = isObj(state?.master?.mvMap) ? state.master.mvMap : {}, ts = traineesOf(state);
+  const own = ts.filter((t) => isObj(map[t.tid])).map((t) => ({ appName: t.name, tid: t.tid, displayName: String(map[t.tid].name ?? '').trim(), personId: String(map[t.tid].id ?? '').trim() })).filter((p) => p.displayName || p.personId);
+  return own.concat(people.filter((p) => { const t = ts.filter((x) => normName(x.name) === normName(p.appName)); return !(t.length === 1 && own.some((o) => o.tid === t[0].tid)); }));
+}
 /** trainees が null のとき（DRY_RUN で共有データを読まないとき）は、登録の確認を省く */
 export function matchPeople(people, trainees, members) {
   const matched = [], skipped = [];
   for (const p of people) {
     const skip = (why) => skipped.push({ name: p.appName, why });
-    let tid = '';
-    if (trainees) {
+    let tid = p.tid || '';
+    if (trainees && !tid) {
       const t = trainees.filter((x) => normName(x.name) === normName(p.appName));
       if (t.length !== 1) { skip(t.length ? '週次面談に同じ氏名が2人以上います' : '週次面談に登録されていないか、管理終了です'); continue; }
       tid = t[0].tid;
@@ -214,6 +223,35 @@ export function buildValues(byMonth, fields, period) {
   return { values: v, target: r ? read('月間目標', r.sales_target) : null, warns };
 }
 
+/** 日別明細と月の合計（画面の一番上の欄で使う）。設定していない項目は null のまま残し、0とは区別する */
+export function buildDetail(byMonth, fields, period) {
+  const out = {};
+  if (period.midMonth) return out; // 過去の日付を指定したときは、その時点の合計が分からない
+  for (const [month, r] of Object.entries(byMonth)) {
+    const need = (o, group, k) => {
+      if (!fields[group][k]) return null;
+      const v = pick(o, fields[group][k]);
+      if (v === undefined) throw new SyncError('schema', `MV日報の応答に項目「${fields[group][k]}」がありません（fields.${group}.${k}）`);
+      return v;
+    };
+    const end = [period.asOf, monthEnd(month)].sort()[0], days = [];
+    for (const d of r.days) {
+      const date = dayOf(need(d, 'day', 'date'), month);
+      if (!date || date.slice(0, 7) !== month || date > end) continue;
+      const w = need(d, 'day', 'worked');
+      days.push([Number(date.slice(8)), w == null || w === '' ? null : workedOf(w) ? 1 : 0, ...['plan', 'wins', ...DETAIL].map((k) => toInt(need(d, 'day', k)))]);
+    }
+    days.sort((a, b) => a[0] - b[0]);
+    if (days.some((d, i) => i && d[0] === days[i - 1][0])) throw new SyncError('schema', `days に同じ日が2回あります（${month}）。集計が二重になるため止めました`);
+    const sum = {}, put = (k, v) => { const n = toInt(v); if (n != null) sum[k] = n; }, T = (k) => need(r.totals, 'totals', k);
+    for (const [k, f] of [['work', 'worked'], ['wins', 'wins'], ['visits', 'visits'], ['face', 'face'], ['main', 'main'], ['inTalk', 'inHome'], ['outTalk', 'outTalk'], ['inDeal', 'inDeal'], ['outDeal', 'outDeal'], ['rest', 'rest'], ['fc', 'fc'], ['fcWd', 'fcWd']]) put(k, T(f));
+    const planned = toInt(T('planned'));
+    if (sum.rest == null && planned != null && sum.work != null) sum.rest = Math.max(0, planned - sum.work);
+    out[month] = { asOf: end, days, sum };
+  }
+  return out;
+}
+
 /* ---------- 週次面談への反映 ---------- */
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** 前回この処理が入れた値から変わっていれば、人が直したとみなして残す */
@@ -253,7 +291,7 @@ export function applyValues(state, tid, period, { values, target }, now) {
   M.metrics = { ...M.metrics, [key]: next };
   if (setT) M.targets = { ...M.targets, [tkey]: target };
   const targets = { ...SY.targets, ...(target != null && (setT || same(curT, target)) ? { [tkey]: target } : {}) };
-  M.mvSync = { metrics: { ...SY.metrics, [key]: last }, targets };
+  M.mvSync = { ...SY, metrics: { ...SY.metrics, [key]: last }, targets };
   // 記録は週ごとに1件だけ持ち、毎朝増やさない（共有データの大きさを抑える）
   state.wk = isObj(state.wk) ? state.wk : {};
   const r = (state.wk[key] = isObj(state.wk[key]) ? state.wk[key] : {}), ts = jstStamp(now);
@@ -261,6 +299,22 @@ export function applyValues(state, tid, period, { values, target }, now) {
   r.log = (Array.isArray(r.log) ? r.log : []).filter((e) => e?.f !== 'mvSync');
   r.log.push({ g: 'num', f: 'mvSync', name: BY_LABEL, email: '', ts, text: `MV日報から${period.asOf}までの全体実績を反映` });
   return { changed, kept };
+}
+
+/** 日別明細と集計した日時を入れる。同じ日の2回目で中身も同じなら何も変えない */
+export function applyDetail(state, tid, detail, now) {
+  const M = state.master, at = jstStamp(now), MV = isObj(M.mv) ? { ...M.mv } : {};
+  let changed = false;
+  for (const [month, e] of Object.entries(detail || {})) {
+    const key = `${tid}|${month}`, { at: was, ...cur } = isObj(MV[key]) ? MV[key] : {};
+    if (same({ asOf: cur.asOf, days: cur.days, sum: cur.sum }, e) && String(was || '').slice(0, 10) >= at.slice(0, 10)) continue;
+    MV[key] = { at, ...e }; changed = true;
+  }
+  if (!changed) return false;
+  Object.keys(MV).filter((k) => k.startsWith(`${tid}|`)).sort().slice(0, -KEEP_MONTHS).forEach((k) => delete MV[k]);
+  M.mv = MV;
+  M.mvSync = { ...(isObj(M.mvSync) ? M.mvSync : {}), at };
+  return true;
 }
 
 /* ---------- Firestore（標準のREST。サービスアカウントで接続） ---------- */
@@ -319,7 +373,8 @@ export function shapeOf(o) {
 
 export async function run({ env, config, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log, store }) {
   const inspect = env.INSPECT === '1', dry = env.DRY_RUN === '1';
-  const { people, fields } = checkConfig(config, { needFields: !inspect });
+  // 画面の「氏名紐付け」があるので、共有データを読めるときは対応表の people が空でもよい
+  const { people, fields } = checkConfig(config, { needFields: !inspect, allowEmpty: !inspect && !!(store || env.FIREBASE_SERVICE_ACCOUNT_JSON) });
   const real = jstDate(now), today = env.TARGET_DATE || real;
   if (!realDate(today) || today > real) throw new SyncError('config', 'TARGET_DATE は今日までの日付を YYYY-MM-DD で入れてください');
   const period = periodOf(today);
@@ -345,7 +400,9 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
   let doc = db ? await db.read() : null;
   if (doc && !doc.state.master.blank) log('注意：週次面談は試作データのままです。画面から登録した新人だけを対象にします');
   if (!doc) log('注意：共有データを読んでいないため、週次面談への登録は確かめていません');
-  const { matched, skipped } = matchPeople(people, doc ? traineesOf(doc.state) : null, members);
+  const targets = doc ? mergePeople(people, doc.state) : people;
+  if (!targets.length) throw new SyncError('config', '集計する新人がいません。週次面談の「氏名紐付け」で登録するか、対応表の people に書いてください');
+  const { matched, skipped } = matchPeople(targets, doc ? traineesOf(doc.state) : null, members);
   skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
@@ -356,7 +413,7 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
       const byMonth = {};
       for (const m of period.months) if (lists[m].some((x) => x.id === p.personId)) byMonth[m] = await api.monthly(p.personId, m);
       const b = buildValues(byMonth, fields, period);
-      results.push({ ...p, ...b });
+      results.push({ ...p, ...b, detail: buildDetail(byMonth, fields, period) });
       const v = b.values, t = (k, u) => (v[k] == null ? '未入力' : `${v[k]}${u}`), f = (x) => (x == null ? '未算出' : x.toFixed(2));
       log(`${p.appName}：今週 出勤${t('wkWorked', '日')}、獲得${t('wins', '件')}、獲得日率${f(rate2(v.winDays, v.wkWorked))}／今月 獲得${t('cum', '件')}、稼働${t('worked', '日')}、生産性${f(rate2(v.cum, v.worked))}、目標${b.target == null ? '未入力' : `${b.target}件`}`);
       b.warns.forEach((w) => log(`　注意：${w}`));
@@ -375,8 +432,8 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
     let n = 0;
     for (const r of results) {
       if (!live.has(r.tid)) continue;
-      const { changed, kept } = applyValues(state, r.tid, period, r, now);
-      if (changed.length) { n++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日付'}）`); }
+      const { changed, kept } = applyValues(state, r.tid, period, r, now), detail = applyDetail(state, r.tid, r.detail, now);
+      if (changed.length || detail) { n++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
       if (labels(kept)) lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`);
     }
     if (!n || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
