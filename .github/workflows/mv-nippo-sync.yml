@@ -1,0 +1,69 @@
+name: MV日報 自動集計（毎朝07:00 JST）
+
+on:
+  schedule:
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '書き込まずに確認するだけ（DRY_RUN）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mv-nippo-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: コードを取得
+        uses: actions/checkout@v4
+
+      - name: Node.js を用意
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 対応表を一時ファイルに置く
+        env:
+          MV_NIPPO_NAME_MAP_JSON: ${{ secrets.MV_NIPPO_NAME_MAP_JSON }}
+        run: |
+          umask 077
+          if [ -z "${MV_NIPPO_NAME_MAP_JSON}" ]; then
+            echo "対応表（MV_NIPPO_NAME_MAP_JSON）が登録されていません"
+            exit 3
+          fi
+          printf '%s' "${MV_NIPPO_NAME_MAP_JSON}" > "${RUNNER_TEMP}/mv-name-map.json"
+          chmod 600 "${RUNNER_TEMP}/mv-name-map.json"
+
+      - name: Google Cloud へ鍵なしで認証（WIF）
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA_EMAIL }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+
+      - name: MV日報を集計して週次面談に反映
+        env:
+          MV_NIPPO_COOKIE: ${{ secrets.MV_NIPPO_COOKIE }}
+          MV_NIPPO_AUTH_TOKEN: ${{ secrets.MV_NIPPO_AUTH_TOKEN }}
+          FIREBASE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          FIREBASE_PROJECT_ID: merveille-weekly-mtg
+          MV_NIPPO_NAME_MAP: ${{ runner.temp }}/mv-name-map.json
+          MV_NIPPO_STATE_FILE: ${{ runner.temp }}/mv-auth-notice.json
+          MV_NIPPO_QUIET_LOGS: '1'
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: node prototypes/merveille-weekly-mtg/scripts/sync-mv-nippo.mjs
+
+      - name: 一時ファイルを消す
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/mv-name-map.json"
