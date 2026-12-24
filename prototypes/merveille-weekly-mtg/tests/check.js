@@ -2112,6 +2112,48 @@ async function t19b(b, width) {
   }
 }
 
+/* 推移：MV日報の過去3か月分が入ったとき（空から始めたデータ、0件の週、空の週、月ごとの目標、予定稼働日数なし） */
+async function trendBack(b, width) {
+  const H = await open(b, width, `推移の過去分${width}`);
+  const { pg, ok } = H, K = 'merveille-weekly-mtg:v2';
+  await H.reset(); await H.w(900);
+  const wk = await pg.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), DS = window.MV.DataSource, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const cur = DS.monday(DS.realToday()), at = (n) => { const d = new Date(cur + 'T00:00'); d.setDate(d.getDate() - 7 * n); return iso(d); }, mo = (w) => { const d = new Date(w + 'T00:00'); d.setDate(d.getDate() - 2); return iso(d).slice(0, 7); };
+    const ws = Array.from({ length: 12 }, (_, i) => at(11 - i)), M = s.master;
+    Object.assign(M, { blank: true, since: cur, added: { z1: { id: 'z1', name: '見本 一郎', main: '片桐', dept: '見本課' }, z2: { id: 'z2', name: '見本 次郎', main: '片桐', dept: '見本課' } }, edits: {}, ended: {}, metrics: {}, targets: {}, tgdef: {}, pstd: { def: 0.5, per: {} } });
+    // 12週のうち、4週目は0件、6週目は記録なし
+    ws.forEach((w, i) => { if (i !== 5) M.metrics['z1|' + w] = { month: mo(w), wins: i === 3 ? 0 : 1 + (i % 3), prod: i === 0 ? 0 : 0.2 + i / 100, cum: 3, worked: 10 }; });
+    const ms = [...new Set(ws.map(mo))]; ms.forEach((m, i) => { if (i !== 1) M.targets['z1|' + m] = i ? 12 : 8; });
+    s.prom = {}; s.pres = {}; s.com = {}; s.wk = {};
+    addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s)));
+    return { ws, ms };
+  }, K);
+  await pg.reload(); await H.w(500); await H.go('#id=z1&tab=trend');
+  const read = () => pg.evaluate(() => { const q = (x) => [...document.querySelectorAll(x)]; return { pt: q('svg.lc .pt').length, bars: q('svg.bc .bar').map((g) => [g.querySelector('text').textContent, +g.querySelector('rect').getAttribute('height'), +g.querySelector('rect').getAttribute('width')]), pc: q('svg.bc .pc').length, sd: q('svg.lc .sd').length, moves: (document.querySelector('svg.lc .ln').getAttribute('d').match(/M/g) || []).length, nan: /NaN|Infinity|undefined/.test(document.querySelector('.trend').innerHTML), t: document.querySelector('.trend').innerText, over: ['.lc .xl', '.bc .xl'].some((c) => { const r = q(c).map((e) => e.getBoundingClientRect()); return r.some((x, i) => i && x.left < r[i - 1].right - 0.5); }) }; });
+  await H.click('.trend .rseg button', '入社から');
+  let x = await read();
+  ok(`入社から：始めた週より前の過去分も含めて12週が並ぶ（${x.bars.length}本・点${x.pt}）`, x.bars.length === 12 && x.pt === 11);
+  ok('0件の週は「0」と出て棒の高さは0、記録がない週は空のまま', x.bars[3][0] === '0' && x.bars[3][1] === 0 && x.bars[5][0] === '' && x.bars[5][1] === 0 && x.bars.every((v) => v[2] > 0));
+  ok('記録がない週で折れ線をつながない', x.moves === 2);
+  ok('「続けて上がっています」は、空の週のあとからだけ数える（6週分で5週）', x.t.includes('5週続けて上がっています'));
+  ok('予定稼働日数が無いと基準の点線を出さず「基準未設定」と出す（以前の0.50も使わない）', x.sd === 0 && x.t.includes('基準未設定（月間目標と基準で予定稼働日数を入力）') && !x.t.includes('基準 0.') && !x.t.includes('0.50'));
+  ok(`目標ペースは月ごとの月間目標で引き、目標がない月には引かない（${x.pc}本）`, x.pc === wk.ms.length - 1 && x.t.includes('2件（目標8件）') && x.t.includes('3件（目標12件）'));
+  ok('数字の崩れ（NaN など）と日付の重なりがない', !x.nan && !x.over);
+  for (const [l, n] of [['8週', 8], ['4週', 4]]) { await H.click('.trend .rseg button', l); x = await read(); ok(`${l}：${n}週が並ぶ`, x.bars.length === n && !x.nan && !x.over && x.pt === (n === 8 ? 7 : 4)); }
+  ok('横スクロールなし', await H.noHScroll());
+  // 予定稼働日数を入れると、月間目標 ÷ 予定稼働日数 の点線が出る
+  await H.go('#targets'); const pl = pg.locator('.tr2', { hasText: '見本 一郎' }).locator('.pld'); await pl.fill('20'); await pl.press('Tab'); await H.w(300);
+  await H.go('#id=z1&tab=trend'); x = await read();
+  ok('予定稼働日数を入れると基準の点線が出る（12件 ÷ 20日 = 0.60）', x.sd === 1 && x.t.includes('0.60') && !x.t.includes('基準未設定'));
+  await H.go('#id=z1&tab=past');
+  ok('過去の週にも取り込んだ週が並ぶ', (await pg.locator('.wl .wi').count()) >= 10);
+  // 取り込んだ数字が1つも無い人
+  await H.go('#id=z2&tab=trend');
+  ok('数字が無い人は「日報の数字がまだありません」', (await H.text()).includes('日報の数字がまだありません'));
+  await H.ctx.close();
+}
+
 /* 旧い数値欄を外したあとの、確認リストの「月間・週次の実績」と予定稼働日数の案内 */
 async function noOldNums(b, width) {
   const KEY = 'merveille-weekly-mtg:v2';
@@ -2595,6 +2637,7 @@ async function t30(b, width) {
     await t19(b, w);
     await t19b(b, w);
     await noOldNums(b, w);
+    await trendBack(b, w);
     await t22(b, w);
     await t24(b, w);
     await t25(b, w);

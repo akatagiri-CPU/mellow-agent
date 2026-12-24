@@ -1,5 +1,5 @@
 /*
- * MV日報の全体実績を、週次面談の「今週の数値」に毎朝反映する。
+ * MV日報の全体実績を、週次面談に毎朝反映する。手動の実行では、過去分（直近3か月まで）も入れられる。
  * Node 20 以上の標準機能だけで動く。MV日報は読み取りだけで、AIのAPIは使わない。
  * 認証情報は環境変数からだけ読み、画面にもファイルにも出さない。使い方は README-sync.md。
  */
@@ -36,6 +36,22 @@ export function periodOf(today) {
   const asOf = addDays(today, -1), week = mondayOf(asOf), month = addDays(week, -2).slice(0, 7);
   return { today, asOf, week, month, months: [...new Set([month, week.slice(0, 7), asOf.slice(0, 7)])] };
 }
+
+/** 過去分をさかのぼるのは、今日を含む直近3か月まで。それより古い月は読まない */
+export const MAX_BACK_MONTHS = 3;
+/** 環境変数 BACKFILL_MONTHS。空は0（過去分なし）、4以上は3に丸める。数でなければ止める */
+export function backMonths(v) {
+  const t = String(v ?? '').trim();
+  if (t === '') return 0;
+  if (!/^\d+$/.test(t)) throw new SyncError('config', 'BACKFILL_MONTHS は0から3までの整数で入れてください');
+  return Math.min(MAX_BACK_MONTHS, Number(t));
+}
+/** 今日の月を含む直近 n か月（古い順） */
+export function recentMonths(today, n) {
+  const [y, m] = today.split('-').map(Number);
+  return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - n + i, 1)).toISOString().slice(0, 7));
+}
+const monthOfWeek = (week) => addDays(week, -2).slice(0, 7);
 
 /* ---------- 数値 ---------- */
 /** 数として読めない・空・負・大きすぎる値は null。0 とは区別する */
@@ -148,17 +164,17 @@ export function mergePeople(people, state) {
 export function matchPeople(people, trainees, members) {
   const matched = [], skipped = [];
   for (const p of people) {
-    const skip = (why) => skipped.push({ name: p.appName, why });
+    const skip = (why, kind) => skipped.push({ name: p.appName, why, kind, person: p });
     let tid = p.tid || '';
     if (trainees && !tid) {
       const t = trainees.filter((x) => normName(x.name) === normName(p.appName));
-      if (t.length !== 1) { skip(t.length ? '週次面談に同じ氏名が2人以上います' : '週次面談に登録されていないか、管理終了です'); continue; }
+      if (t.length !== 1) { skip(t.length ? '週次面談に同じ氏名が2人以上います' : '週次面談に登録されていないか、管理終了です', t.length ? 'same' : 'gone'); continue; }
       tid = t[0].tid;
     }
     const m = p.personId ? members.filter((x) => x.id === p.personId) : members.filter((x) => normName(x.name) === normName(p.displayName));
-    if (m.length !== 1) { skip(m.length ? 'MV日報に同じ氏名が2人以上います。personId を入れてください' : 'MV日報の一覧に見つかりません'); continue; }
-    if (p.personId && p.displayName && normName(m[0].name) !== normName(p.displayName)) { skip('personId と displayName が別の人を指しています'); continue; }
-    if (matched.some((x) => x.personId === m[0].id)) { skip('MV日報の同じ人が、別の行にも割り当てられています'); continue; }
+    if (m.length !== 1) { skip(m.length ? 'MV日報に同じ氏名が2人以上います。personId を入れてください' : 'MV日報の一覧に見つかりません', m.length ? 'same' : p.auto ? 'none' : 'absent'); continue; }
+    if (p.personId && p.displayName && normName(m[0].name) !== normName(p.displayName)) { skip('personId と displayName が別の人を指しています', 'mix'); continue; }
+    if (matched.some((x) => x.personId === m[0].id)) { skip('MV日報の同じ人が、別の行にも割り当てられています', 'mix'); continue; }
     matched.push({ appName: p.appName, tid, personId: m[0].id });
   }
   return { matched, skipped };
@@ -299,6 +315,56 @@ export function buildDetail(byMonth, fields, period) {
   }
   return out;
 }
+
+/* ---------- 過去分（直近3か月まで） ---------- */
+/** 記録がある日か。出勤状態か出勤の項目が入っている、または獲得が1件以上の日 */
+const hasRecord = (d, F) => {
+  const st = isObj(d) ? d.status : undefined, w = pick(d, F.day.worked);
+  return (typeof st === 'string' && st.trim() !== '') || (w != null && w !== '') || toNum(pick(d, F.day.wins)) > 0;
+};
+/**
+ * 今週より前の週の数値を、日別の記録から作る。
+ * 累計は、画面で見る月（その週の前の土曜がある月）の1日から、その週の日曜（月末を過ぎるときは月末）までの合計。
+ * 生産性は applyValues が「累計の獲得件数 ÷ 累計の稼働日数」で出す。毎朝の集計が週の終わりに入れる値と同じ意味になる。
+ */
+export function buildPast(byMonth, fields, months, period) {
+  const out = [], F = fields, all = [];
+  for (const m of months) for (const d of byMonth[m]?.days || []) {
+    const date = dayOf(pick(d, F.day.date), m);
+    if (!date || date.slice(0, 7) !== m || date > period.asOf || !hasRecord(d, F)) continue;
+    const st = typeof d.status === 'string' && d.status.trim() !== '';
+    all.push({ date, d, worked: st ? d.status.normalize('NFKC').trim() === '稼働' : workedOf(pick(d, F.day.worked)), wins: toInt(pick(d, F.day.wins)) });
+  }
+  // 稼働が始まる前の週は、0件としては入れずに空のままにする
+  const from = all.filter((x) => x.worked || x.wins > 0).map((x) => x.date).sort()[0];
+  if (!from) return out;
+  // 読んだ範囲の外の日を含む週は、週の合計が欠けるので作らない
+  const first = `${months[0]}-01`;
+  let w = mondayOf(first); if (w < first) w = addDays(w, 7);
+  for (; w < period.week; w = addDays(w, 7)) {
+    const end = addDays(w, 6), month = monthOfWeek(w);
+    if (end < from || !all.some((x) => x.date >= w && x.date <= end)) continue;
+    const near = Object.fromEntries(months.filter((m) => byMonth[m] && (m === w.slice(0, 7) || m === end.slice(0, 7))).map((m) => [m, byMonth[m]]));
+    const v = buildValues(near, F, { week: w, asOf: end, month, midMonth: true }).values;
+    let target = null;
+    if (byMonth[month]) {
+      const until = [end, monthEnd(month)].sort()[0], ds = all.filter((x) => x.date.slice(0, 7) === month && x.date <= until);
+      const sum = (f) => { const xs = ds.map(f).filter((n) => n != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
+      if (!ds.some((x) => x.worked && x.wins == null)) v.cum = sum((x) => x.wins) ?? 0;
+      v.worked = ds.filter((x) => x.worked).length;
+      for (const [k, f] of [['face', 'face'], ['inHome', 'inTalk']]) if (F.day[f]) v[k] = sum((x) => toInt(pick(x.d, F.day[f])));
+      if (F.totals.planned) v.planned = toInt(pick(byMonth[month].totals, F.totals.planned));
+      else if (hasPlanned(byMonth[month])) v.planned = countDayFlags(byMonth[month], month, F, plannedOf, null);
+      v.asOf = until;
+      target = toInt(byMonth[month].sales_target) ?? planSum(byMonth[month], month, F);
+      for (const k of Object.keys(v)) if (v[k] == null) delete v[k];
+    }
+    out.push({ week: w, month, asOf: end, values: v, target });
+  }
+  return out;
+}
+/** 予定稼働日数は月に1つの値。画面でその月のどれかの週に入れてある（空にした場合も含む）ときは、MV日報の値を足さない */
+const plannedSet = (state, tid, month) => Object.entries(state.master.metrics || {}).some(([k, m]) => k.startsWith(`${tid}|`) && monthOfWeek(k.slice(-10)) === month && isObj(m) && Object.hasOwn(m, 'planned'));
 
 /* ---------- 週次面談への反映 ---------- */
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -498,6 +564,12 @@ async function openStore(store, env, fetchImpl, now) {
   return store || (sa ? await createStore(sa, { fetchImpl, now }) : token && pid ? createStoreWithToken(token, pid, { fetchImpl }) : null);
 }
 
+/** 対象外の内訳。氏名は出さず、件数だけにする */
+function whyCounts(list) {
+  const n = (k) => list.filter((s) => s.kind === k).length, more = [['same', '同じ氏名が複数'], ['mix', '紐付けの食い違い'], ['gone', '週次面談に未登録か管理終了']].filter(([k]) => n(k)).map(([k, l]) => `／${l}：${n(k)}名`).join('');
+  return `紐付け候補なし：${n('none')}名／その月のeligible-membersに不在：${n('absent')}名${more}`;
+}
+
 /** queue があるときは、その人の分だけを取得する */
 async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log, store, queue = null }) {
   const inspect = env.INSPECT === '1', dry = env.DRY_RUN === '1';
@@ -510,6 +582,9 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   const real = jstDate(now), today = env.TARGET_DATE || real;
   if (!realDate(today) || today > real) throw new SyncError('config', 'TARGET_DATE は今日までの日付を YYYY-MM-DD で入れてください');
   const period = periodOf(today);
+  // 即時取得では過去分を読まない
+  const past = inspect || queue ? [] : recentMonths(real, backMonths(env.BACKFILL_MONTHS)), oldest = recentMonths(real, MAX_BACK_MONTHS)[0];
+  if (period.months.some((m) => m < oldest)) throw new SyncError('config', `TARGET_DATE で読めるのは、直近${MAX_BACK_MONTHS}か月分までです`);
   period.midMonth = today < real && period.asOf < monthEnd(period.month); // 月間の合計は取得した時点の値しか分からない
   const api = createApi({ headers: authHeaders(env), fetchImpl, wait });
   if (!inspect && !dry && !canRead) throw new SyncError('config', '環境変数 FIREBASE_SERVICE_ACCOUNT_JSON、または FIREBASE_ACCESS_TOKEN と FIREBASE_PROJECT_ID を設定してください');
@@ -517,7 +592,10 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
 
   const lists = {};
   for (const m of period.months) lists[m] = await api.members(m);
-  const members = [...new Map(Object.values(lists).flat().map((x) => [x.id, x])).values()];
+  const uniq = (ms) => [...new Map(ms.flatMap((m) => lists[m]).map((x) => [x.id, x])).values()];
+  const members = uniq(period.months);
+  for (const m of past) if (!lists[m]) lists[m] = await api.members(m);
+  if (past.length) log(`過去分：${past[0]}から${past[past.length - 1]}まで（${past.length}か月）`);
 
   if (inspect) {
     const p = matchPeople(people, null, members).matched[0];
@@ -534,10 +612,17 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   const targets = doc ? mergePeople(people, doc.state) : people;
   if (!targets.length) throw new SyncError('config', '集計する新人がいません。週次面談の「氏名紐付け」で登録するか、対応表の people に書いてください');
   const found = matchPeople(targets, doc ? traineesOf(doc.state) : null, members);
+  if (past.length) {
+    // 今の一覧にいない人は、過去の月の一覧でも探す（今の一覧で決まった人には影響させない）
+    const lost = found.skipped.filter((s) => s.kind === 'none' || s.kind === 'absent');
+    const again = matchPeople(lost.map((s) => s.person), doc ? traineesOf(doc.state) : null, uniq(Object.keys(lists)).filter((x) => !found.matched.some((p) => p.personId === x.id)));
+    found.matched.push(...again.matched);
+    found.skipped = found.skipped.filter((s) => !lost.includes(s)).concat(again.skipped);
+  }
   const asked = (tid) => !queue || queue.some((x) => x.tid === tid);
   const askedNames = queue && new Set(traineesOf(doc.state).filter((t) => asked(t.tid)).map((t) => normName(t.name)));
   const matched = found.matched.filter((p) => asked(p.tid)), skipped = found.skipped.filter((s) => !askedNames || askedNames.has(normName(s.name)));
-  if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名`); }
+  if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名（${whyCounts(skipped)}）`); }
   else skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
@@ -548,7 +633,9 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       const byMonth = {};
       for (const m of period.months) if (lists[m].some((x) => x.id === p.personId)) byMonth[m] = await api.monthly(p.personId, m);
       const b = buildValues(byMonth, fields, period);
-      results.push({ ...p, ...b, detail: buildDetail(byMonth, fields, period) });
+      const old = {};
+      for (const m of past) if (lists[m].some((x) => x.id === p.personId)) old[m] = byMonth[m] || await api.monthly(p.personId, m);
+      results.push({ ...p, ...b, detail: { ...buildDetail(old, fields, period), ...buildDetail(byMonth, fields, period) }, months: Object.keys(old), weeks: past.length ? buildPast(old, fields, past, period) : [] });
       const v = b.values, t = (k, u) => (v[k] == null ? '未入力' : `${v[k]}${u}`), f = (x) => (x == null ? '未算出' : x.toFixed(2));
       if (!quiet) log(`${p.appName}：今週 出勤${t('wkWorked', '日')}、獲得${t('wins', '件')}、獲得日率${f(rate2(v.winDays, v.wkWorked))}／今月 獲得${t('cum', '件')}、稼働${t('worked', '日')}、生産性${f(rate2(v.cum, v.worked))}、目標${b.target == null ? '未入力' : `${b.target}件`}`);
       if (!quiet) b.warns.forEach((w) => log(`　注意：${w}`));
@@ -566,13 +653,29 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     if (i) { await wait(1000 * i); doc = await db.read(); }
     const state = structuredClone(doc.state), live = new Set(traineesOf(state).map((t) => t.tid)), lines = [];
     let n = 0, keptCount = 0;
+    const touched = Object.fromEntries(past.map((m) => [m, new Set()]));
     for (const r of results) {
       if (!live.has(r.tid)) continue;
-      const { changed, kept } = applyValues(state, r.tid, period, r, now), detail = applyDetail(state, r.tid, r.detail, now);
+      const changed = [], kept = [], add = (x) => { changed.push(...x.changed.filter((k) => !changed.includes(k))); kept.push(...x.kept.filter((k) => !kept.includes(k))); };
+      const mvWas = state.master.mv || {};
+      for (const x of r.weeks) {
+        const values = { ...x.values };
+        if (plannedSet(state, r.tid, x.month)) delete values.planned;
+        const a = applyValues(state, r.tid, x, { values, target: x.target }, now); add(a);
+        if (a.changed.length) touched[x.week.slice(0, 7)].add(r.tid);
+      }
+      add(applyValues(state, r.tid, period, r, now));
+      const detail = applyDetail(state, r.tid, r.detail, now);
+      for (const m of r.months) { const k = `${r.tid}|${m}`, a = mvWas[k], b = (state.master.mv || {})[k]; if (!same({ d: a?.days, s: a?.sum }, { d: b?.days, s: b?.sum })) touched[m].add(r.tid); }
       if (changed.length || detail) { n++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
       if (labels(kept)) { keptCount++; lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`); }
     }
     if (quiet) lines.splice(0, lines.length, ...(n ? [`更新${dry ? '予定' : ''}：${n}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
+    // 過去分は、月ごとの人数だけを出す
+    for (const m of past) {
+      const inMonth = results.filter((r) => r.months.includes(m)).length, away = results.filter((r) => !r.months.includes(m)).map(() => ({ kind: 'absent' })).concat(skipped);
+      lines.push(`過去分 ${m}：対象者${inMonth}名／更新${dry ? '予定' : ''}${touched[m].size}名／対象外${away.length}名${away.length ? `（${whyCounts(away)}）` : ''}${failed ? `／取得失敗${failed}名` : ''}`);
+    }
     // 取り込めた人・MV日報に見つからない人・登録から外れた人の依頼を消す（見つからない人は毎朝の集計で探す）
     if (queue) settleQueue(state, queue, missed);
     else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now) };

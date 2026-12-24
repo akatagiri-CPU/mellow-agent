@@ -21,10 +21,13 @@
   /** その日を含む週の月曜 */
   const monday = (s) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
   const realToday = () => iso(new Date());
-  /** 実運用の週：空から始めた週の月曜から、今週の月曜まで */
+  /** 実運用の週：空から始めた週の月曜から、今週の月曜まで。MV日報の過去分（直近3か月まで）が入っていれば、その最初の週から */
   function realWeeks() {
     const cur = monday(realToday());
     let w = local.since && local.since <= cur ? monday(local.since) : cur;
+    const lim = new Date(w + 'T00:00'); lim.setDate(lim.getDate() - 100);
+    const min = iso(lim);
+    Object.keys(local.metrics || {}).forEach((k) => { const x = k.slice(-10); if (/^\d{4}-\d{2}-\d{2}$/.test(x) && x < w && x >= min && monday(x) === x) w = x; });
     const out = [];
     while (w <= cur && out.length < 260) { out.push(w); const d = new Date(w + 'T00:00'); d.setDate(d.getDate() + 7); w = iso(d); }
     return out;

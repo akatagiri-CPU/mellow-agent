@@ -512,7 +512,9 @@
   }
 
   /* ---------- グラフ（インラインSVG） ---------- */
-  const weeksOf = (tid, upto) => WEEKS.filter((w) => w <= upto && met(tid, w));
+  /** 推移に出す週：生産性か獲得件数がある最初の週から、見ている週まで。途中の空の週も、空のまま並べる */
+  const weeksOf = (tid, upto) => { const ws = WEEKS.filter((w) => w <= upto), i = ws.findIndex((w) => { const m = met(tid, w) || {}; return num(m.prod) || num(m.wins); }); return i < 0 ? [] : ws.slice(i); };
+  const NOSTD = '基準未設定（月間目標と基準で予定稼働日数を入力）';
   function trendText(tid, w, ws) {
     const v = ws.map((x) => (met(tid, x) || {}).prod).filter(num);
     const std = stdOf(tid, w);
@@ -1632,34 +1634,40 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     if (!ws.length) return `<div class="pad"><p class="empty-note">日報の数字がまだありません。</p></div>`;
     // 生産性の折れ線
     const W0 = 1000, H0 = 190, L = 48, R = 40;
-    const pv = ws.map((x) => met(t.id, x).prod);
+    const pv = ws.map((x) => (met(t.id, x) || {}).prod);
     const vs = pv.filter(num).concat(std != null ? [std] : []);
-    const lo = Math.max(0, Math.min(...vs) - 0.06), hi = Math.max(...vs) + 0.06;
+    const lo = vs.length ? Math.max(0, Math.min(...vs) - 0.06) : 0, hi = vs.length ? Math.max(...vs) + 0.06 : 1;
+    const every = (n) => { const s = Math.ceil(ws.length / n); return (i) => (ws.length - 1 - i) % s === 0; }, xl1 = every(16), xl2 = every(12); // 週が多いときは日付を間引く（右端の週は必ず出す）
     const X = (i) => L + (ws.length === 1 ? (W0 - L - R) / 2 : (i * (W0 - L - R)) / (ws.length - 1));
     const Y = (y) => 150 - ((y - lo) / (hi - lo)) * 120;
-    const pts = pv.map((y, i) => (num(y) ? [X(i), Y(y), y, ws[i]] : null)).filter(Boolean);
-    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-    const area = pts.length ? line + `L${pts[pts.length - 1][0].toFixed(1)} 150L${pts[0][0].toFixed(1)} 150Z` : '';
-    const svg1 = `<svg class="lc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="生産性の推移">${area ? `<path class="ar" d="${area}"/>` : ''}${std != null ? `<line class="sd" x1="${L}" x2="${W0 - R}" y1="${Y(std).toFixed(1)}" y2="${Y(std).toFixed(1)}"/><text class="sdl" x="${W0 - R}" y="${(Y(std) - 6).toFixed(1)}" text-anchor="end">基準 ${std.toFixed(2)}</text>` : ''}<path class="ln" d="${line}"/>${pts.map((p, i) => `<g class="pt"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}"${i === pts.length - 1 ? ' class="last"' : ''}/><text x="${p[0].toFixed(1)}" y="${(p[1] - 12).toFixed(1)}" text-anchor="middle"${i === pts.length - 1 ? ' class="b"' : ''}>${p[2].toFixed(2)}</text><title>${md(p[3])}の週 生産性 ${p[2].toFixed(2)}</title></g>`).join('')}${ws.map((x, i) => `<text class="xl" x="${X(i).toFixed(1)}" y="180" text-anchor="middle">${md(x)}</text>`).join('')}</svg>`;
+    const pts = pv.map((y, i) => (num(y) ? [X(i), Y(y), y, ws[i], i] : null)).filter(Boolean);
+    // 空の週では線をつながない
+    const segs = pts.reduce((a, p) => { const g = a[a.length - 1]; if (g && g[g.length - 1][4] === p[4] - 1) g.push(p); else a.push([p]); return a; }, []);
+    const path = (g) => g.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+    const line = segs.map(path).join(''), area = segs.map((g) => path(g) + `L${g[g.length - 1][0].toFixed(1)} 150L${g[0][0].toFixed(1)} 150Z`).join('');
+    const svg1 = `<svg class="lc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="生産性の推移">${area ? `<path class="ar" d="${area}"/>` : ''}${std != null ? `<line class="sd" x1="${L}" x2="${W0 - R}" y1="${Y(std).toFixed(1)}" y2="${Y(std).toFixed(1)}"/><text class="sdl" x="${W0 - R}" y="${(Y(std) - 6).toFixed(1)}" text-anchor="end">基準 ${std.toFixed(2)}</text>` : ''}<path class="ln" d="${line}"/>${pts.map((p, i) => `<g class="pt"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}"${i === pts.length - 1 ? ' class="last"' : ''}/><text x="${p[0].toFixed(1)}" y="${(p[1] - 12).toFixed(1)}" text-anchor="middle"${i === pts.length - 1 ? ' class="b"' : ''}>${p[2].toFixed(2)}</text><title>${md(p[3])}の週 生産性 ${p[2].toFixed(2)}</title></g>`).join('')}${ws.map((x, i) => (xl1(i) ? `<text class="xl" x="${X(i).toFixed(1)}" y="180" text-anchor="middle">${md(x)}</text>` : '')).join('')}</svg>`;
     // 下がった週と、その後の流れ
-    let cap = std != null ? `点線は基準 ${std.toFixed(2)}。` : '';
-    const v = pts.map((p) => p[2]);
+    let cap = std != null ? `点線は${mLabel(monthOf(w))}の基準 ${std.toFixed(2)}。` : `${NOSTD}　`;
+    const last = segs[segs.length - 1] || [], v = last.map((p) => p[2]); // 空の週をまたいで「続けて」とは数えない
     let up = 0; for (let i = v.length - 1; i > 0 && v[i] > v[i - 1]; i--) up++;
     const dip = v.length - 1 - up;
-    cap += up >= 2 && dip > 0 ? `${md(pts[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(t.id, w, ws);
+    cap += up >= 2 && dip > 0 ? `${md(last[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(t.id, w, last.map((p) => p[3]));
     // 週ごとの獲得件数
-    const wv = ws.map((x) => { const y = met(t.id, x).wins; return num(y) ? int(y) : null; });
-    const tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null, pace = tg != null ? int(tg / 4) : null;
-    const bmax = Math.max(1, ...wv.filter(num), pace || 0) * 1.25;
-    const BW = 520, BH = 170, bl = 40, bw = Math.min(34, (BW - bl - 20) / ws.length - 12);
+    const wv = ws.map((x) => { const y = (met(t.id, x) || {}).wins; return num(y) ? int(y) : null; });
+    const paceOf = (x) => { const g = tgOf(t.id, x); return num(g) ? int(int(g) / 4) : null; };
+    // 目標ペースは月ごとの月間目標から出す。目標が無い月には線を引かない
+    const pc = ws.map(paceOf), runs = pc.reduce((a, p, i) => { const g = a[a.length - 1]; if (g && g.p === p) g.to = i; else a.push({ p, from: i, to: i }); return a; }, []).filter((g) => g.p != null);
+    const mos = [...new Set(ws.map(monthOf))].map((m) => [m, DS.target(t.id, m)]).filter(([, g]) => num(g));
+    const bmax = Math.max(1, ...wv.filter(num), ...pc.filter(num)) * 1.25;
+    const BW = 520, BH = 170, bl = 40, slot = (BW - bl - 20) / ws.length, bw = Math.min(34, Math.max(slot - 12, slot * 0.6));
     const BX = (i) => bl + ((i + 0.5) * (BW - bl - 20)) / ws.length, BY = (y) => 140 - (y / bmax) * 110;
-    const svg2 = `<svg class="bc" viewBox="0 0 ${BW} ${BH}" role="img" aria-label="週ごとの獲得件数">${pace != null ? `<line class="pc" x1="${bl}" x2="${BW - 20}" y1="${BY(pace).toFixed(1)}" y2="${BY(pace).toFixed(1)}"/><text class="pcl" x="${bl}" y="${(BY(pace) - 6).toFixed(1)}">目標ペース 週${pace}件</text>` : ''}${wv.map((y, i) => `<g class="bar"><rect x="${(BX(i) - bw / 2).toFixed(1)}" y="${BY(y || 0).toFixed(1)}" width="${bw.toFixed(1)}" height="${(140 - BY(y || 0)).toFixed(1)}" rx="3"${i === ws.length - 1 ? ' class="cur"' : ''}/><text x="${BX(i).toFixed(1)}" y="${(BY(y || 0) - 6).toFixed(1)}" text-anchor="middle">${num(y) ? y : ''}</text><text class="xl" x="${BX(i).toFixed(1)}" y="160" text-anchor="middle">${md(ws[i])}</text><title>${md(ws[i])}の週 獲得 ${num(y) ? y + '件' : '未入力'}</title></g>`).join('')}</svg>`;
+    const svg2 = `<svg class="bc" viewBox="0 0 ${BW} ${BH}" role="img" aria-label="週ごとの獲得件数">${runs.map((g, i) => { const y = BY(g.p), x1 = bl + g.from * slot; return `<line class="pc" x1="${x1.toFixed(1)}" x2="${(bl + (g.to + 1) * slot).toFixed(1)}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/>${i ? '' : `<text class="pcl" x="${bl}" y="14">目標ペース ${runs.length > 1 ? '月ごとの線' : `週${g.p}件`}</text>`}`; }).join('')}${wv.map((y, i) => `<g class="bar"><rect x="${(BX(i) - bw / 2).toFixed(1)}" y="${BY(y || 0).toFixed(1)}" width="${bw.toFixed(1)}" height="${(140 - BY(y || 0)).toFixed(1)}" rx="3"${i === ws.length - 1 ? ' class="cur"' : ''}/><text x="${BX(i).toFixed(1)}" y="${(BY(y || 0) - 6).toFixed(1)}" text-anchor="middle">${num(y) ? y : ''}</text>${xl2(i) ? `<text class="xl" x="${BX(i).toFixed(1)}" y="160" text-anchor="middle">${md(ws[i])}</text>` : ''}<title>${md(ws[i])}の週 獲得 ${num(y) ? y + '件' : '未入力'}</title></g>`).join('')}</svg>`;
     // 約束の達成
     const pws = ws.filter((x) => x < w && promsOf(t.id, x).length);
     const ach = pws.map((x) => `<div class="ar2"><b>${md(x)}の週</b><span class="dots lg">${promsOf(t.id, x).map((p) => { const r = resOf(p); return `<i class="dot ${r ? r.v : 'none'}" title="${esc(p.what)}：${r ? EXEC[r.v] : '未入力'}"></i>`; }).join('')}</span></div>`).join('');
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
 <div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}</div>
-<div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${tg != null ? `目標${tg}件の月は、週${pace}件ほどが目安です` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
+<div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${mos.length ? `週の目安（月間目標 ÷ 4）：${mos.map(([m, g]) => `${mLabel(m)} ${int(int(g) / 4)}件（目標${int(g)}件）`).join('、')}` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
 <div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>${monthCal(t, w)}`;
   }
 
