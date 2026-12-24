@@ -1075,7 +1075,8 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none!impor
 .mvpl.off{border-color:var(--line);background:#f7f9fc;color:var(--mut)}.mvpl ~ .why{margin-left:0}
 .mvtag{font-style:normal;font-size:11.5px;color:var(--navy);background:var(--navy2);border-radius:999px;padding:1px 10px}
 .now .sec.mv{margin-top:0}
-.kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin-top:10px}
+/* 率を2つ並べる「商談」「契約」と、文字の長い「月間生産性」は幅を広めに取る */
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,69fr)) minmax(0,88fr) repeat(3,minmax(0,69fr)) minmax(0,126fr) minmax(0,120fr);gap:8px;margin-top:10px}
 .kp{border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:#fff;display:flex;flex-direction:column;line-height:1.4;overflow:hidden}
 .kp>span{letter-spacing:-.02em;font-size:11.5px;color:#4a5768;white-space:nowrap}.kp b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}.kp small{font-size:11.5px;color:var(--mut);white-space:nowrap}
 .kp b .na{font-size:13px}.kp.hi{border-color:#a9c6ea;background:#eef6ff}.kp.hi b{color:var(--navy)}
@@ -1127,7 +1128,7 @@ html.noscroll{overflow:hidden}
   .t-now .fblk{margin-top:12px;padding:7px 12px}.t-now .fblk ul{margin-top:2px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.t-now .fblk li{flex-wrap:nowrap}.t-now .fblk li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t-now .fblk .fj{white-space:nowrap;flex:none;min-height:24px}
   .t-now .fblk + .foot{margin-top:8px;padding-top:8px}
 }
-@media (max-width:1100px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:1260px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.kp:nth-child(n+7) small{white-space:normal}}
 @media (min-width:821px) and (max-width:1439px){.cmp[data-k^="wkn_"] .cmpb{padding:2px 0 8px}.kpis{gap:6px}.kp{padding:6px 7px}.kp span,.kp small{font-size:11px}.kp b{font-size:16px}.mvp{height:190px}.mvt th,.mvt td{padding:4px 6px}.mvt{font-size:12px}}
 @media (max-width:820px){
   .side{grid-template-columns:max-content max-content minmax(0,1fr);gap:4px 8px;padding:4px 10px 6px}
@@ -1139,7 +1140,7 @@ html.noscroll{overflow:hidden}
   .cmp[data-k^="wkn_"] .cmpb{padding:2px 0 8px}
   .mvpl{margin-left:0;font-size:11.5px;order:3}.bh .bti{flex:1 1 60%}
   .mvp{height:262px}.mvgoal{position:sticky;left:0;width:calc(100vw - 84px)}.spr>.spa{flex:1 1 100%}
-  .kpis{gap:6px;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:104px;overflow-x:auto;padding-bottom:4px}
+  .kpis{gap:6px;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:104px 104px 104px 104px 104px 104px 138px 134px;overflow-x:auto;padding-bottom:4px}
   .spr{flex-wrap:wrap;white-space:normal}.spi{gap:8px}.spi input{height:40px;width:42px;font-size:16px}
   .mvtabs{flex-wrap:wrap}.mvtabs [role="tablist"]{max-width:100%}.mvtabs [role="tab"]{min-height:40px;padding:5px 10px}.mvbig{min-height:40px;margin-left:auto}
   .mvt.day th:first-child,.mvmb .mvt th:first-child,.mvt tbody th{position:sticky;left:0;background:#f7f9fc;z-index:1}.mvt thead th:first-child{z-index:2;left:0}

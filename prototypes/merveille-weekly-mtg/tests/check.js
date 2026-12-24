@@ -1743,22 +1743,29 @@ async function weekReport(b, width) {
     const sum = { visits: 3231, face: 812, main: 284, inTalk: 44, outTalk: 26, inDeal: 9, outDeal: 1, rest: 8, fcWd: 14 }, N = window.MV.nippo;
     const o = N.calc({ month: '2026-12', week: '2026-12-21', entry: { asOf: '2026-12-23', days, sum }, rows: N.rowsOf({ days }, '2026-12'), target: 20 });
     const d = document.createElement('div'); d.innerHTML = N.section({ o, sup: { work: 4, talk: 12, wins: 3 }, tid: 'x', tag: '' });
+    const small = (el) => [...el.querySelectorAll('.kp')].slice(6).map((e) => [...e.children].map((c) => c.textContent).join(' ')), kp = small(d);
+    const rates = [{ main: 0, inTalk: 0, outTalk: 0, inDeal: 0, outDeal: 0 }, { main: 20, inTalk: 4, inDeal: 1 }, { main: 20, inTalk: 0, outTalk: 2, inDeal: 0, outDeal: 1 }, { main: null }].map((x) => { const e = document.createElement('div'); e.innerHTML = N.section({ o: Object.assign({}, o, { inTalk: null, outTalk: null, inDeal: null, outDeal: null }, x), sup: {}, tid: 'x', tag: '' }); return [...e.querySelectorAll('.kp small')].slice(6).map((c) => c.textContent).join(); });
     const past = N.calc({ month: '2026-12', week: '2026-12-07', entry: { asOf: '2026-12-23', days, sum }, rows: N.rowsOf({ days }, '2026-12'), target: 20 });
     const none = N.calc({ month: '2026-12', week: '2026-12-21', entry: null, rows: [], target: null });
     const o17 = N.calc({ month: '2026-12', week: '2026-12-21', entry: { asOf: '2026-12-23', days: [], sum: { work: 17, wins: 10 } }, rows: [], target: 20 });
-    return { s: N.support(o17, { wins: 3 }), old: N.support(o17, { work: 30, talk: 99, wins: 3 }), zero: N.support(Object.assign({}, o17, { work: 0 }), { wins: 3 }), blank: N.support(Object.assign({}, o17, { work: null }), { wins: 3 }), t: d.textContent.replace(/\s+/g, ' '), past: [past.work, past.wins, past.visits], none: [none.work, none.wins, none.prod], over: N.support(o, { wins: 11 }).err };
+    return { s: N.support(o17, { wins: 3 }), old: N.support(o17, { work: 30, talk: 99, wins: 3 }), zero: N.support(Object.assign({}, o17, { work: 0 }), { wins: 3 }), blank: N.support(Object.assign({}, o17, { work: null }), { wins: 3 }), t: d.textContent.replace(/\s+/g, ' '), past: [past.work, past.wins, past.visits], kp, rates, none: [none.work, none.wins, none.prod], over: N.support(o, { wins: 11 }).err };
   });
   ok('サポートありの自動計算は全体の稼働日数で割る（17日・10件・サポート3件：単独獲得7件・単独率70%・単独生産性0.41・サポート生産性0.18）', calc.s.solo === 7 && calc.s.ratio === 70 && calc.s.sp === 0.41 && calc.s.ap === 0.18);
   ok('以前の稼働・商談が残っていてもエラーにせず、同じ結果になる', JSON.stringify(calc.old) === JSON.stringify(calc.s));
   ok('全体の稼働日数が0か未取得なら、生産性だけ未算出', [calc.zero, calc.blank].every((x) => x.solo === 7 && x.ratio === 70 && x.sp === null && x.ap === null));
   ok('サポートありの入力欄は獲得の1つだけ', (await pg.locator('.spr input').count()) === 1 && (await pg.locator('.spr [data-sup="wins"]').count()) === 1);
   ok('転換率・合算予実・1日目標目安がイメージの数字と合う', ['25.13%', '34.98%', '15.49%', '9.15%', '20.45%', '3.85%', '合算予実 14件', '残獲得 10件', '訪問 404回 / 総対面 102回 / 主権対面 36回 / 商談 9件 / 契約 2件'].every((x) => calc.t.includes(x)));
+  ok('主要数値の「商談」「契約」は宅内と宅外の率を出し、合計・残獲得は出さない', calc.kp.join('|') === '商談（内/外） 44 / 26 率 15.49% / 9.15%|契約（内/外） 9 / 1 率 20.45% / 3.85%');
+  ok('率の分母が0か未取得の側だけ「-」になる（両方なら「率 - / -」）', calc.rates.join('|') === '率 - / -,率 - / -|率 20.00% / -,率 25.00% / -|率 0.00% / 10.00%,率 - / 50.00%|率 - / -,率 - / -');
   ok('前の週を見るときは、その週までの日別だけで計算する。無い数字は0にしない', calc.past.join() === '13,10,' && calc.none.every((x) => x === null) && calc.over.includes('超えています'));
   // 廃止した取り込みと、左上の表示
   ok('日報の貼り付けと「日報を取り込む」が無い', !(await H.has('日報を取り込む')) && !(await H.has('日報から取り込む')) && (await pg.locator('#impta').count()) === 0);
   ok('左上に「人を追加」「氏名紐付け」と連携状態', (await pg.locator('.side .addrow button').allInnerTexts()).join() === '人を追加,氏名紐付け' && (await pg.locator('#mvst').innerText()).includes('MV日報'));
   // 上段
   ok('主要数値が8枚、1段の横並び', await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp')]; return a.length === 8 && a.every((e) => e.offsetTop === a[0].offsetTop); }) && (await pg.locator('.kp span').allInnerTexts()).join() === '稼働日数,獲得合計,月間生産性,訪問,総対面,主権対面,商談（内/外）,契約（内/外）');
+  const rt = await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp small')].slice(6).map((e) => e.textContent.replace('率 ', '').split(' / ')), b = [...document.querySelectorAll('#mvp_act tbody tr')[2].cells].slice(4).map((e) => e.textContent); return [a.flat().join(), b.join()]; });
+  ok(`「商談」「契約」の率は、下の表の転換率の行と同じ（${rt[0]}）`, rt[0] === rt[1] && rt[0].split(',').length === 4);
+  ok('長い率（100.00% / 33.33%）でも1行で、カードの外に切れない', await pg.evaluate(() => { const s = [...document.querySelectorAll('.kp small')].slice(6), t = s.map((e) => e.textContent); s.forEach((e) => { e.textContent = '率 100.00% / 33.33%'; }); const r = s.every((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right - 1 && e.offsetHeight < 20; }); s.forEach((e, i) => { e.textContent = t[i]; }); return r; }));
   ok('主要数値と入力欄が枠からはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.kp b, .kp small, .kp span')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') && document.querySelector('.spr').scrollWidth <= document.querySelector('.spr').clientWidth + 1));
   const put = async (k, v) => { await pg.fill(`[data-sup="${k}"]`, v); await H.blur(); };
   await put('wins', '1');
