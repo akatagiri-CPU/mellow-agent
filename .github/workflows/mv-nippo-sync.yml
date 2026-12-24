@@ -9,6 +9,11 @@ on:
         description: '書き込まずに確認するだけ（DRY_RUN）'
         type: boolean
         default: false
+      backfill_months:
+        description: '過去分も取り込む月数（今月を含む直近の月数。0は取り込まない、上限3）'
+        type: choice
+        options: ['0', '1', '2', '3']
+        default: '0'
 
 permissions:
   contents: read
@@ -63,6 +68,7 @@ jobs:
           MV_NIPPO_STATE_FILE: ${{ runner.temp }}/mv-auth-notice.json
           MV_NIPPO_QUIET_LOGS: '1'
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          BACKFILL_MONTHS: ${{ inputs.backfill_months || '0' }}
         run: node prototypes/merveille-weekly-mtg/scripts/sync-mv-nippo.mjs
 
       - name: 一時ファイルを消す

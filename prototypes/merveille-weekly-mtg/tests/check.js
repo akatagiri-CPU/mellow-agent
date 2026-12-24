@@ -9,7 +9,7 @@
  *  3) 持ち越しの自動化、期限超過ラベルの数、確定（未入力があると確定できない）
  *  4) 通常の人の箱：数字が先、月間累計の表示、約束を開いて書ける、結果が未入力でも確定できる
  *  5) 前週の約束があるのに「なし」と出ない、「施策」の言葉が出ない
- *  6) 自動判定、個人の基準値、全員の基準値、手動区分の優先、値が無いときの扱い
+ *  6) 自動判定、個人の基準値、手動区分の優先、値が無いときの扱い
  *  7) メモ（ログイン中の人の氏名で書く。今週の面談の右横で書き、過去の週で読める）
  *  8) 管理終了と取り消し、管理終了の一覧から開いて管理に戻す
  *  9) 以前の保存形式（v1）からの移行で、約束・結果・メモ・管理終了を失わない
@@ -56,11 +56,14 @@ const errs = [];
 
 /** 週報ページの閉じてある欄（details.cmp）を開いておく。中の欄を調べる試験で使う */
 const OPEN_ALL = () => new MutationObserver(() => document.querySelectorAll('details.cmp:not([open])').forEach((d) => { d.open = true; })).observe(document, { childList: true, subtree: true });
+/** 左枠の折りたたみ（絞り込み・追加と箱の整理・管理メニュー）を開いた状態で始める。閉じた状態は sideUi で確かめる */
+const OPEN_SIDE = () => { try { const k = 'merveille-weekly-mtg:side'; if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ w: 272, open: { filter: 1, add: 1, admin: 1 } })); } catch (e) { /* 保存できない場所では何もしない */ } };
 async function open(b, width, tag, hash = '', o = {}) {
   const mobile = width < 500;
   const ctx = await b.newContext({ locale: 'ja-JP', viewport: { width, height: mobile ? 844 : 900 }, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
   const pg = await ctx.newPage();
   if (!o.closed) await pg.addInitScript(OPEN_ALL);
+  if (!o.sideClosed) await pg.addInitScript(OPEN_SIDE);
   pg.on('pageerror', (e) => errs.push(`[${tag}] ${e.message}`));
   await pg.goto(BASE + hash);
   await pg.waitForTimeout(200);
@@ -76,7 +79,7 @@ async function open(b, width, tag, hash = '', o = {}) {
     if (mobile) { const v = await pg.locator('.psel option', { hasText: name }).first().getAttribute('value'); await pg.selectOption('.psel select', v); await H.w(200); }
     else { await H.openBox(name); await H.click('.pp', name); }
   };
-  /** 左の一覧の箱（課ごと・担当ごと）は閉じて始まるので、その人の入っている箱を開く */
+  /** 左の一覧で、その人の入っている箱が閉じていれば開く */
   H.openBox = async (name) => { await pg.evaluate((n) => { const a = [...document.querySelectorAll('.plist .pp')].find((x) => x.textContent.includes(n)); const s = a && a.closest('.pgx'); if (s && !s.classList.contains('open') && !s.classList.contains('qopen')) s.querySelector(':is(.gcbtn, button.gbt)').click(); }, name); await H.w(); };
   H.openAll = async () => { await pg.evaluate(() => document.querySelectorAll('.plist .pgx:not(.open):not(.qopen) :is(.gcbtn, button.gbt)').forEach((b) => b.click())); await H.w(); };
   H.boxName = async () => (await pg.locator('.bh h1').innerText()).split('\n')[0].replace(/(重点|要注意|通常|管理終了)$/, '').trim();
@@ -186,7 +189,7 @@ async function page(b, { width = 1280, user = '', login = '', name = '', tag, ct
   const ctx = c0 || await b.newContext({ locale: 'ja-JP', viewport: { width, height: mobile ? 844 : 900 }, ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
   if (!c0) await fakeSdk(ctx);
   const pg = await ctx.newPage();
-  await pg.addInitScript(OPEN_ALL);
+  await pg.addInitScript(OPEN_ALL); await pg.addInitScript(OPEN_SIDE);
   pg.on('pageerror', (e) => errs.push(`[${tag}] ${e.message}`));
   await pg.addInitScript(([u, l, n]) => { if (!sessionStorage.getItem('__fakeInit')) { sessionStorage.setItem('__fakeInit', '1'); sessionStorage.setItem('__fakeUser', u); sessionStorage.setItem('__fakeLogin', l); sessionStorage.setItem('__fakeName', n); } }, [user, login, name]);
   return { ctx, pg };
@@ -444,7 +447,7 @@ async function skeleton(b, width) {
   const mobile = width < 500;
   ok('最初の人は重点の藤井', (await H.boxName()) === '藤井 蓮');
   if (!mobile) {
-    ok('面談する人 4名・通常 4名', (await pg.locator('.plist .psum').innerText()).replace(/\s/g, '') === '面談する人4名通常4名');
+    ok('面談する人 4名・通常 4名', (await pg.locator('.plist .psum p').innerText()).replace(/\s/g, '') === '面談する人4名通常4名');
     const dots = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => a.querySelector('.dot').className.split(' ')[1]));
     ok('色点の並び（重点・要注意3・通常4）', dots.join(',') === 'focus,watch,watch,watch,normal,normal,normal,normal');
     const gaps = await pg.locator('.plist .pp .gp').allInnerTexts();
@@ -457,8 +460,7 @@ async function skeleton(b, width) {
     ok('管理者のスマホ：5つのタブが1行（「管理終了」が折り返さない）', tb.one && tb.nowrap);
     ok(`管理者のスマホ：上部がコンパクト（人を選ぶ・週・ボタンの高さ ${Math.round(tb.side)}px）`, tb.side <= 200);
   }
-  const fcCard = (await pg.locator('.cards3 .nc').first().innerText()).replace(/\s+/g, ' ');
-  ok('着地予測は整数（藤井 6 / 目標 10件、目標との差 -4件）', (await pg.locator('.cards3 .big').first().innerText()) === '6' && fcCard.includes('/ 目標 10件') && fcCard.includes('目標との差 -4件'));
+  ok('旧い数値欄（今週の数値と推移・数値を編集・今月の数字・月間カレンダー）は今週の面談に出ない', await pg.evaluate(() => !document.querySelector('.cards3, .gauge, .mnum, .numh, #numedp, #calp, #mcal, [data-k^="wkn_"]') && !/今週の数値|数値を編集|今月の数字|月間カレンダー/.test(document.querySelector('.now').textContent)));
   ok('進み具合 4人中1人目', (await pg.locator('#progtxt').innerText()) === '面談 4人中1人目' && (await pg.locator('.bars i').count()) === 4 && (await pg.locator('.bars i.on').count()) === 1);
   await pg.evaluate(() => { window.__mark = 1; });
   await H.click('.tnav .btn:not(.sec)');
@@ -483,7 +485,7 @@ async function skeleton(b, width) {
   await H.tab('推移');
   await H.person('土屋 莉子');
   ok('人を変えてもタブはそのまま', (await pg.locator('.tabs a.on').innerText()) === '推移' && (await H.boxName()) === '土屋 莉子');
-  ok('推移：折れ線・棒・約束の達成', (await pg.locator('svg.lc .pt').count()) === 8 && (await pg.locator('svg.bc .bar').count()) === 8 && (await has('約束の達成')) && (await has('基準 0.50')));
+  ok('推移：折れ線・棒・約束の達成', (await pg.locator('svg.lc .pt').count()) === 8 && (await pg.locator('svg.bc .bar').count()) === 8 && (await has('約束の達成')) && (await has('基準 0.59')));
   await H.click('.trend .rseg button', '4週');
   ok('推移：4週に切り替わる', (await pg.locator('svg.lc .pt').count()) === 4);
   await H.click('.trend .rseg button', '入社から');
@@ -580,9 +582,6 @@ async function weekly(b, width) {
   // 通常の人の箱
   await H.person('岡 美月');
   ok('通常のバッジと理由', (await pg.locator('.bh .bd.normal').count()) === 1 && (await has('生産性・着地予測ともに基準を満たしています')));
-  ok('通常は着地ゲージと生産性のバーが緑', (await pg.locator('.gauge.g').count()) === 1 && (await pg.locator('.pbar.g').count()) === 1);
-  const mn = await pg.locator('.mnum').innerText();
-  ok('実績は「月間累計」と「何日までの日報から」を添える', mn.includes('今月の獲得件数') && mn.includes('月間累計') && mn.includes('12/13までの日報から') && mn.includes('実稼働日数') && mn.includes('予定稼働日数') && mn.includes('対面件数') && mn.includes('宅内商談件数'));
   ok('通常の人は、約束と課題の5つの欄に「任意」と出る', (await pg.locator('.t-now .sh h3 .opt').allInnerTexts()).join() === '任意,任意,任意,任意,任意');
   ok('前週の約束がない人は「前週の約束はありません。」', (await pg.locator('#lastsec').innerText()).includes('前週の約束はありません。'));
   await H.click('#promsec .emptyrow');
@@ -619,11 +618,11 @@ async function judge(b, width) {
   await per.fill('0.7'); await per.press('Enter'); await H.w(250);
   ok('この人だけの基準値0.7で要注意（生産性が基準未満）', (await pg.locator('.bh .bd.watch').count()) === 1 && (await pg.locator('.bh .why').innerText()) === '生産性が基準未満のため要注意');
   ok('区分の決まり方：基準 0.70 未満', (await pg.locator('.rule').innerText()).includes('基準 0.70 未満'));
-  if (width >= 500) ok('人物リストで面談する人に移る（5名）', (await pg.locator('.plist .psum').innerText()).replace(/\s/g, '').startsWith('面談する人5名'));
+  if (width >= 500) ok('人物リストで面談する人に移る（5名）', (await pg.locator('.plist .psum p').innerText()).replace(/\s/g, '').startsWith('面談する人5名'));
   ok('変更の記録に残る', (await pg.locator('.log').innerText()).includes('この人だけの基準値を0.7に変更'));
   const per2 = pg.locator('[data-b="master.pstd.per.t24"]');
   await per2.fill(''); await per2.press('Enter'); await H.w(250);
-  ok('空欄にすると共通の基準値に戻り通常', (await pg.locator('.bh .bd.normal').count()) === 1);
+  ok('空欄にすると自動計算の基準値（11件 ÷ 17日 = 0.65）に戻り通常', (await pg.locator('.bh .bd.normal').count()) === 1);
   // 件数は整数だけ
   const tgI = pg.locator('[data-b="master.targets.t24|2026-12"]');
   ok('月間目標の入力は step=1', (await tgI.getAttribute('step')) === '1');
@@ -640,9 +639,6 @@ async function judge(b, width) {
   const tg = pg.locator('[data-b="master.targets.t24|2026-12"]');
   await tg.fill(''); await tg.press('Enter'); await H.w(250);
   ok('月間目標が空なら0とせず「未入力」、要注意', (await pg.locator('.bh .why').innerText()) === '月間目標が未入力のため要注意' && (await pg.locator('.rule').innerText()).includes('月間目標が未入力'));
-  await H.tab('今週の面談');
-  ok('今週の面談でも「目標 未入力」「差は出せません」', (await pg.locator('.cards3').innerText()).includes('目標 未入力') && (await pg.locator('.cards3').innerText()).includes('差は出せません'));
-  await H.tab('基本情報');
   const tg2 = pg.locator('[data-b="master.targets.t24|2026-12"]');
   await tg2.fill('11'); await tg2.press('Enter'); await H.w(250);
   ok('目標を戻すと通常', (await pg.locator('.bh .bd.normal').count()) === 1);
@@ -659,21 +655,17 @@ async function judge(b, width) {
   await H.click('.info .rseg button', '自動判定に従う');
   ok('自動判定に従うに戻すと要注意', (await pg.locator('.bh .bd.watch').count()) === 1 && (await pg.locator('.info .rseg button.on').innerText()) === '自動判定に従う');
 
-  // 全員の基準値（月間目標の画面）
+  // 月間目標と基準の画面：基準値は 月間目標 ÷ 予定稼働日数 の自動計算
   await H.go('#targets');
-  ok('月間目標と基準の画面', (await has('生産性の基準値（全員）')) && (await pg.locator('.tr2').count()) === 8);
-  const def = pg.locator('[data-b="master.pstd.def"]');
-  await def.fill('0.56'); await def.press('Enter'); await H.w(250);
-  const rowNk = pg.locator('.tr2', { hasText: '中野 葵' });
-  ok('全員の基準値0.56で中野（0.55）が要注意', (await rowNk.locator('.bd.watch').count()) === 1);
+  ok('月間目標と基準の画面。全員共通の基準値の欄は無い', (await pg.locator('.tr2').count()) === 8 && !(await has('生産性の基準値（全員）')) && (await pg.locator('[data-b="master.pstd.def"]').count()) === 0);
   const perO = pg.locator('[data-b="master.pstd.per.t15"]');
   await perO.fill('0.8'); await perO.press('Enter'); await H.w(250);
-  ok('個人の値（小田0.8）が共通の値より優先', (await pg.locator('.tr2', { hasText: '小田 湊' }).locator('.bd.watch').count()) === 1 && (await pg.locator('.tr2', { hasText: '佐伯 陽' }).locator('.bd.normal').count()) === 1);
+  ok('個人の値（小田0.8）が自動計算より優先', (await pg.locator('.tr2', { hasText: '小田 湊' }).locator('.bd.watch').count()) === 1 && (await pg.locator('.tr2', { hasText: '佐伯 陽' }).locator('.bd.normal').count()) === 1);
   const tgS = pg.locator('.tr2', { hasText: '佐伯 陽' }).locator('input.tg');
   await tgS.fill('12'); await tgS.press('Enter'); await H.w(250);
   ok('月間目標を上げると佐伯が要注意（着地予測が目標未満）', (await pg.locator('.tr2', { hasText: '佐伯 陽' }).locator('.bd.watch').count()) === 1);
   await H.go('#p/t25/now');
-  ok('箱にもすぐ反映', (await pg.locator('.bh .why').innerText()) === '着地予測が目標未満のため要注意');
+  ok('箱にもすぐ反映（基準値も 12件 ÷ 17日 = 0.71 に上がる）', (await pg.locator('.bh .why').innerText()) === '生産性が基準未満、着地予測が目標未満のため要注意');
   await H.ctx.close();
 }
 
@@ -727,7 +719,7 @@ async function ending(b, width) {
   ok('終了の直前に確認を出す', (await pg.locator('.modal').count()) === 1);
   await H.click('.modal .btn', '終了する');
   ok('管理終了の一覧に移り、土屋が載る', (await pg.locator('.er2', { hasText: '土屋 莉子' }).count()) === 1 && (await pg.locator('.er2').innerText()).includes('独り立ち'));
-  if (width >= 500) ok('人物リストから外れる（面談する人 3名）', (await pg.locator('.plist .psum').innerText()).replace(/\s/g, '').startsWith('面談する人3名') && (await pg.locator('.pp', { hasText: '土屋' }).count()) === 0);
+  if (width >= 500) ok('人物リストから外れる（面談する人 3名）', (await pg.locator('.plist .psum p').innerText()).replace(/\s/g, '').startsWith('面談する人3名') && (await pg.locator('.pp', { hasText: '土屋' }).count()) === 0);
   else ok('人を選ぶ切り替えから外れる', (await pg.locator('.psel option', { hasText: '土屋' }).count()) === 0);
   await H.click('#toast button', '取り消す');
   ok('通知から取り消せる', (await pg.locator('.er2').count()) === 0);
@@ -994,7 +986,7 @@ async function review(b, width) {
   ok('検証が済むと残りから外れる', (await pg.locator('.vsec').count()) === 0);
   // 今週の分析：管理者の事前記入とMTGメモ
   await H.person('土屋 莉子');
-  ok('面談の流れ：実績、今週の数値、先週の約束、課題・解決策と教育担当者の振り返り（PCは横並び）、今週の約束、共有事項、確定の順', await pg.evaluate(() => { const y = (q) => document.querySelector('.nm ' + q).getBoundingClientRect().top, ids = ['.kpis', '.cards3', '#lastsec', '#anasec', '#promsec', '#sharesec', '.foot'].map(y); return ids.every((v, i) => !i || v > ids[i - 1]) && (innerWidth > 820 ? Math.abs(y('#anasec') - y('#reflsec')) < 2 : y('#reflsec') > y('#anasec') && y('#reflsec') < y('#promsec')); }));
+  ok('面談の流れ：実績、先週の約束、課題・解決策と教育担当者の振り返り（PCは横並び）、今週の約束、共有事項、確定の順', await pg.evaluate(() => { const y = (q) => document.querySelector('.nm ' + q).getBoundingClientRect().top, ids = ['.kpis', '#lastsec', '#anasec', '#promsec', '#sharesec', '.foot'].map(y); return ids.every((v, i) => !i || v > ids[i - 1]) && (innerWidth > 820 ? Math.abs(y('#anasec') - y('#reflsec')) < 2 : y('#reflsec') > y('#anasec') && y('#reflsec') < y('#promsec')); }));
   ok('教育担当者から見た課題・解決策5項目（番号付き）が全幅で出て、右のMTGメモ欄は無い', (await pg.locator('.pre .ah').innerText()).startsWith('教育担当者から見た課題・解決策') && (await pg.locator('.pre .ar3').count()) === 5 && (await pg.locator('.pre .ak i').allInnerTexts()).join('') === '12345' && (await pg.locator('.pre .ak').allInnerTexts()).map((x) => x.replace(/^\d\s*/, '')).join('|') === '何が起きていて、何ができていないか（事実）|なぜできていないのか（本当の原因）|その根拠（数字・録音・同行で見たこと）|教育担当としての解決策（いつ・誰が・何を直すか）|来週どうなっていれば合格か（具体的な変化）' && (await pg.locator('#anasec .ana.one').count()) === 1 && (await pg.locator('#anasec > .ana > .mtg').count()) === 0);
   ok('課題・解決策は横いっぱいに出る（右半分が空かない）', await pg.evaluate(() => { const a = document.querySelector('.pre').getBoundingClientRect(), k = document.querySelector('#anasec .ana').getBoundingClientRect(); return Math.abs(a.width - k.width) < 2; }));
   const mtg0 = await pg.evaluate(() => (JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2') || '{}').wk || {})['t04|2026-12-14']?.mtgMemo ?? null);
@@ -1057,7 +1049,7 @@ async function review(b, width) {
   }
   // 基準値は小数第2位まで
   await H.go('#targets');
-  ok('月間目標と基準：全員の基準値は 0.50', (await pg.locator('[data-b="master.pstd.def"]').inputValue()) === '0.50');
+  ok('月間目標と基準：自動の基準値は 0.65（11件 ÷ 17日）', (await pg.locator('.tr2', { hasText: '岡 美月' }).locator('.ast').innerText()).endsWith('0.65'));
   const pd = pg.locator('[data-b="master.pstd.per.t24"]'); await pd.fill('0.7'); await pd.press('Enter'); await H.w(250);
   ok('月間目標と基準：個人の基準値も 0.70 の形で出る', (await pg.locator('[data-b="master.pstd.per.t24"]').inputValue()) === '0.70');
   await H.ctx.close();
@@ -1110,13 +1102,13 @@ async function t24(b, width) {
   const meta = await pg.locator('#hero .hmeta').innerText();
   ok('今週の次の一手：確認 X/5 完了・担当・面談日（木曜・曜日つき・あとN日など）が出る', /確認 \d\/5 完了/.test(meta) && meta.includes('担当 原') && new RegExp('面談日 \\d{1,2}/\\d{1,2}\\(' + WD.slice(1, -1).split('').join('|').replace(/^/, '(?:').replace(/$/, ')') + '\\)・(あと\\d+日|今日まで|\\d+日超過)').test(meta.replace(/\s+/g, ' ')));
   ok('次の一手は1行の行動と「その次：」と青いボタン1つ', (await pg.locator('#htitle').innerText()).startsWith('先週の約束の結果を聞き、○か×を選ぶ（未判定1件）') && (await pg.locator('#hero .hnext').innerText()).startsWith('その次：') && (await pg.locator('#hero .hact .btn').count()) === 1 && (await pg.locator('#hero .hact .btn').innerText()) === '先週の約束を開く');
-  ok('次の一手は数値のカードより上にある', await pg.evaluate(() => document.querySelector('#hero').getBoundingClientRect().top < document.querySelector('.cards3').getBoundingClientRect().top));
+  ok('次の一手は実績より上にある', await pg.evaluate(() => document.querySelector('#hero').getBoundingClientRect().top < document.querySelector('#mvsec').getBoundingClientRect().top));
   // 2) 完了条件の見やすさ：5項目すべてに、何で完了か・いま何が足りないか
   const rows = await pg.locator('#gchk .gr').evaluateAll((rs) => rs.map((r) => ({ k: r.dataset.k, nm: r.querySelector('.gnm').textContent, cond: r.querySelector('.gcond').textContent, miss: r.querySelector('.gmiss').textContent, st: r.querySelector('.gst').textContent, cnt: r.querySelector('.gcnt').textContent })));
-  ok('5項目が順番どおり（今週の数値・先週の約束・課題・解決策・教育担当者の振り返り・今週の約束）', rows.map((r) => r.nm.replace(/^\d/, '')).join(',') === '今週の数値,先週の約束,課題・解決策,教育担当者の振り返り,今週の約束');
+  ok('5項目が順番どおり（月間・週次の実績・先週の約束・課題・解決策・教育担当者の振り返り・今週の約束）', rows.map((r) => r.nm.replace(/^\d/, '')).join(',') === '月間・週次の実績,先週の約束,課題・解決策,教育担当者の振り返り,今週の約束');
   ok('5項目すべてに完了条件（〜で完了）と、いま足りないもの・済んだことが出る', rows.length === 5 && rows.every((r) => /で完了/.test(r.cond) && r.miss.trim().length > 1 && ['完了', '進行中', 'まだ'].includes(r.st)));
   const R = Object.fromEntries(rows.map((r) => [r.k, r]));
-  ok('完了条件の文：数値は4項目、先週の約束は○・×と×の理由・対策、今週の約束は1件以上、振り返りは記入', R.num.cond === '4項目すべて入力で完了' && R.last.cond === '○・×判定と、×の理由・翌週の対策を入力で完了' && R.prom.cond === '今週決める約束を1件以上登録で完了' && R.refl.cond.startsWith('振り返りを記入で完了'));
+  ok('完了条件の文：実績はMV日報とサポートあり、先週の約束は○・×と×の理由・対策、今週の約束は1件以上、振り返りは記入', R.num.cond === 'MV日報の自動反映と、サポートありの入力で完了' && R.last.cond === '○・×判定と、×の理由・翌週の対策を入力で完了' && R.prom.cond === '今週決める約束を1件以上登録で完了' && R.refl.cond.startsWith('振り返りを記入で完了'));
   ok('足りないものを具体的に出す（先週の約束：未判定1件、振り返り：残りの項目名）', R.last.miss === '未判定1件' && R.last.st === '進行中' && R.refl.miss.startsWith('残り：今週、実際に変えた教え方') && R.refl.st === 'まだ' && R.refl.cnt === '0/3');
   if (!mobile) ok('確認の行は2段（項目名・バー・件数・状態が1段目、条件が2段目）で、項目名は1行', await pg.evaluate(() => [...document.querySelectorAll('#gchk .gr')].every((r) => { const n = r.querySelector('.gnm').getBoundingClientRect(), p = r.querySelector('.gst').getBoundingClientRect(), s = r.querySelector('.gsub').getBoundingClientRect(); return Math.abs(n.top + n.height / 2 - (p.top + p.height / 2)) < 6 && s.top >= n.bottom - 1 && n.height < 30; })));
   // 4) 振り返りの抜け防止：確認リストと確定の近くの両方に出す
@@ -1132,7 +1124,7 @@ async function t24(b, width) {
   ok('振り返りの行を押すと、振り返りの最初の空欄（今週、実際に変えた教え方）に入る', a.refl && a.b === 'wk.t22|2026-12-14.refl.chg' && a.inView);
   await pg.locator('#gr_num').click(); await H.w(900);
   a = await act();
-  ok('今週の数値の行を押すと、閉じていた「数値を編集」が開き、その欄に入る', (await pg.locator('#numedp').count()) === 1 && a.numed && !!a.num && a.inView);
+  ok('実績の行を押すと、月間・週次の実績の欄へ移る', await pg.evaluate(() => { const r = document.getElementById('mvsec').getBoundingClientRect(); return r.top >= -2 && r.top < innerHeight / 2 && document.getElementById('mvsec').classList.contains('flash'); }));
   // 確定の守り：振り返りが空なら確定できない
   await pg.locator('#lastsec .rr', { has: pg.locator('.rseg') }).first().locator('.rseg button', { hasText: '○ できた' }).click(); await H.w(250);
   ok('判定すると確認リストの先週の約束が完了になり、次の一手が振り返りに変わる', (await pg.locator('#gr_last .gst').innerText()) === '完了' && (await pg.locator('#htitle').innerText()).startsWith('教育担当の振り返りを書く'));
@@ -1179,8 +1171,8 @@ async function t24(b, width) {
   ok('面談日（期限）は木曜の「12/17(木)」の形', (await pg.locator('#hero .gdue b').innerText()) === '12/17(木)');
   // 左のカード
   if (!mobile) {
-    const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => ({ tag: !!a.querySelector('.dtag') && !!a.querySelector('.lbl'), bar: !!a.querySelector('.pbar5 i'), n: (a.querySelector('.pn5') || {}).textContent || '', nx: (a.querySelector('.pl3') || {}).textContent || '', due: (a.querySelector('.pdue .pdl') || {}).textContent || '', dd: (a.querySelector('.pdue .pdd') || {}).textContent || '', gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height })));
-    ok('左のカード：所属の箱のタグ・区分ラベル・進み具合のバー・X/5・次にやること・期限が出る', cards.length >= 4 && cards.every((c) => c.tag && c.bar && /^\d\/5$/.test(c.n) && (c.nx.startsWith('次：') || c.nx.includes('完了')) && /^(あと\d+日|今日まで|\d+日超過|完了)$/.test(c.due) && (c.due === '完了' || c.dd === '面談 12/17(木)')));
+    const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => { const t = (q) => (a.querySelector(q) || {}).textContent || ''; return { lbl: t('.lbl'), dot: !!a.querySelector('.pl1 .dot'), n: t('.pn5'), s: t('.nxs'), l: t('.nxl'), due: t('.pdl'), h: a.getBoundingClientRect().height, gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height }; }));
+    ok('左のカード：2行で、区分の点・区分ラベル・X/5・次にやること・期限が出る', cards.length >= 4 && cards.every((c) => c.dot && c.lbl && c.h <= 56 && /^\d\/5$/.test(c.n) && (c.s.startsWith('次：') || c.s === '確認完了') && c.l.includes('主担当') && /^(あと\d+日|今日まで|\d+日超過|完了)$/.test(c.due)));
     ok('左のカードの差（未算出を含む）は折り返さない', cards.every((c) => c.gp === 'nowrap' && c.gph < 24));
     await pg.fill('#srchq', '河村'); await H.w(200);
     const vis = await pg.locator('.plist .pp:not([hidden])').count();
@@ -1206,13 +1198,6 @@ async function t25(b, width) {
   const txt = async (sel) => (await pg.locator(sel).first().innerText().catch(() => '')).replace(/\s+/g, ' ');
   const tc = async (sel) => (await pg.locator(sel).first().evaluate((e) => e.textContent).catch(() => '')).replace(/\s+/g, ' ');
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
-  const day = (k, d) => pg.locator(`[data-a="calDay"][data-kind="${k}"][data-day="${d}"]`).first();
-  const tap = async (k, d) => { await day(k, d).click(); await wt(250); };
-  const val = (k) => pg.locator(`#numedp input[data-num="${k}"]`).inputValue();
-  const onDays = (k) => pg.locator(`.calr[data-kind="${k}"] .cdy.on`).evaluateAll((a) => a.map((e) => e.dataset.day.slice(5)).join(','));
-  const note = (k) => txt(`.calr[data-kind="${k}"] .calst`);
-  const setNum = async (k, v) => { const i = pg.locator(`#numedp input[data-num="${k}"]`); await i.fill(v); await i.press('Tab'); await wt(350); };
-  const pre = async (k, p) => { await pg.locator(`.calr[data-kind="${k}"] [data-a="calPre"][data-p="${p}"]`).click(); await wt(300); };
   await H.reset();
   await H.go('#id=t22&tab=now');
 
@@ -1221,87 +1206,13 @@ async function t25(b, width) {
   if (!mobile) {
     ok('上の週の切り替えに「面談日 12/17(木)」が出る（週の見出しはそのまま）', (await txt('.appbar .wmtg')) === '面談日 12/17(木)' && (await txt('.wsw b')) === '12/14(月) の週');
     const dues = await pg.locator('.plist .pp .pdue').evaluateAll((a) => a.map((e) => e.textContent));
-    ok(`左のカードの期限は面談日の木曜（${dues.join(' / ')}）`, dues.length >= 4 && dues.every((x) => x === '完了' || /^面談 12\/17\(木\)(あと\d+日|今日まで|\d+日超過)$/.test(x)));
+    ok(`左のカードの期限は面談日の木曜（${dues.join(' / ')}）`, dues.length >= 4 && dues.every((x) => x === '完了' || /^12\/17 (あと\d+日|今日まで|\d+日超過)$/.test(x)));
     await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await wt(300);
     ok(`前の週に切り替えると面談日は12/10(木)（${await txt('.appbar .wmtg')}）`, (await txt('.appbar .wmtg')) === '面談日 12/10(木)');
     await pg.locator('[data-a="week"][data-d="1"]').first().click(); await wt(300);
   }
   ok('面談日・期限に土曜が出ていない', !(await pg.evaluate(() => [...document.querySelectorAll('.gdue,.pdue,.wmtg')].some((e) => e.textContent.includes('(土)')))));
 
-  // 2) 数値を編集：カレンダーと数字の欄が両方ある
-  await pg.locator('.numh .numed').click(); await wt();
-  ok('数値を編集にカレンダー（出勤した日・契約できた日の7日分）と数字の4欄が両方ある', (await pg.locator('#calp .calr[data-kind="work"] .cdy').count()) === 7 && (await pg.locator('#calp .calr[data-kind="hit"] .cdy').count()) === 7 && (await pg.locator('#numedp .nedg[data-g="wk"] input[data-num]').count()) === 4);
-  ok('カレンダーのマスに「面談」の文字は出さない', (await pg.locator('#calp .cdg', { hasText: '面談' }).count()) === 0 && !(await pg.locator('#calp').innerText()).includes('面談'));
-  ok('案内文：出勤した日は最初の日と最後の日を押すとまとめて選べる・もう1回押すと1日だけ外れる', (await txt('#calp .calh')).includes('出勤した日は最初の日と最後の日を押すと、その間をまとめて選べます') && (await txt('#calp .calh')).includes('もう1回押すと1日だけ外れます'));
-  ok('案内文：契約できた日は押すたびに件数が増える', (await txt('.calr[data-kind="hit"] .calcn')).includes('契約できた日は押すたびに件数が増えます（1回で1件、2回で2件）'));
-  ok('日付の並びが無い以前の記録は数字のまま開き、「手入力中」と出る', (await val('wkWorked')) === '5' && (await note('work')).startsWith('手入力中（カレンダーで選び直すと上書き）') && (await onDays('work')) === '');
-  await setNum('wkWorked', '');
-  ok(`今週の出勤日数を空にすると確認リストの今週の数値は3/4（${await txt('#gr_num .gcnt')}）`, (await txt('#gr_num .gcnt')) === '3/4');
-
-  // 3) ここからココ：12/14 を押して 12/18 を押す
-  await tap('work', '2026-12-14');
-  ok('最初の日を押すと「開始」の印が付き、最後の日を押すよう案内する（数字はまだ変わらない）', (await pg.locator('.calr[data-kind="work"] .cdy.st').getAttribute('data-day')) === '2026-12-14' && (await txt('.calr[data-kind="work"] .cdy.st')).includes('開始') && (await note('work')).startsWith('開始 12/14(月)。最後の日を押してください') && (await val('wkWorked')) === '');
-  await tap('work', '2026-12-18');
-  ok(`12/14(月)から12/18(金)を押すと5日が選ばれ、今週の出勤日数が5（${await onDays('work')}）`, (await val('wkWorked')) === '5' && (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18' && (await pg.locator('.calr[data-kind="work"] .cdy.st').count()) === 0);
-  ok(`選んだ日をまとめて表示（${await note('work')}）`, (await note('work')) === '選んだ日：12/14(月)〜12/18(金)（5日）');
-  ok(`獲得日率など自動計算が5日で計算し直される（${await txt('#nauto_wk')}）`, (await txt('#nauto_wk')).includes('獲得日率 0.60') && (await txt('#nauto_wk')).includes('単独生産性 0.20'));
-  ok(`確認リストの今週の数値が4/4に戻る（${await txt('#gr_num .gcnt')}）`, (await txt('#gr_num .gcnt')) === '4/4');
-  ok('知らせにカレンダーで選んだ日が出る', (await txt('#toast')).includes('今週の出勤日数を5日にしました（カレンダーで12/14(月)〜12/18(金)）'));
-  ok('編集履歴にカレンダーで選んだことが残る', (await tc('#numedp .hist')).includes('今週の出勤日数 未入力から5日（カレンダーで12/14(月)〜12/18(金)）'));
-
-  // 逆の順（12/18 を押してから 12/14）
-  await pre('work', 'clr');
-  ok('選択を外すと出勤した日が0件になり、数字も空になる', (await onDays('work')) === '' && (await val('wkWorked')) === '' && (await note('work')) === 'まだ選んでいません');
-  await tap('work', '2026-12-18'); await tap('work', '2026-12-14');
-  ok('逆の順（12/18 から 12/14）でも5日が選ばれる', (await val('wkWorked')) === '5' && (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18');
-  // 1日だけ外す
-  await tap('work', '2026-12-16');
-  ok(`選んだ日をもう1回押すとその1日だけ外れて4日（${await note('work')}）`, (await val('wkWorked')) === '4' && (await onDays('work')) === '12-14,12-15,12-17,12-18' && (await note('work')) === '選んだ日：12/14(月)〜12/15(火)、12/17(木)〜12/18(金)（4日）');
-  ok('獲得日率は4日で計算し直される', (await txt('#nauto_wk')).includes('獲得日率 0.75'));
-  // 同じ日を2回で1日だけ選ぶ
-  await tap('work', '2026-12-16'); await tap('work', '2026-12-16');
-  ok('外した日を2回押すとその1日だけ戻り5日', (await val('wkWorked')) === '5' && (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18');
-  // 月〜金
-  await pre('work', 'clr'); await pre('work', 'wd');
-  ok('「月〜金」で月曜から金曜の5日がまとめて選ばれる', (await val('wkWorked')) === '5' && (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18');
-
-  // 4) 契約できた日
-  await tap('hit', '2026-12-15'); await tap('hit', '2026-12-16');
-  await tap('hit', '2026-12-16');
-  ok('契約できた日をもう1回押すと外れずに2件になる', (await day('hit', '2026-12-16').locator('.cdn').innerText()) === '2件' && (await pg.locator('.calc input[data-hc="2026-12-16"]').inputValue()) === '2');
-  const h16 = pg.locator('.calc input[data-hc="2026-12-16"]'); await h16.fill('1'); await h16.press('Tab'); await wt(350);
-  ok('件数欄を1に直すと1件に戻る', (await day('hit', '2026-12-16').locator('.cdn').innerText()) === '1件');
-  ok(`契約できた日を12/15から12/16で選ぶと、今週、契約できた日数が2（${await note('hit')}）`, (await val('winDays')) === '2' && (await onDays('hit')) === '12-15,12-16' && (await note('hit')) === '選んだ日：12/15(火)〜12/16(水)（2日）');
-  ok('獲得日率は2日÷5日で0.40（件数欄を1件に戻すと獲得件数は日別の合計2件）', (await txt('#nauto_wk')).includes('獲得日率 0.40') && (await val('wins')) === '2');
-  ok('契約できた日のカレンダーで、出勤していない日（土日）は点線になる', (await pg.locator('.calr[data-kind="hit"] .cdy.nw').count()) === 2);
-  await tap('work', '2026-12-16');
-  ok(`出勤した日から外した日に契約があると、やさしく知らせる（${await txt('#newarn')}）`, (await txt('#newarn')).includes('契約できた日（12/16(水)）が、出勤した日に入っていません'));
-  await tap('work', '2026-12-16'); await tap('work', '2026-12-16');
-  ok('出勤した日に戻すと知らせが消える', !(await txt('#newarn')).includes('出勤した日に入っていません'));
-
-  // 5) 数字を直接入れる
-  const wi = pg.locator('#numedp input[data-num="wkWorked"]');
-  await wi.fill('6'); await wt(200);
-  ok('数字を直接入れると、その場で「手入力中（カレンダーで選び直すと上書き）」と出る', (await note('work')) === '手入力中（カレンダーで選び直すと上書き）');
-  await wi.press('Tab'); await wt(350);
-  ok('直接入れた数字（6日）はそのまま保存され、カレンダーの選択は消さない', (await val('wkWorked')) === '6' && (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18' && (await note('work')) === '手入力中（カレンダーで選び直すと上書き）');
-  ok('直接入れた数字で獲得日率が計算し直される', (await txt('#nauto_wk')).includes('獲得日率 0.33'));
-  await pre('work', 'wd');
-  ok('カレンダーで選び直すと上書きされて5日に戻る', (await val('wkWorked')) === '5' && (await note('work')).startsWith('選んだ日：'));
-
-  // 6) 保存して開き直しても残る
-  const s0 = (await st()).master.metrics['t22|2026-12-14'];
-  ok('選んだ日は週の数値の記録に日付で残る（workDays・hitDays）', JSON.stringify(s0.workDays) === JSON.stringify(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']) && JSON.stringify(s0.hitDays) === JSON.stringify(['2026-12-15', '2026-12-16']) && s0.wkWorked === 5 && s0.winDays === 2);
-  await pg.reload(); await wt(400);
-  if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await wt(); }
-  ok('開き直しても選んだ日と数字が残る', (await onDays('work')) === '12-14,12-15,12-16,12-17,12-18' && (await onDays('hit')) === '12-15,12-16' && (await val('wkWorked')) === '5' && (await val('winDays')) === '2');
-
-  // 7) 見た目：横スクロールなし・7日が1段・文字がはみ出さない・禁止記号なし
-  const lay = await pg.evaluate(() => {
-    const cs = [...document.querySelectorAll('.calr[data-kind="work"] .cdy')];
-    return { rows: new Set(cs.map((c) => Math.round(c.getBoundingClientRect().top))).size, clip: [...document.querySelectorAll('#calp .cdy')].filter((c) => c.scrollWidth > c.clientWidth + 1).length, minW: Math.min(...cs.map((c) => c.getBoundingClientRect().width)), inside: cs.every((c) => c.getBoundingClientRect().right <= innerWidth) };
-  });
-  ok(`7日分が1段に並び、マスの文字がはみ出さない（${JSON.stringify(lay)}）`, lay.rows === 1 && lay.clip === 0 && lay.inside && lay.minW >= 30);
   ok('横スクロールなし', await H.noHScroll());
   const body = await pg.locator('body').innerText();
   ok('禁止記号・「＋」・時間の表記がない', !BAD.test(body) && !/\d+\s*分|分間|所要|時間/.test(body));
@@ -1388,18 +1299,18 @@ async function owners(b, width) {
     await pg.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await H.w(200);
     const r = await pg.evaluate(() => {
       const vis = (q) => { const e = document.querySelector(q); if (!e) return false; const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight + 1; };
-      const em = document.querySelector('.acct .em'), pl = document.querySelector('.plist');
+      const pl = document.querySelector('.plist');
       return {
         long: document.documentElement.scrollHeight > window.innerHeight * 2, y: window.scrollY,
-        all: ['.snav a[href="#targets"]', '.snav a[href="#ended"]', '.snav a[href="#invites"]', '#syncst', '.acct .me', '.acct .em', '.acct .lo'].every(vis),
-        em: em.scrollWidth <= em.clientWidth + 1 && em.textContent === 'akatagiri@mellow-jp.biz' && em.getBoundingClientRect().height < 40,
+        all: ['.snav a[href="#targets"]', '.snav a[href="#ended"]', '.snav a[href="#invites"]', '#syncst', '.acct .me', '.acct .lo'].every(vis),
+        em: (() => { const f = document.querySelector('.sfoot').getBoundingClientRect(); return f.height <= 34 && !!document.querySelector('.acct .me').title; })(),
         list: getComputedStyle(pl).overflowY === 'auto' && pl.scrollHeight > pl.clientHeight,
         sticky: getComputedStyle(document.querySelector('.side')).position === 'sticky',
       };
     });
-    ok('PC：縦に長いページを下まで送っても、月間目標と基準・管理終了・招待メンバー・保存済み・氏名・メールアドレス・ログアウトが画面内に見える', r.long && r.y > 500 && r.all && r.sticky);
+    ok('PC：縦に長いページを下まで送っても、月間目標と基準・管理終了・招待メンバー・保存済み・氏名・ログアウトが画面内に見える', r.long && r.y > 500 && r.all && r.sticky);
     ok('PC：人物リストだけがサイドバーの中で送れる', r.list);
-    ok('PC：メールアドレスは途中で切れずに収まる', r.em);
+    ok('PC：下の欄は1行。メールアドレスは氏名に重ねると出る', r.em);
     await H.click('.snav a', '招待メンバー');
     ok('PC：ページを送った状態からでも左下のメニューを押せる', (await pg.locator('#invites h1').count()) === 1);
   }
@@ -1563,7 +1474,7 @@ async function ops(b, width) {
   const f = pg.locator('.modal form.af');
   const labs = (await f.locator('label > span:first-child, .afl > .afk').allInnerTexts()).map((x) => x.replace('必須', '').trim());
   ok('押すと登録フォームが開く（氏名・所属の箱・区分ラベル・入社日・主担当。12月の月間目標の欄はない）', (await f.locator('h2').innerText()) === '人を追加' && labs.join(',') === '氏名,所属の箱（課・部署）,区分ラベル,入社日,主担当' && (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('12月の月間目標'));
-  ok('月間目標はMV日報から入る旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標はMV日報の計画から自動で入ります（登録後に数値を編集や基本情報から変更できます）');
+  ok('月間目標はMV日報から入る旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標はMV日報の計画から自動で入ります（登録後に「月間目標と基準」や基本情報から変更できます）');
   ok('入社日はカレンダーで年月日を選ぶ欄（type=date）', (await f.locator('[name="join"]').getAttribute('type')) === 'date');
   ok('主担当の初期値はログイン中の管理者（片桐）で、共通の選択肢に原・河村が出る', (await f.locator('[name="main"]').inputValue()) === '片桐' && (await f.locator('[name="main"] option').allInnerTexts()).join(',').startsWith('未設定,原,河村'));
   ok('区分ラベルの選択肢は未設定・インハウス・協力店・協力会社で、箱の選択肢には混ざらない', (await f.locator('[name="label"] option').allInnerTexts()).join(',') === '未設定,インハウス,協力店,協力会社' && !(await f.locator('[name="dept"] option').allInnerTexts()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
@@ -1594,7 +1505,7 @@ async function ops(b, width) {
   await addBtn.click(); await H.w();
   await pg.locator('.modal [name="name"]').fill('試験 花子'); await pg.locator('.modal button[type="submit"]').click(); await H.w(450);
   const nid2 = Object.keys((await st()).master.added).find((k) => k !== nid);
-  ok('氏名だけで追加でき、月間目標が空の間は全員共通の9件を使う', (await H.boxName()) === '試験 花子' && (await H.text()).includes('目標 9件') && (await st()).master.mvQueue.length === 2);
+  ok('氏名だけで追加でき、月間目標が空の間は全員共通の9件を使う', (await H.boxName()) === '試験 花子' && (await pg.locator('#mvsec .kpis').innerText()).includes('計画 9件') && (await st()).master.mvQueue.length === 2);
   await H.tab('基本情報');
   const tg2 = pg.locator(`[data-b="master.targets.${nid2}|2026-12"]`); await tg2.fill(''); await tg2.press('Enter'); await H.w(300);
   ok('基本情報で月間目標を空にすると「全員共通の月間目標（9件）を使っています」と出る', (await H.text()).includes('全員共通の月間目標（9件）を使っています') && (await pg.locator('.bh .meta').innerText()).includes('主担当 片桐'));
@@ -1668,7 +1579,7 @@ async function ops(b, width) {
   ok('空になり「まだ新人が登録されていません」と「人を追加」が出る', body.includes('まだ新人が登録されていません') && (await names()).length === 0 && (await pg.locator('.mainc [data-a="addT"]').count()) === 1);
   ok('試作の新人・約束・記入・メモ・編集履歴は画面にも保存にも残らない', !['藤井 蓮', '土屋 莉子', '岡 美月', '試験 太郎'].some((n) => body.includes(n)) && s4.master.blank === true && ['prom', 'pres', 'wk', 'com'].every((k) => !Object.keys(s4[k]).length) && !Object.keys(s4.master.added).length && !Object.keys(s4.master.nx).length);
   ok('週は端末の今日から決まる（今日を含む週の月曜）', (await pg.locator('.wsw b').innerText()) === curW);
-  ok('生産性の基準値は残す（0.50）', s4.master.pstd.def === 0.5);
+  ok('全員共通の基準値は持たない', !('def' in s4.master.pstd));
   ok('実運用では左下の「試作データに戻す」を出さない（招待メンバーの画面だけ）', (await pg.locator('.sfoot [data-a="reset"]').count()) === 0);
   await H.click('.mainc [data-a="addT"]');
   await pg.locator('.modal [name="name"]').fill('実運用 一郎'); await pg.locator('.modal button[type="submit"]').click(); await H.w(450);
@@ -1687,6 +1598,79 @@ async function ops(b, width) {
   ok('「試作データに戻す」で架空の8名に戻る', (await names()).length === 8 && !(await st()).master.blank);
   ok('新しい画面（フォーム・問題なしの完了・来週の重点・空の状態・確認）も「＋」・禁止記号・時間表記・件数の小数なし', bads.length === 0);
   bads.forEach((x) => console.log('  ', x));
+  await H.ctx.close();
+}
+
+/* ---------- 左枠の幅・検索・折りたたみと、予定稼働日数からの基準値の自動計算 ---------- */
+async function sideUi(b, width) {
+  const H = await open(b, width, `左枠${width}`, '', { sideClosed: 1 }), { pg, ok } = H, mobile = width < 500, SK = 'merveille-weekly-mtg:side', KEY = 'merveille-weekly-mtg:v2';
+  const st = () => pg.evaluate(() => window.MV.app.state()), side = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), SK);
+  const W = () => pg.evaluate(() => Math.round(document.querySelector('.side').getBoundingClientRect().width));
+  await H.reset(); await H.go('#id=t24&tab=now');
+  if (!mobile) {
+    ok('左枠の初期幅は272px', (await W()) === 272);
+    const top = await pg.evaluate(() => ['#mvst', '.sfind', '.sgrp', '.sach[data-k="filter"]', '.sach[data-k="add"]', '.plist', '.tgnav a', '.sach[data-k="admin"]', '.sfoot'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+    ok('上から、連携状態・検索・課ごとの切り替え・折りたたみ2つ・一覧・月間目標と基準・管理メニュー・保存とログアウトの順', top.every((y, i) => !i || y > top[i - 1]));
+    const shut = () => pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.sacc .snav'].every((q) => !document.querySelector(q).getClientRects().length));
+    ok('折りたたみ3つは、最初はすべて閉じている', await shut());
+    ok('4名が、送らずに押せる位置に出る', await pg.evaluate(() => { const p = document.querySelector('.plist').getBoundingClientRect(); return [...document.querySelectorAll('.plist .pp')].slice(0, 4).filter((a) => a.getBoundingClientRect().bottom <= p.bottom).length >= 3; }));
+    for (const k of ['filter', 'add', 'admin']) await H.click(`.sach[data-k="${k}"]`);
+    ok('押すと中身が出る', await pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.sacc .snav'].every((q) => document.querySelector(q).getClientRects().length)));
+    await pg.reload(); await H.w(300);
+    ok('開閉は再読み込みしても残る', (await pg.locator('.sacc.open').count()) === 3);
+    await pg.locator('.lfil button').getByText('協力店', { exact: true }).click(); await H.w(200); await H.click('.sach[data-k="filter"]');
+    ok('閉じていても、絞り込み中の区分が見出しに出る', (await pg.locator('.sach[data-k="filter"] em').innerText()) === '協力店');
+    await H.click('.sach[data-k="filter"]'); await pg.locator('.lfil button').getByText('すべて', { exact: true }).click(); await H.w(200);
+    // 幅
+    const drag = async (to) => { const g = await pg.locator('.sgrip').boundingBox(); await pg.mouse.move(g.x + 4, 400); await pg.mouse.down(); await pg.mouse.move(to - 40, 400, { steps: 3 }); await pg.mouse.move(to, 400, { steps: 3 }); await pg.mouse.up(); await H.w(120); };
+    ok('初期の幅では短い表示（次：課題）', await pg.evaluate(() => { const a = document.querySelector('.pp'); return a.querySelector('.nxs').getClientRects().length === 1 && !a.querySelector('.nxl').getClientRects().length; }));
+    await drag(900); ok('右へ引いても420pxまで', (await W()) === 420 && (await side()).w === 420);
+    ok('320px以上では、次にやることと主担当、面談日、ドラッグの補足まで出る', await pg.evaluate(() => { const v = (q) => [...document.querySelectorAll(q)].some((e) => e.getClientRects().length); return v('.nxl') && v('.pdd') && v('.dhint') && !v('.nxs'); }) && (await pg.locator('.plist .pp .pdue').first().innerText()).startsWith('12/17'));
+    ok('広げても横スクロールなし', await H.noHScroll());
+    await pg.reload(); await H.w(300); ok('幅は再読み込みしても残る', (await W()) === 420);
+    await drag(60); ok('左へ引いても232pxまで', (await W()) === 232);
+    ok('232pxでもカードの中身がはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.plist .pp')].every((a) => { const r = a.getBoundingClientRect(); return r.height <= 56 && [...a.querySelectorAll('.lbl,.pl3,.pdue,.gp')].every((e) => { const x = e.getBoundingClientRect(); return x.right <= r.right && x.left >= r.left; }); })));
+    await pg.locator('.sgrip').dblclick(); await H.w(120); ok('ダブルクリックで272pxに戻る', (await W()) === 272 && (await side()).w === 272);
+    await pg.locator('.sgrip').focus(); await pg.keyboard.press('ArrowRight'); ok('キーボードの矢印でも変えられる', (await W()) === 280); await pg.keyboard.press('Home');
+    // 検索
+    await pg.click('.sgrp button:has-text("担当ごと")'); await H.w(200);
+    const box = pg.locator('.plist .pgx:visible').first(), s0 = await box.locator('.gsum').innerText(), c0 = await box.locator('.gc').innerText();
+    await pg.fill('#sideq', '藤井蓮'); await H.w(100);
+    ok('名前でさがすと、その人だけになり（間の空白は無視）、箱の人数と合計もその人の分になる', (await pg.locator('.plist .pp:visible').count()) === 1 && (await box.locator('.gc').innerText()) === '1名' && /^計画 10件\s+獲得 3件\s+不足 7件/.test(await box.locator('.gsum').innerText()));
+    await pg.fill('#sideq', '河村'); await H.w(100);
+    ok('左の検索は氏名だけを見る（主担当の名前では出ない）', (await pg.locator('.plist .pp:visible').count()) === 0 && (await pg.locator('.qnone').innerText()).includes('河村'));
+    await pg.fill('#srchq', '河村'); await H.w(100);
+    ok('上の検索に入れると、左の検索は空になる', (await pg.inputValue('#sideq')) === '' && (await pg.locator('.plist .pp:visible').count()) >= 1);
+    await pg.fill('#srchq', ''); await H.w(100);
+    ok('消すと、人数と合計が元に戻る', (await box.locator('.gsum').innerText()) === s0 && (await box.locator('.gc').innerText()) === c0);
+    ok('下の欄は「保存済み」「氏名」「ログアウト」の1行', await pg.evaluate(() => { const y = ['#syncst', '.acct .me', '.acct .lo'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return (r.top + r.bottom) / 2; }); return Math.max(...y) - Math.min(...y) < 5; }));
+  } else {
+    ok('スマホでは左枠の検索・折りたたみの見出し・幅の変更を出さず、今までのボタンが並ぶ', await pg.evaluate(() => { const v = (q) => [...document.querySelectorAll(q)].some((e) => e.getClientRects().length); return !v('.sfind') && !v('.sach') && !v('.sgrip') && !v('.boxrow') && v('.addrow') && v('.mfil') && v('.snav') && v('.psel select'); }) && await pg.evaluate(() => document.querySelector('.side').offsetHeight <= 200));
+  }
+  // 予定稼働日数と基準値
+  await H.go('#targets');
+  const row = (n) => pg.locator('.tr2', { hasText: n }), pl = (n) => row(n).locator('.pld'), put = async (n, v) => { await pl(n).fill(v); await pl(n).press('Tab'); await H.w(300); };
+  ok('一覧に予定稼働日数（月間）の欄があり、17日が入っている', (await pg.locator('.tr2 .pld').count()) === 8 && (await pl('岡 美月').inputValue()) === '17' && (await pg.locator('.pneed').count()) === 0);
+  ok('続けて入力できるよう、保存のあとも次の欄へ移る', await (async () => { await pl('岡 美月').fill('18'); await pl('岡 美月').press('Tab'); await H.w(300); return (await pg.evaluate(() => document.activeElement.getAttribute('aria-label'))) === '岡 美月だけの基準値'; })());
+  await put('岡 美月', '20');
+  ok('20日にすると、基準値 0.55（11件 ÷ 20日）と着地予測 13件（0.66 × 20日）に変わる', (await row('岡 美月').locator('.ast').innerText()).endsWith('0.55') && (await row('岡 美月').innerText()).includes('13件'));
+  await put('岡 美月', '0'); ok('0日は入れられない', (await pl('岡 美月').evaluate((e) => e.classList.contains('bad'))) && (await st()).master.metrics['t24|2026-12-14'].planned === 20);
+  await H.go('#id=t24&tab=info');
+  ok('基本情報に計算のもとが出る', (await H.text()).includes('月間目標 11件を予定稼働日数 20日で割った値です'));
+  await H.go('#targets'); await put('岡 美月', '');
+  const y = await pl('岡 美月').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.borderTopWidth, c.borderTopStyle].join(); });
+  ok(`空にすると黄色の枠と赤い注意が出て、基準値・着地予測は未算出（${y}）`, y === 'rgb(255, 249, 219),rgb(227, 166, 0),2px,solid' && (await row('岡 美月').locator('.pneed').innerText()) === '予定稼働日数が未入力です（基準値・着地予測は未算出）' && (await row('岡 美月').innerText()).split('未算出').length === 4);
+  await H.go('#id=t24&tab=now');
+  ok('その人の判定は「予定稼働日数が未入力のため要注意」', (await pg.locator('.bh .why').innerText()) === '予定稼働日数が未入力のため要注意');
+  await H.go('#targets'); await put('岡 美月', '17'); await H.go('#id=t24&tab=now');
+  ok('17日に戻すと通常に戻る', (await pg.locator('.bh .bd.normal').count()) === 1);
+  // 以前の全員共通 0.5 が残っていても使わない
+  await H.w(900);
+  await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.master.pstd = { def: 0.5, per: {} }; s.master.targets['t25|2026-12'] = 12; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, KEY);
+  await pg.reload(); await H.w(400); await H.go('#id=t25&tab=now');
+  ok('以前の共通の基準値 0.5 が残っていても無視する（12件 ÷ 17日 = 0.71 で判定）', (await st()).master.pstd.def === 0.5 && (await pg.locator('.bh .why').innerText()).startsWith('生産性が基準未満'));
+  await H.go('#targets');
+  ok('横スクロールなし・禁止記号なし', (await H.noHScroll()) && !/[★☆→■□▶▷※⇒◆◇●＋]/.test(await H.text()));
   await H.ctx.close();
 }
 
@@ -1710,7 +1694,7 @@ async function boxLabel(b, width) {
   }
   // 見た目
   ok('左の一覧に、氏名の左の丸枠（イニシャル）が1つもない', (await pg.locator('.side .av').count()) === 0 && (await pg.locator('.plist .pp').count()) === 8);
-  ok('氏名はカードの左端から始まる', await pg.evaluate(() => { document.querySelectorAll('.plist .pgx').forEach((x) => x.classList.add('open')); const r = [...document.querySelectorAll('.plist .pp')].every((a) => { const p = a.getBoundingClientRect(), c = getComputedStyle(a); return Math.abs(a.querySelector('.nm').getBoundingClientRect().left - p.left - parseFloat(c.paddingLeft) - parseFloat(c.borderLeftWidth)) < 1; }); return r; }));
+  ok('氏名は区分の点のすぐ右から始まる', await pg.evaluate(() => { document.querySelectorAll('.plist .pgx').forEach((x) => x.classList.add('open')); const r = [...document.querySelectorAll('.plist .pp')].every((a) => { const p = a.getBoundingClientRect(), c = getComputedStyle(a); return a.querySelector('.dot').getBoundingClientRect().left - p.left - parseFloat(c.paddingLeft) < 3 && a.querySelector('.nm').getBoundingClientRect().left - a.querySelector('.dot').getBoundingClientRect().right < 10; }); return r; }));
   const col = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.plist .pp .lbl')].map((e) => [e.textContent, getComputedStyle(e).backgroundColor])));
   ok(`区分ラベルのバッジが全員に出て、区分ごとに色が違う（${Object.keys(col).join('・')}）`, (await pg.locator('.plist .pp .lbl').count()) === 8 && Object.keys(col).sort().join() === ['インハウス', '協力店', '協力会社', '未設定'].sort().join() && new Set(Object.values(col)).size === 4);
   ok('カードの中身と絞り込みが左の一覧からはみ出さない', await pg.evaluate(() => { const R = document.querySelector('.side').getBoundingClientRect().right; return [...document.querySelectorAll('.plist .pp, .plist .pp *, .lfil button')].every((e) => e.getBoundingClientRect().right <= R) && [...document.querySelectorAll('.plist .pl2')].every((e) => e.scrollWidth <= e.clientWidth + 1); }) && await H.noHScroll());
@@ -1776,30 +1760,41 @@ async function teamTotals(b, width) {
   const H = await open(b, width, `箱の合計${width}`), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2', K = 't21|2026-12';
   const st = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
   const boot = async (src) => { await H.w(900); await pg.evaluate(([k, f]) => { const s = JSON.parse(localStorage.getItem(k)); new Function('s', f)(s); addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, [KEY, src]); await pg.reload(); await H.w(350); };
-  const box = (g) => pg.locator(`.plist .pgx[data-g="${g}"]`), sum = async (g) => (await box(g).locator('.gsum').innerText()).replace(/\n+/g, '|');
+  const box = (g) => pg.locator(`.plist .pgx[data-g="${g}"]`), sum = (g) => box(g).locator('.gsum').evaluate((x) => [[...x.querySelectorAll('p span')].map((y) => y.textContent).join(' / '), ...[...x.querySelectorAll('small')].map((y) => y.textContent)].join('|'));
+  const gap = (p, w) => (p > w ? `不足 ${p - w}件` : p < w ? `上振れ ${w - p}件` : '計画どおり'), look = (g) => box(g).locator('.gsum p span').last().evaluate((x) => { const b = getComputedStyle(x.querySelector('b') || x); return [getComputedStyle(x).color, b.color, b.fontWeight].join('|'); });
+  const RED = 'rgb(185, 28, 28)|rgb(185, 28, 28)|700', GRN = 'rgb(21, 128, 61)|rgb(21, 128, 61)|700';
   const kpi = () => pg.evaluate(() => { const t = document.querySelectorAll('.kpis .kp')[1], n = (s) => +t.querySelector(s).textContent.replace(/[^\d]/g, ''); return [n('small'), n('b')]; });
   await H.reset(); await H.go('#id=t21&tab=now');
   ok('氏名の大見出しの左に丸枠がない', (await pg.locator('.bh .av').count()) === 0 && (await pg.locator('.bh h1').innerText()).includes('藤井 蓮'));
   if (width > 500) {
     await H.go('#id=t04&tab=now'); const a = await kpi(); await H.go('#id=t21&tab=now'); const c = await kpi();
-    ok(`1人の箱の合計は、その人の計画と獲得に一致する（${await sum('dept:新人A')}）`, (await sum('dept:新人A')) === `計画 ${c[0]}件 / 獲得 ${c[1]}件 / 不足 ${Math.max(0, c[0] - c[1])}件`);
+    ok(`1人の箱の合計は、その人の計画と獲得に一致する（${await sum('dept:新人A')}）`, (await sum('dept:新人A')) === `計画 ${c[0]}件 / 獲得 ${c[1]}件 / ${gap(c[0], c[1])}`);
     ok('合計は箱の名前の下で、閉じた箱の枠の中に出る', await pg.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-drop]')].every((x) => { const s = x.querySelector('.gsum').getBoundingClientRect(), h = x.querySelector('.gh').getBoundingClientRect(), r = x.getBoundingClientRect(); return s.top >= h.bottom - 1 && s.bottom <= r.bottom && s.height > 0; })));
     await boot(`s.master.edits = { t21: { dept: '合同' }, t04: { dept: '合同' } }; s.master.opts.dept.push('合同');`);
     const P = a[0] + c[0], W = a[1] + c[1];
-    ok(`複数人の箱は合算する（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件`);
+    ok(`複数人の箱は合算する（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}`);
     await pg.click('.sgrp button:has-text("担当ごと")'); await H.w(250);
-    ok('担当ごとの箱にも合計が出る', (await pg.locator('.plist .pgx[data-drop] .gsum').count()) === (await pg.locator('.plist .pgx[data-drop]').count()) && /^計画 \d+件 \/ 獲得 \d+件 \/ 不足 \d+件$/.test(await sum('main:河村')));
+    ok('担当ごとの箱にも合計が出る', (await pg.locator('.plist .pgx[data-drop] .gsum').count()) === (await pg.locator('.plist .pgx[data-drop]').count()) && /^計画 \d+件 \/ 獲得 \d+件 \/ (不足 \d+件|上振れ \d+件|計画どおり)$/.test(await sum('main:河村')));
     await pg.click('.sgrp button:has-text("課ごと")'); await H.w(200);
     // 未取得の人が混ざる・全員未取得・来週の重点・計画を超えた箱
     await boot(`s.master.added = { n1: { id: 'n1', name: '試験 一', dept: '合同', label: '', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '未取得の箱', label: '', join: '', start: '', main: '' } }; s.master.opts.dept.push('未取得の箱'); s.master.targets['t22|2026-12'] = 1;`);
-    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件|集計済み2名分（未取得1名）`);
-    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 不足 未取得');
-    ok('計画を超えた箱の不足は0件（負にしない）', (await sum('dept:新人B')).endsWith('不足 0件'));
+    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}|集計済み2名分（未取得1名）`);
+    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 差 未算出' && !/185, 28, 28|21, 128, 61/.test(await look('dept:未取得の箱')));
+    ok(`不足は赤の太字（${await sum('dept:合同')}）`, P > W && (await look('dept:合同')) === RED);
+    ok(`計画を超えた箱は「上振れ」を緑の太字で出す（${await sum('dept:新人B')}）`, /^計画 1件 \/ 獲得 (\d+)件 \/ 上振れ \d+件/.test(await sum('dept:新人B')) && (await sum('dept:新人B')).startsWith(`計画 1件 / 獲得 ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1]}件 / 上振れ ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1] - 1}件`) && (await look('dept:新人B')) === GRN);
+    const bw = +/獲得 (\d+)/.exec(await sum('dept:新人B'))[1];
+    // 左枠を狭めても広げても、3つの欄が箱の幅いっぱいに並ぶ（3桁の件数でも崩れない）
+    const fit = () => pg.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-drop]')].filter((x) => x.querySelector('.gsum')).every((x) => { const p = x.querySelector('.gsum p').getBoundingClientRect(), ss = [...x.querySelectorAll('.gsum p span')], rs = ss.map((e) => e.getBoundingClientRect()); return Math.abs(p.width - x.clientWidth) <= 1 && rs.length === 3 && Math.abs(rs[0].left - p.left) <= 1 && Math.abs(rs[2].right - p.right) <= 1 && rs.every((r) => Math.abs(r.top - rs[0].top) < 1 && r.height < 24) && ss.every((e) => e.scrollWidth <= e.clientWidth + 1); }));
+    for (const [n, t] of [[232, 150], [272, 150], [420, 150], [272, bw]]) {
+      await boot(`s.master.targets['t22|2026-12'] = ${t};`); await pg.evaluate((v) => document.documentElement.style.setProperty('--sw', v + 'px'), n); await H.w(100);
+      if (t === bw) ok(`計画と獲得が同じ箱は「計画どおり」を緑の太字で出す（${await sum('dept:新人B')}）`, (await sum('dept:新人B')).startsWith(`計画 ${bw}件 / 獲得 ${bw}件 / 計画どおり`) && (await look('dept:新人B')) === GRN);
+      else ok(`左枠${n}pxで、合計が箱の幅いっぱいに1行で並ぶ`, (await pg.evaluate(() => document.querySelector('.side').offsetWidth)) === n && (await fit()));
+    }
     await H.go('#id=t04&tab=now'); await pg.locator('[data-a="nx"], button:has-text("来週の重点にする")').first().click(); await H.w(300);
     ok(`上の「来週の重点」に出している人も合計に含める（${await sum('dept:合同')}）`, (await sum('dept:合同')).startsWith(`計画 ${P}件 / 獲得 ${W}件`) && (await sum('dept:合同')).endsWith('来週の重点1名を含む'));
     // 箱を追加の入力行
-    await pg.click('.plist .boxadd'); await H.w(200);
-    ok('「箱を追加」の入力行が右端で切れない', await pg.evaluate(() => { const R = document.querySelector('.plist').getBoundingClientRect(); return ['#gaddn', '[data-a="gAddOk"]', '[data-a="gAddNo"]'].every((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.width > 20 && r.right <= R.left + document.querySelector('.plist').clientWidth && r.left >= R.left; }); }));
+    await pg.click('.side .boxadd'); await H.w(200);
+    ok('「箱を追加」の入力行が右端で切れない', await pg.evaluate(() => { const R = document.querySelector('.side').getBoundingClientRect(); return ['#gaddn', '[data-a="gAddOk"]', '[data-a="gAddNo"]'].every((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.width > 20 && r.right <= R.right - 8 && r.left >= R.left; }); }));
     await pg.click('[data-a="gAddNo"]'); await H.w(150);
     ok('合計の文字が枠からはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.gsum')].every((x) => [...x.children].every((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect().right <= x.getBoundingClientRect().right; }))));
   }
@@ -1822,9 +1817,9 @@ async function teamTotals(b, width) {
   ok('右上のログイン中の人の丸枠は残る', (await pg.locator('.uchip .av').count()) === 1);
   // 即時取得で最終更新が新しくても、全員分の集計が止まっていれば知らせる
   await boot(`const d = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 16); s.master.mvSync = { at: d, allAt: '2026-12-01T07:00' };`);
-  ok('毎朝の集計が止まっていれば、即時取得のあとでも知らせる', (await pg.locator('#mvst').innerText()).includes('更新が止まっています'));
+  ok('毎朝の集計が止まっていれば、即時取得のあとでも知らせる', (await pg.locator('#mvst').innerText()).includes('更新停止中'));
   await boot(`const d = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 16); s.master.mvSync = { at: d, allAt: d };`);
-  ok('毎朝の集計が動いていれば「自動連携中」', (await pg.locator('#mvst').innerText()).includes('自動連携中'));
+  ok('毎朝の集計が動いていれば「連携中」と最終更新の日時を1行で出す', /連携中\s*\d+\/\d+ \d\d:\d\d$/.test(await pg.locator('#mvst').innerText()) && (width < 500 || await pg.evaluate(() => document.querySelector('#mvst').offsetHeight <= 32)));
   ok('横スクロールなし・禁止記号なし', (await H.noHScroll()) && !/[★☆→■□▶▷※⇒◆◇●＋]/.test(await H.text()));
   await H.ctx.close();
 }
@@ -1952,7 +1947,7 @@ async function weekReport(b, width) {
     ok(`課題・解決策と振り返りが横に並び、週報が短く収まる（全体 ${box.all}px、先週の約束まで ${Math.round(box.last)}px）`, Math.abs(box.a - box.r) < 2 && box.all <= 2100 && box.last <= 860);
   } else ok(`スマホの上部が200px以下（${await pg.evaluate(() => Math.round(document.querySelector('.side').offsetHeight))}px）、絞り込み・保存の状態・ログアウト・メールアドレスが切れず重ならない`, await pg.evaluate(() => {
     const q = (s) => document.querySelector('.side ' + s), r = (s) => q(s).getBoundingClientRect(), f = q('.mfil'), y = q('.sync');
-    return q('.addrow').parentElement.offsetHeight <= 200 && f.scrollWidth <= f.clientWidth + 1 && y.scrollWidth <= y.clientWidth + 1 && y.textContent.includes('保存済み') && r('.mfil').right <= r('.sync').left && r('.sync').right <= r('.lo').left && r('.lo').right <= innerWidth && r('.em').right + 8 <= r('.snav a').left;
+    return document.querySelector('.side').offsetHeight <= 200 && f.scrollWidth <= f.clientWidth + 1 && y.scrollWidth <= y.clientWidth + 1 && y.textContent.includes('保存済み') && r('.mfil').right <= r('.sync').left && r('.sync').right <= r('.lo').left && r('.lo').right <= innerWidth && r('.em').right + 8 <= r('.snav a').left;
   }));
   // 氏名紐付け
   const mp = async () => { await pg.click('.side [data-a="mvMap"]'); await H.w(); };
@@ -1977,20 +1972,8 @@ async function prodBreak(b, width) {
   const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
   await H.reset();
   await H.go('#p/t22/now');
-  const pc = await txt('.cards3 .nc.pnc');
-  ok('生産性カードの見出しは「生産性（件数÷出勤）」', pc.includes('生産性（件数÷出勤）'));
-  ok('白石 悠：今週ベースの獲得日率（今週） 0.60（3日 / 5日）', pc.includes('今週ベース') && pc.replace(/(\d) （/g, '$1（').includes('獲得日率（今週） 0.60（3日 / 5日）'));
-  ok('白石 悠：単独1件、単独生産性 0.20（今週の稼働5日で割る）、単独率 33%', pc.includes('単独 1件 単独生産性 0.20 単独率 33%'));
-  ok('白石 悠：上司サポートあり 2件で「サポート依存に注意」が出る', /上司サポートあり 2件[\s\S]*サポート依存に注意/.test(pc) && (await pg.locator('.cards3 .dep').count()) === 1);
-  ok('白石 悠：生産性 0.47 と基準 0.50 はそのまま出る', pc.includes('0.47') && pc.includes('基準 0.50'));
-  await H.go('#p/t15/now');
-  const od = await txt('.cards3 .nc.pnc');
-  ok('小田 湊：単独4件・上司サポートあり1件、単独率 80%で、補助依存の表示は出ない', od.includes('単独 4件') && od.includes('単独率 80%') && od.includes('上司サポートあり 1件') && !od.includes('サポート依存に注意'));
-  ok('小田 湊：獲得日率が高い（5日 / 5日）', od.replace(/(\d) （/g, '$1（').includes('1.00（5日 / 5日）'));
   const seed = await pg.evaluate(() => Object.entries(window.MV.seedExternal.metrics).map(([k, m]) => [k, m.wins, m.solo, m.assist, m.winDays, m.wkWorked]));
   ok('初期データは全週で 単独と上司サポートありの合計が獲得件数、獲得できた日数は今週の稼働日数以下', seed.length > 0 && seed.every(([, w, s, a, d, wk]) => Number.isInteger(s) && Number.isInteger(a) && Number.isInteger(d) && s + a === (w || 0) && d <= wk));
-  const brkTxt = pc + ' ' + od;
-  ok('生産性の内訳に「＋」とAI記号がない', !/[＋]/.test(brkTxt) && !/[★☆→■□▶▷※◆◇●⇒]/.test(brkTxt));
   // 内訳の値が無いとき（以前のデータ）は未入力と出し、画面は壊れない
   await H.go('#p/t22/past');
   const past = await txt('.wd .stats');
@@ -2017,46 +2000,6 @@ async function t18(b, width) {
   const { pg, ok } = H;
   const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
   await H.reset();
-  await H.go('#p/t22/now');
-  ok('今週の数値の見出しに「数値を編集」がある', (await pg.locator('.numh .numed').innerText()) === '数値を編集');
-  await pg.locator('.numh .numed').click(); await H.w(200);
-  ok('押すと編集欄が開き、ボタンは「編集を閉じる」になる', (await pg.locator('#numedp').count()) === 1 && (await pg.locator('.numh .numed').innerText()) === '編集を閉じる');
-  ok('編集欄は「今週の数値」と「月間累計」に分かれている', (await pg.locator('#numedp .negl').allInnerTexts()).join(',') === '今週の数値,月間累計・目標');
-  ok('今週の数値の欄は4つ、月間累計・目標の欄は8つ', (await pg.locator('#numedp .nedg[data-g="wk"] input').count()) === 4 && (await pg.locator('#numedp .nedg[data-g="mo"] input').count()) === 8);
-  const st = await pg.locator('#numedp input[data-num="assist"]').evaluate((e) => { const c = getComputedStyle(e); return [c.borderTopWidth, c.borderTopColor, c.backgroundColor, c.borderTopLeftRadius].join('|'); });
-  ok('入力欄は枠1px・白地・角丸6px', st === '1px|rgb(201, 214, 230)|rgb(255, 255, 255)|6px');
-  ok('編集欄を開いても横スクロールが出ない', !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)));
-  const solo = pg.locator('input[data-num="assist"]');
-  await solo.fill('3'); await solo.press('Tab'); await H.w(300);
-  let pc = await txt('.cards3 .nc.pnc');
-  ok('単独を0件にすると単独生産性0.00・単独率0%になり、サポート依存に注意が出る', pc.includes('単独 0件 単独生産性 0.00 単独率 0%') && pc.includes('サポート依存に注意'));
-  const wk = pg.locator('input[data-num="wkWorked"]');
-  await wk.fill('6'); await wk.press('Tab'); await H.w(300);
-  pc = await txt('.cards3 .nc.pnc');
-  ok('今週の稼働日数を6日にすると獲得日率は3日 / 6日で0.50', pc.replace(/(\d) （/g, '$1（').includes('獲得日率（今週） 0.50（3日 / 6日）'));
-  const wins = pg.locator('input[data-num="wins"]');
-  await wins.fill('1.5'); await wins.press('Tab'); await H.w(300);
-  ok('件数に小数を入れると保存せず知らせる', (await pg.locator('#toast').innerText()).includes('獲得件数は整数で入れてください'));
-  await pg.reload(); await H.w(300);
-  await H.go('#p/t22/now');
-  pc = await txt('.cards3 .nc.pnc');
-  ok('編集した数値は再読み込み後も残る', pc.replace(/(\d) （/g, '$1（').includes('獲得日率（今週） 0.50（3日 / 6日）') && pc.includes('単独 0件'));
-  const hw = pg.locator('#numedp details.hist');
-  if (await hw.count()) { if (!(await hw.evaluate((d) => d.open))) await hw.locator('summary').click(); }
-  const ht = (await pg.locator('#numedp .hw').innerText().catch(() => '')).replace(/\s+/g, ' ');
-  ok('編集履歴に記入者と変更前から変更後が残る', ht.includes('片桐') && ht.includes('上司サポートあり 2件から3件') && ht.includes('今週の出勤日数 5日から6日'));
-  // 月間の生産性を編集すると判定が変わる
-  await H.go('#p/t15/now');
-  if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(200); }
-  const pr = pg.locator('input[data-num="prod"]');
-  await pr.fill('0.30'); await pr.press('Tab'); await H.w(300);
-  ok('月間の生産性を基準より下にすると通常ではなくなる', (await pg.locator('.bh .bd.normal').count()) === 0);
-  await pg.locator('.numh .numed').click(); await H.w(200);
-  ok('「編集を閉じる」で編集欄が閉じる', (await pg.locator('#numedp').count()) === 0);
-  await H.reset();
-  await H.go('#p/t24/now');
-  const mn = (await pg.locator('.mnum').innerText()).replace(/\s+/g, ' ');
-  ok('月間累計の欄は月間の項目だけで、単独・上司サポートありは混ざらない', mn.includes('実稼働日数（月間）') && mn.includes('予定稼働日数（月間）') && !mn.includes('単独') && !mn.includes('上司サポートあり'));
   // 確定の必須項目
   await H.reset();
   await H.go('#p/t22/now');
@@ -2082,8 +2025,6 @@ async function t19(b, width) {
   const txt = async (sel) => (await pg.locator(sel).first().innerText()).replace(/\s+/g, ' ');
   await H.reset();
   await H.go('#p/t22/now');
-  const pc = await txt('.cards3 .nc.pnc');
-  ok('生産性カードに単独1件・単独生産性 0.20 と、上司サポートあり2件・サポートあり生産性 0.40 が出る', pc.includes('単独 1件 単独生産性 0.20') && pc.includes('上司サポートあり 2件 サポートあり生産性 0.40') && pc.includes('サポート依存に注意'));
   ok('画面に古い言い方（補助）が残っていない', !(await pg.locator('body').innerText()).includes('補助'));
   ok('先週の振り返りの案内文が出る', (await pg.locator('#lastsec #lguide').innerText()).trim() === '先週の面談で決めた約束が自動で並びます。○か×を選び、×のときは理由と翌週のアクションを残すと、○になるまで毎週ずっと自動で繰り越されます。削除は管理者（片桐側）のみできます。');
   const ce = pg.locator('#lastsec .rlist .rr .what .ce');
@@ -2101,19 +2042,6 @@ async function t19(b, width) {
   ok('過去の週では約束の文を直せず、案内文も出ない', (await pg.locator('.wd .rr .what .ce').count()) === 0 && (await pg.locator('#lguide').count()) === 0);
   const past = await txt('.wd .stats');
   ok('過去の週に単独生産性とサポートあり生産性（今週ベース）が出る', past.includes('単独') && past.includes('単独生産性') && past.includes('上司サポートあり') && past.includes('サポートあり生産性'));
-  // 数値を編集：入力中に自動計算が変わる
-  await H.reset();
-  await H.go('#p/t22/now');
-  await pg.locator('.numh .numed').click(); await H.w(200);
-  ok('数値を編集に自動計算（今週ベース）と月間の自動計算目安が出る', (await txt('#nauto_wk')) === '自動計算（今週ベース）： 単独 1件 単独生産性 0.20 上司サポートあり 2件 サポートあり生産性 0.40 獲得日率 0.60' && (await txt('#nauto_mo')).includes('自動計算目安 0.45'));
-  const solo = pg.locator('input[data-num="wins"]');
-  await solo.fill('5'); await H.w(150);
-  ok('入力中（欄を離れる前）に単独生産性が 0.60 に変わる', (await txt('#nauto_wk')).includes('単独生産性 0.60'));
-  const wk = pg.locator('input[data-num="wkWorked"]');
-  await wk.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type('6'); await H.w(150);
-  ok('今週の稼働日数を入力中に変えるとサポートあり生産性も計算し直す', (await txt('#nauto_wk')).includes('単独生産性 0.50') && (await txt('#nauto_wk')).includes('サポートあり生産性 0.33'));
-  await wk.press('Tab'); await H.w(300);
-  ok('保存した後も自動計算の表示が合っている', (await txt('#nauto_wk')).includes('サポートあり生産性 0.33'));
   // 通常の人の折りたたみの先週の振り返りにも案内文
   await H.go('#p/t25/now');
   ok('通常の人の先週の振り返りにも案内文が出る', (await pg.locator('#lguide').count()) === 1);
@@ -2195,166 +2123,135 @@ async function t19b(b, width) {
   }
 }
 
-/* ---------- T-20（t489u）：上の数値を変えると下の関連数値が自動で変わり、直接入力した欄は手動として残す ---------- */
-async function t20(b, width) {
-  const H = await open(b, width, `数値の自動連動${width}`);
-  const { pg, ok } = H;
-  const vals = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#numedp input[data-num]')].map((i) => [i.dataset.num, i.value])));
-  const nel = (k) => pg.locator(`#numedp .nef:has(input[data-num="${k}"]) .nel`);
-  const setv = async (k, v) => { const i = pg.locator(`input[data-num="${k}"]`); await i.fill(v); await i.press('Tab'); await H.w(300); };
-  const openEd = async (id) => { await H.go(`#p/${id}/now`); if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(200); } };
-  const logs = (id) => pg.evaluate((id) => { const S = JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')); return Object.entries(S.wk || {}).filter(([k]) => k.startsWith(id)).flatMap(([, r]) => (r.log || []).filter((e) => e.g === 'num').map((e) => e.text)); }, id);
-  const noScroll = async () => !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
-  await H.reset();
-  await openEd('t21');
-  let v = await vals();
-  ok('開いただけでは保存済みの数値は変わらない（今週2件、今月3件、生産性0.33）', v.wins === '2' && v.cum === '3' && v.prod === '0.33');
-  ok('自動で変わる欄には控えめな「自動」が出る', (await pg.locator('#numedp .neauto').count()) === 4 && (await pg.locator('#numedp .neman').count()) === 0);
-  ok('数値を編集の下に自動で変わることの案内が出る', (await pg.locator('#numedp .nehint').innerText()).trim() === '今週の数値は今週1週間分だけを入れます。月の合計は下の月間累計・目標に入れます。上の数値を変えると下の関連数値も自動で変わります');
-  // 1. 獲得件数を変えると 今月の獲得件数、生産性、着地予測 が続けて変わる
-  await setv('wins', '5');
-  v = await vals();
-  ok('獲得件数を5件にすると今月の獲得件数6件、生産性0.55、着地予測9件に自動で変わる', v.wins === '5' && v.cum === '6' && v.prod === '0.55' && v.fc === '9');
-  const tt = await pg.locator('#toast').innerText().catch(() => '');
-  ok('知らせに自動で変わった数値が出る', tt.includes('獲得件数を5件にしました') && tt.includes('自動反映：今月の獲得件数6件、生産性0.55、着地予測9件'));
-  ok('自動で変わった数値は編集履歴に「自動反映」として残る', (await logs('t21')).some((x) => x === '今月の獲得件数 3件から6件（自動反映）'));
-  ok('自動で変わっても欄は「自動」のまま', (await pg.locator('#numedp .neman').count()) === 0);
-  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-1-auto-cascade.png' }); await pg.setViewportSize({ width, height: 900 }); }
-  ok('数値を編集を開いても横スクロールが出ない', await noScroll());
-  // 2. 今週の稼働日数を変えると 実稼働日数（月間）、生産性、着地予測 が変わる
-  await setv('wkWorked', '7');
-  v = await vals();
-  ok('今週の稼働日数を7日にすると実稼働日数（月間）13日、生産性0.46、着地予測8件に自動で変わる', v.worked === '13' && v.prod === '0.46' && v.fc === '8');
-  // 3. 生産性を直接入れると手動になり、上の数値を変えても上書きされない
-  await setv('prod', '0.90');
-  ok('生産性を直接入れると「手動」と「自動に戻す」が出る', (await nel('prod').locator('.neman').innerText()) === '手動' && (await nel('prod').locator('[data-a="numauto"]').innerText()) === '自動に戻す');
-  v = await vals();
-  ok('生産性を直接入れると着地予測は手動の生産性から計算する（0.90×17日で15件）', v.fc === '15');
-  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-2-manual-override.png' }); await pg.setViewportSize({ width, height: 900 }); }
-  await setv('assist', '3');
-  v = await vals();
-  ok('手動にした生産性は、上司サポートありを変えても上書きされない', v.wins === '5' && v.cum === '6' && v.prod === '0.90' && v.fc === '15');
-  await pg.reload(); await H.w(400);
-  await openEd('t21');
-  ok('手動の指定は再読み込み後も残る', (await nel('prod').locator('.neman').count()) === 1 && (await vals()).prod === '0.90');
-  // 4. 自動に戻す
-  await pg.locator('[data-a="numauto"][data-num="prod"]').click(); await H.w(300);
-  v = await vals();
-  ok('「自動に戻す」で生産性は今月の獲得件数÷実稼働日数（月間）に戻り、着地予測も計算し直す', v.prod === '0.46' && v.fc === '8');
-  ok('「自動に戻す」のあと「手動」は消え、「自動」に戻る', (await nel('prod').locator('.neman').count()) === 0 && (await nel('prod').locator('.neauto').count()) === 1);
-  ok('「自動に戻す」が編集履歴に残る', (await logs('t21')).some((x) => x.includes('生産性を自動に戻しました')));
-  if (width === 1280) { await pg.setViewportSize({ width: 1440, height: 900 }); await H.w(200); await pg.locator('#toast .x, #toast button').first().click({ timeout: 1500 }).catch(() => {}); await H.w(400); await pg.locator('#numedp').screenshot({ path: '/workspace/weekly-mtg-verify21/t20-3-after-reset.png' }); await pg.setViewportSize({ width, height: 900 }); }
-  // 獲得件数は直接入れる欄で、「手動」「自動に戻す」は出ない
-  await setv('wins', '9');
-  await setv('assist', '2');
-  v = await vals();
-  ok('獲得件数は直接入れる欄で、上司サポートありを変えても獲得件数は変わらず「手動」「自動」も出ない', v.wins === '9' && (await nel('wins').locator('.neman').count()) === 0 && (await nel('wins').locator('.neauto').count()) === 0 && (await pg.locator('#numedp input[data-num="solo"]').count()) === 0);
-  // 5 と 6. 今月が今週を下回る状態
-  await H.reset();
-  await openEd('t21');
-  await setv('cum', '1');
-  ok('今月の獲得件数を今週より少なく直接入れると、止めずに知らせる', (await pg.locator('#newarn').isVisible()) && (await pg.locator('#newarn').innerText()).includes('今月の獲得件数1件が、今週の獲得件数2件を下回っています'));
-  await setv('wins', '4');
-  v = await vals();
-  ok('今月の獲得件数を手動にしているときは、獲得件数を変えても今月の獲得件数は変わらない', v.wins === '4' && v.cum === '1');
-  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
-  ok('今月の獲得件数の「自動に戻す」で今週の獲得件数を下回らない値に戻る', (await vals()).cum === '4');
-  await H.reset();
-  await openEd('t21');
-  await setv('worked', '2');
-  ok('実稼働日数（月間）を今週の稼働日数より少なく直接入れると、止めずに知らせる', (await pg.locator('#newarn').isVisible()) && (await pg.locator('#newarn').innerText()).includes('実稼働日数（月間）2日が、今週の出勤日数5日を下回っています'));
-  await H.reset();
-  await openEd('t21');
-  await setv('wins', '5'); await setv('cum', '3');
-  v = await vals();
-  ok('今週5件、今月3件の食い違いは、今月の獲得件数が手動なら残る', v.cum === '3');
-  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
-  ok('自動に戻すと今月の獲得件数は今週の獲得件数以上になる', Number((await vals()).cum) >= 5);
-  await H.reset();
-  await openEd('t21');
-  await setv('wins', '5'); await setv('cum', '3');
-  await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await H.w(300);
-  await setv('wins', '6');
-  v = await vals();
-  ok('獲得件数を変えると、今月の獲得件数が今週を下回らないように自動で直る', v.wins === '6' && Number(v.cum) >= 6);
-  // 7. 記号
-  const body = await pg.locator('#numedp').innerText();
-  ok('数値を編集に禁止記号と「＋」がない', !/[★☆→■□▶▷※◆◇●＋]/.test(body));
-  ok('数値を編集を開いても横スクロールが出ない（手動の表示あり）', await noScroll());
-  await H.reset();
+/* 推移：MV日報の過去3か月分が入ったとき（空から始めたデータ、0件の週、空の週、月ごとの目標、予定稼働日数なし） */
+async function trendBack(b, width) {
+  const H = await open(b, width, `推移の過去分${width}`);
+  const { pg, ok } = H, K = 'merveille-weekly-mtg:v2';
+  await H.reset(); await H.w(900);
+  const wk = await pg.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), DS = window.MV.DataSource, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const cur = DS.monday(DS.realToday()), at = (n) => { const d = new Date(cur + 'T00:00'); d.setDate(d.getDate() - 7 * n); return iso(d); }, mo = (w) => { const d = new Date(w + 'T00:00'); d.setDate(d.getDate() - 2); return iso(d).slice(0, 7); };
+    const ws = Array.from({ length: 12 }, (_, i) => at(11 - i)), M = s.master;
+    Object.assign(M, { blank: true, since: cur, added: { z1: { id: 'z1', name: '見本 一郎', main: '片桐', dept: '見本課' }, z2: { id: 'z2', name: '見本 次郎', main: '片桐', dept: '見本課' } }, edits: {}, ended: {}, metrics: {}, targets: {}, tgdef: {}, pstd: { def: 0.5, per: {} } });
+    // 12週のうち、4週目は0件、6週目は記録なし
+    ws.forEach((w, i) => { if (i !== 5) M.metrics['z1|' + w] = { month: mo(w), wins: i === 3 ? 0 : 1 + (i % 3), prod: i === 0 ? 0 : 0.2 + i / 100, cum: 3, worked: 10 }; });
+    const ms = [...new Set(ws.map(mo))]; ms.forEach((m, i) => { if (i !== 1) M.targets['z1|' + m] = i ? 12 : 8; });
+    s.prom = {}; s.pres = {}; s.com = {}; s.wk = {};
+    addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s)));
+    return { ws, ms };
+  }, K);
+  await pg.reload(); await H.w(500); await H.go('#id=z1&tab=trend');
+  const read = () => pg.evaluate(() => { const q = (x) => [...document.querySelectorAll(x)]; return { pt: q('svg.lc .pt').length, bars: q('svg.bc .bar').map((g) => [g.querySelector('text').textContent, +g.querySelector('rect').getAttribute('height'), +g.querySelector('rect').getAttribute('width')]), pc: q('svg.bc .pc').length, sd: q('svg.lc .sd').length, moves: (document.querySelector('svg.lc .ln').getAttribute('d').match(/M/g) || []).length, nan: /NaN|Infinity|undefined/.test(document.querySelector('.trend').innerHTML), t: document.querySelector('.trend').innerText, over: ['.lc .xl', '.bc .xl'].some((c) => { const r = q(c).map((e) => e.getBoundingClientRect()); return r.some((x, i) => i && x.left < r[i - 1].right - 0.5); }) }; });
+  await H.click('.trend .rseg button', '入社から');
+  let x = await read();
+  ok(`入社から：始めた週より前の過去分も含めて12週が並ぶ（${x.bars.length}本・点${x.pt}）`, x.bars.length === 12 && x.pt === 11);
+  ok('0件の週は「0」と出て棒の高さは0、記録がない週は空のまま', x.bars[3][0] === '0' && x.bars[3][1] === 0 && x.bars[5][0] === '' && x.bars[5][1] === 0 && x.bars.every((v) => v[2] > 0));
+  ok('記録がない週で折れ線をつながない', x.moves === 2);
+  ok('「続けて上がっています」は、空の週のあとからだけ数える（6週分で5週）', x.t.includes('5週続けて上がっています'));
+  ok('予定稼働日数が無いと基準の点線を出さず「基準未設定」と出す（以前の0.50も使わない）', x.sd === 0 && x.t.includes('基準未設定（月間目標と基準で予定稼働日数を入力）') && !x.t.includes('基準 0.') && !x.t.includes('0.50'));
+  ok(`目標ペースは月ごとの月間目標で引き、目標がない月には引かない（${x.pc}本）`, x.pc === wk.ms.length - 1 && x.t.includes('2件（目標8件）') && x.t.includes('3件（目標12件）'));
+  ok('数字の崩れ（NaN など）と日付の重なりがない', !x.nan && !x.over);
+  for (const [l, n] of [['8週', 8], ['4週', 4]]) { await H.click('.trend .rseg button', l); x = await read(); ok(`${l}：${n}週が並ぶ`, x.bars.length === n && !x.nan && !x.over && x.pt === (n === 8 ? 7 : 4)); }
+  ok('横スクロールなし', await H.noHScroll());
+  // 予定稼働日数を入れると、月間目標 ÷ 予定稼働日数 の点線が出る
+  await H.go('#targets'); const pl = pg.locator('.tr2', { hasText: '見本 一郎' }).locator('.pld'); await pl.fill('20'); await pl.press('Tab'); await H.w(300);
+  await H.go('#id=z1&tab=trend'); x = await read();
+  ok('予定稼働日数を入れると基準の点線が出る（12件 ÷ 20日 = 0.60）', x.sd === 1 && x.t.includes('0.60') && !x.t.includes('基準未設定'));
+  await H.go('#id=z1&tab=past');
+  ok('過去の週にも取り込んだ週が並ぶ', (await pg.locator('.wl .wi').count()) >= 10);
+  // 取り込んだ数字が1つも無い人
+  await H.go('#id=z2&tab=trend');
+  ok('数字が無い人は「日報の数字がまだありません」', (await H.text()).includes('日報の数字がまだありません'));
   await H.ctx.close();
 }
 
+/* 実績の見出し行で予定稼働日数を直接入れる・基準値の表示・左枠の「月間目標と基準」 */
+async function planCard(b, width) {
+  const H = await open(b, width, `実績の見出し${width}`, '', { sideClosed: 1 }), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2';
+  await H.reset(); await H.go('#id=t24&tab=now');
+  const inp = pg.locator('#mvsec .sh [data-num="planned"]'), lines = () => pg.locator('.kpx').evaluateAll((a) => a.map((e) => [e.textContent, getComputedStyle(e).color].join('|'))), badge = pg.locator('.tgnav .needb');
+  const st = () => pg.evaluate(() => window.MV.app.state()), wks = async () => { const m = (await st()).master.metrics; return Object.keys(m).filter((k) => k.startsWith('t24|2026-12')).map((k) => [k.slice(4), m[k].planned]); };
+  const cut = () => pg.evaluate(() => [...document.querySelectorAll('.kp')].filter((e) => { const r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth + 1 || [...e.children].some((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect().right > r.right; }); }).map((e) => e.textContent));
+  const RED = await pg.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--r)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; });
+  // 見出し行の配置：広い画面では1行、スマホでは折り返す。どちらも重ならず、右端からはみ出さない
+  const head = () => pg.evaluate(() => { const h = document.querySelector('#mvsec>.sh'), H = h.getBoundingClientRect(), rs = [...h.children].map((e) => e.getBoundingClientRect()), mid = rs.map((x) => (x.top + x.bottom) / 2); return { h: Math.round(H.height), one: Math.max(...mid) - Math.min(...mid) < 4, fit: rs.every((x) => x.left >= H.left - 1 && x.right <= H.right + 1), lap: rs.some((a, i) => rs.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)), kp: [...new Set([...document.querySelectorAll('.kp')].map((e) => e.offsetHeight))], rows: [...document.querySelectorAll('.kp')].every((e) => e.children.length === 3) }; });
+  const h0 = await head();
+  ok(`見出しの行が${width > 500 ? '1行に収まる' : '重ならずに折り返す'}（${JSON.stringify(h0)}）`, h0.fit && !h0.lap && h0.one === width > 500);
+  ok('8枚のカードは3行（見出し・数字・補助）で、余白のない同じ高さ', h0.rows && h0.kp.length === 1 && h0.kp[0] <= 80 && (await pg.locator('.kp .kpx').count()) === 0);
+  ok('見出しの行に予定17日と、基準 0.65（11件 ÷ 17日）が出る', (await inp.count()) === 1 && (await inp.inputValue()) === '17' && (await lines())[1].startsWith('基準 0.65|') && (await pg.locator('.mvneed').count()) === 0);
+  ok('全員入力済みならバッジを出さない', (await badge.count()) === 0);
+  ok('「月間目標と基準」は折りたたみの外に1つだけ', (await pg.locator('.side a[href="#targets"]').count()) === 1 && (await pg.locator('.side a[href="#targets"]').isVisible()) && (await pg.locator('.sacc a[href="#targets"]').count()) === 0 && (await pg.locator('.sach[data-k="admin"]').textContent()) === '管理メニュー（終了・招待）');
+  await inp.fill('20'); await inp.press('Enter'); await H.w(300);
+  ok('Enterで保存し、基準 0.55・着地予測 13件に変わる', (await inp.inputValue()) === '20' && (await lines())[1].startsWith('基準 0.55|') && (await st()).master.metrics['t24|2026-12-14'].planned === 20 && (await st()).master.metrics['t24|2026-12-14'].fc === 13);
+  await inp.fill('18'); await inp.press('Tab'); await H.w(300);
+  ok('欄を離れても保存し、次の欄（サポートあり）へ移る', (await st()).master.metrics['t24|2026-12-14'].planned === 18 && (await pg.evaluate(() => document.activeElement.dataset.sup)) === 'wins');
+  for (const x of ['0', '32', '1.5', 'あ']) { await inp.fill(x); await inp.press('Enter'); await H.w(120); ok(`「${x}」は保存しない`, (await inp.evaluate((e) => e.classList.contains('bad'))) && (await st()).master.metrics['t24|2026-12-14'].planned === 18); }
+  await inp.fill(''); await inp.press('Enter'); await H.w(300);
+  const c = await inp.evaluate((e) => { const x = getComputedStyle(e), p = getComputedStyle(e, '::placeholder'), cv = document.createElement('canvas').getContext('2d'); cv.font = `${p.fontWeight} ${p.fontSize} ${p.fontFamily}`; return { bg: x.backgroundColor, bd: x.borderTopColor, ph: p.color, t: e.placeholder, fit: cv.measureText(e.placeholder).width <= e.clientWidth + 1 }; });
+  ok(`空にすると黄色の枠と赤い「予定 未入力」が出て、文字が切れない（${JSON.stringify(c)}）`, c.bg === 'rgb(255, 249, 219)' && c.bd === 'rgb(227, 166, 0)' && c.ph === RED && c.t === '未入力' && c.fit && (await lines())[0] === `予定|${RED}`);
+  ok('基準は赤で「基準 未算出」。固定の0.50は出ない', (await lines())[1] === `基準 未算出|${RED}` && !(await pg.locator('.kpis').innerText()).includes('0.50'));
+  ok('空にすると、その月のどの週も空になる', (await wks()).length > 0 && (await wks()).every(([, v]) => v == null));
+  ok('左枠に赤いバッジ「未入力 1名」が出て、文字が切れない', (await badge.innerText()) === '未入力 1名' && (await badge.evaluate((e) => { const r = e.getBoundingClientRect(), n = document.querySelector('.navs').getBoundingClientRect(); return r.left >= n.left && r.right <= n.right && getComputedStyle(e).color === 'rgb(185, 28, 28)'; })) && (width > 500 || (await pg.evaluate(() => { const n = document.querySelector('.navs'); return n.scrollWidth <= n.clientWidth + 1 && document.querySelector('.side').offsetHeight <= 200; }))));
+  const h1 = await head(); ok(`未入力でも、見出しの行とカードの高さが変わらず、カードの下に案内の行も出ない（${JSON.stringify(h1)}）`, h1.h === h0.h && h1.kp.join() === h0.kp.join() && h1.one === h0.one && h1.fit && !h1.lap && (await pg.locator('.mvneed').count()) === 0);
+  ok(`カードの中身が切れない（${(await cut()).join('・')}）`, (await cut()).length === 0);
+  if (width > 500) for (const n of [232, 420]) { await pg.evaluate((v) => document.documentElement.style.setProperty('--sw', v + 'px'), n); await H.w(100); ok(`左枠${n}pxでも見出しの行・カード・バッジが切れない`, (await cut()).length === 0 && (await head()).fit && !(await head()).lap && (await inp.evaluate((e) => e.offsetWidth)) >= 36 && (await pg.locator('.tgnav a').evaluate((e) => e.scrollWidth <= e.clientWidth))); }
+  await pg.locator('.tgnav a').click(); await H.w(200); ok('押すと「月間目標と基準」が開く', (await H.nav()) === 'targets');
+  await pg.locator('.tr2', { hasText: '岡 美月' }).locator('.pld').fill('17'); await pg.keyboard.press('Tab'); await H.w(300); ok('一覧で入れてもバッジが消える', (await badge.count()) === 0);
+  // この人だけの基準値と、管理終了
+  await H.w(900);
+  await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.master.pstd = { def: 0.5, per: { t24: 0.7 } }; s.master.ended = { t25: { end: '2026-12-10', start: '', reason: 'indep', memo: '', final: '' } }; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, KEY); await pg.reload(); await H.w(400);
+  await H.go('#id=t24&tab=now'); ok('この人だけの基準値があればその値を出す', (await lines())[1].startsWith('基準 0.70|'));
+  const ro = await pg.evaluate(() => { const d = document.createElement('div'); d.innerHTML = [17, null].map((planned) => window.MV.nippo.section({ o: window.MV.nippo.calc({ month: '2026-12', week: '2026-12-14', rows: [] }), sup: {}, tid: 'x', ro: true, planned, std: null, tag: '' })).join(''); return [d.querySelectorAll('[data-num]').length, ...[...d.querySelectorAll('.mvbar .kpx:first-child')].map((e) => e.textContent)]; });
+  ok(`閲覧専用では入力欄を出さず、表示だけ（${ro.join('・')}）`, ro.join() === '0,予定 17日,予定 未入力');
+  await H.go('#id=t25&tab=now'); ok('管理終了の人の画面に、予定稼働日数の入力欄がない', (await pg.locator('[data-num="planned"]').count()) === 0);
+  ok('横スクロールなし・禁止記号なし', (await H.noHScroll()) && !/[★☆→■□▶▷※⇒◆◇●＋]/.test(await H.text()));
+  await H.ctx.close();
+}
 
-/* ---------- T-21：着地予測の数字を半円の下へ、単独は獲得件数から上司サポートありを引いて出す、数字の食い違いの注意 ---------- */
-async function t21(b, width) {
-  const H = await open(b, width, `着地予測と上司サポート${width}`);
+/* 旧い数値欄を外したあとの、確認リストの「月間・週次の実績」と予定稼働日数の案内 */
+async function noOldNums(b, width) {
+  const KEY = 'merveille-weekly-mtg:v2';
+  const H = await open(b, width, `旧数値欄なし${width}`);
   const { pg, ok } = H;
-  const wt = (ms = 250) => pg.waitForTimeout(ms);
-  const go = H.go;
-  const reset = H.reset;
-  const txt = async (sel) => (await pg.locator(sel).first().innerText().catch(() => '')).replace(/\s+/g, ' ');
-  const noScroll = async () => !(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1));
-  const vals = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#numedp input[data-num]')].map((i) => [i.dataset.num, i.value])));
-  const setv = async (k, v) => { const i = pg.locator(`input[data-num="${k}"]`); await i.fill(v); await i.press('Tab'); await wt(350); };
-  const openEd = async (id) => { await go(`#p/${id}/now`); if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await wt(); } };
-  const closeEd = async () => { if (await pg.locator('#numedp').count()) { await pg.locator('.numh .numed').click(); await wt(); } };
-  await reset();
-    const tids = ['t21', 't04', 't22', 't23', 't24', 't25', 't26', 't15'];
-    const bad = [];
-    for (const id of tids) { await go(`#p/${id}/now`); if (await pg.locator('#numnote').count()) bad.push(id + ':' + (await txt('#numnote'))); }
-    ok(`初期データで数字の確認の注意が出ない（${tids.length}名）${bad.length ? ' ' + bad.join(' / ') : ''}`, bad.length === 0);
-    for (const id of ['t22', 't21', 't04', 't15']) {
-      await go(`#p/${id}/now`);
-      const g = await pg.evaluate(() => { const svg = document.querySelector('.cards3 .gw svg.gauge'), tx = document.querySelector('.cards3 .gw > div'), nc = document.querySelector('.cards3 > .nc:nth-child(2)'), c1 = document.querySelector('.cards3 > .nc:first-child'); if (!svg || !tx) return null; const a = svg.getBoundingClientRect(), t = tx.getBoundingClientRect(), n = nc.getBoundingClientRect(), c = c1.getBoundingClientRect(); return { top: t.top, bottom: a.bottom, right: t.right, nleft: n.left, cright: c.right, text: tx.innerText.replace(/\s+/g, ' ') }; });
-      ok(`${id}：着地予測の数字が半円の下にあり、生産性カードに重ならない（${g ? g.text : 'なし'}）`, g && g.top >= g.bottom - 2 && (width <= 820 ? g.right <= g.cright + 1 : g.right <= g.nleft + 1 && g.right <= g.cright + 1));
-    }
-    await go('#p/t22/now');
-    await pg.evaluate(() => { const el = document.querySelector('.cards3 .gw > div'); el.querySelector('b.big').textContent = '100'; el.querySelector('.unit').textContent = '/ 目標 80件'; });
-    const g2 = await pg.evaluate(() => { const tx = document.querySelector('.cards3 .gw > div'), n = document.querySelector('.cards3 > .nc:nth-child(2)'), svg = document.querySelector('.cards3 .gw svg.gauge'); return { right: tx.getBoundingClientRect().right, nleft: n.getBoundingClientRect().left, top: tx.getBoundingClientRect().top, bottom: svg.getBoundingClientRect().bottom }; });
-    ok(`100 / 目標 80件 でも下に収まり重ならない`, (width <= 820 || g2.right <= g2.nleft + 1) && g2.top >= g2.bottom - 2);
-    ok(`横スクロールなし`, await noScroll());
-    await reset(); await openEd('t22');
-    const wkKeys = await pg.evaluate(() => [...document.querySelectorAll('#numedp .nedg[data-g="wk"] input[data-num]')].map((i) => i.dataset.num));
-    const wkLabels = (await pg.locator('#numedp .nedg[data-g="wk"] .nel').allInnerTexts()).map((x) => x.trim());
-    ok(`単独の入力欄がなく、今週の数値は4つ（${wkKeys.join(',')}）`, wkKeys.join(',') === 'wkWorked,wins,assist,winDays' && wkLabels.join(',') === '今週の出勤日数,今週の獲得件数,うち上司サポートあり,今週、契約できた日数' && !(await pg.locator('#numedp').innerText()).includes('単独（サポートなし）'));
-    ok(`獲得件数に手動・自動の表示がない`, (await pg.locator('#numedp .nef:has(input[data-num="wins"]) .nel em').count()) === 0);
-    await setv('wins', '10'); await setv('assist', '2');
-    const aw = await txt('#nauto_wk'); const pc = await txt('.cards3 .nc.pnc');
-    const wk = Number((await vals()).wkWorked);
-    const sp = (8 / wk).toFixed(2), ap = (2 / wk).toFixed(2);
-    ok(`獲得件数10・上司サポートあり2で 自動計算に 単独 8件・単独生産性 ${sp}・上司サポートあり 2件・サポートあり生産性 ${ap}（${aw}）`, aw.includes('単独 8件') && aw.includes(`単独生産性 ${sp}`) && aw.includes('上司サポートあり 2件') && aw.includes(`サポートあり生産性 ${ap}`));
-    ok(`生産性カードに 単独 8件・単独率 80%・上司サポートあり 2件（${pc}）`, pc.includes(`単独 8件 単独生産性 ${sp} 単独率 80%`) && pc.includes(`上司サポートあり 2件 サポートあり生産性 ${ap}`));
-    await pg.locator('input[data-num="assist"]').fill('4'); await wt(150);
-    ok(`上司サポートありを入力中に変えると単独が 6件 に変わる`, (await txt('#nauto_wk')).includes('単独 6件'));
-    await pg.locator('input[data-num="assist"]').fill('2'); await pg.locator('input[data-num="assist"]').press('Tab'); await wt(300);
-    await reset(); await openEd('t21');
-    const v0 = await vals();
-    await setv('wins', '5');
-    const v1 = await vals();
-    ok(`獲得件数を変えると今月の獲得件数・生産性・着地予測が自動で変わる（${JSON.stringify(v0)} から ${JSON.stringify(v1)}）`, v1.wins === '5' && Number(v1.cum) === Number(v0.cum) + 3 && Math.abs(Number(v1.prod) - Math.round(Number(v1.cum) / Number(v1.worked) * 100) / 100) < 0.001 && Number(v1.fc) === Math.round(Number(v1.prod) * Number(v1.planned)));
-    ok(`獲得件数に手動の表示が出ない`, (await pg.locator('#numedp .nef:has(input[data-num="wins"]) .neman').count()) === 0);
-    await setv('cum', '4');
-    ok(`今月の獲得件数を直接入れると手動になる`, (await pg.locator('#numedp .nef:has(input[data-num="cum"]) .neman').count()) === 1);
-    await pg.locator('[data-a="numauto"][data-num="cum"]').click(); await wt(350);
-    ok(`自動に戻すで今月の獲得件数が自動に戻る`, (await pg.locator('#numedp .nef:has(input[data-num="cum"]) .neman').count()) === 0 && Number((await vals()).cum) >= 5);
-    await reset(); await openEd('t22');
-    await setv('wkWorked', '15'); await setv('worked', '21'); await setv('planned', '17'); await setv('assist', '5'); await setv('wins', '3'); await setv('inHome', '200');
-    const ew = await txt('#newarn');
-    const need = ['今週の出勤日数15日が7日を超えています', '実稼働日数（月間）21日が、予定稼働日数（月間）17日を超えています', '上司サポートあり5件が、獲得件数3件を超えています', '宅内商談件数200件が、対面件数'];
-    ok(`編集欄の下に警告が出る（${ew}）`, (await pg.locator('#newarn').isVisible()) && need.every((x) => ew.includes(x)));
-    ok(`上司サポートが超過のとき単独は未算出`, (await txt('.cards3 .nc.pnc')).includes('未算出（上司サポートが超過）'));
-    await closeEd();
-    const nw = await txt('#numnote');
-    ok(`編集欄を閉じても数字のカードの下に警告が出る（${nw}）`, (await pg.locator('#numnote').isVisible().catch(() => false)) && need.every((x) => nw.includes(x)) && (await pg.evaluate(() => { const c = document.querySelector('.cards3'), n = document.querySelector('#numnote'); return n && c && n.getBoundingClientRect().top >= c.getBoundingClientRect().bottom - 1; })));
-    await openEd('t22'); await setv('winDays', '9'); await closeEd();
-    const nw2 = await txt('#numnote');
-    ok(`獲得できた日数の警告（${nw2}）`, nw2.includes('契約できた日数9日が') && nw2.includes('件を超えています'));
-    ok(`警告に禁止記号と「＋」がない`, !/[★☆→■□▶▷※◆◇●＋]/.test(nw2 + ew));
-    ok(`警告表示でも横スクロールなし`, await noScroll());
-    await reset(); await go('#p/t22/now');
-    const body = await pg.locator('body').innerText();
-    ok(`画面に先輩サポートあり・単独（サポートなし）が残っていない`, !body.includes('先輩サポートあり') && !body.includes('単独（サポートなし）'));
+  const txt = async (sel) => (await pg.locator(sel).first().evaluate((e) => e.textContent).catch(() => '')).replace(/\s+/g, ' ');
+  const OLD = /今週の数値|数値を編集|編集を閉じる|今月の数字|月間カレンダーを見る|カレンダーから選ぶ|生産性の推移/;
+  await H.reset();
+  const left = [];
+  for (const id of ['t21', 't04', 't22', 't23', 't24', 't25', 't26', 't15']) {
+    await H.go(`#id=${id}&tab=now`);
+    if (OLD.test(await txt('.bh ~ *, .box')) || OLD.test(await txt('.now')) || (await pg.locator('.now input[data-num]:not(.mvbar [data-num="planned"]), .now .gauge, .now .cards3, .now #mcal').count()) || (await pg.locator('.now input[data-num]').count()) !== 1) left.push(id);
+  }
+  ok(`8名とも、今週の面談に旧い数値欄がない${left.length ? '（' + left.join() + '）' : ''}`, left.length === 0);
+  await H.go('#id=t22&tab=now');
+  ok('MV日報の実績8枚・サポートありの入力・3つのタブは残る', (await pg.locator('#mvsec .kp').count()) === 8 && (await pg.locator('#mvsec [data-sup="wins"]').isVisible()) && (await pg.locator('.mvtabs [role="tab"]').count()) === 3);
+  ok('問題なしで完了した週にも旧い数値欄は出ない', await (async () => { await pg.evaluate(() => { const s = window.MV.app.state(); s.wk['t26|2026-12-14'] = { quiet: { name: '片桐', ts: '2026-12-17T10:00' } }; }); await H.go('#id=t26&tab=now'); return !OLD.test(await txt('.now')) && (await pg.locator('#mvsec').count()) === 1; })());
+  // MV日報の3項目がそろい、サポートありだけ空：その欄へ移り、入れると完了になる
+  await H.reset(); await H.w(900);
+  const edit = async (js) => { await pg.evaluate(([k, f]) => { const s = JSON.parse(localStorage.getItem(k)); s.master.metrics = s.master.metrics || {}; new Function('s', f)(s); addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, [KEY, js]); await pg.reload(); await H.w(500); };
+  await edit("const m = s.master.metrics['t22|2026-12-14'] = Object.assign({}, window.MV.seedExternal.metrics['t22|2026-12-14'], s.master.metrics['t22|2026-12-14']); delete m.assist; delete m.solo; m.assist = null; m.solo = null; delete (s.master.sup || {})['t22|2026-12'];");
+  await H.go('#id=t22&tab=now');
+  await pg.evaluate(() => document.querySelectorAll('details.cmp').forEach((d) => { d.open = true; }));
+  ok(`サポートありが空なら 3/4 と残りが出る（${await txt('#gr_num')}）`, (await txt('#gr_num .gcnt')) === '3/4' && (await txt('#gr_num .gmiss')) === '残り：サポートありの獲得件数');
+  await pg.locator('#gr_num').click(); await H.w(900);
+  ok('押すとサポートありの獲得の欄に入る', await pg.evaluate(() => document.activeElement.dataset.sup === 'wins'));
+  await pg.keyboard.type('1'); await pg.keyboard.press('Tab'); await H.w(500);
+  ok('入れると実績の項目が完了になる', (await txt('#gr_num .gcnt')) === '4/4' && (await txt('#gr_num .gst')) === '完了');
+  if (width > 820) ok('入力のあとも左のカードは2行のまま（残りの数と次の作業が別々に出る）', await pg.evaluate(() => { const c = document.querySelector('.pp[data-tid="t22"]'); return /^\d\/5$/.test(c.querySelector('.pn5').textContent) && c.querySelector('.nxs').textContent.startsWith('次：') && c.querySelector('.nxl').textContent.includes('主担当'); }));
+  // MV日報がまだの人：自分で進められないので、次の一手は先にほかの項目を出す
+  await edit("s.master.metrics['t22|2026-12-14'] = { month: '2026-12', assist: 0, wkWorked: null, wins: null, winDays: null }; s.master.sup = { 't22|2026-12': { wins: 0 } };");
+  await H.go('#id=t22&tab=now');
+  ok(`MV日報の反映待ちは、次の一手の先頭に出さない（${await txt('#gr_num .gmiss')}）`, (await txt('#gr_num .gmiss')).startsWith('MV日報の反映待ち：') && !(await txt('#htitle')).startsWith('MV日報の実績'));
+  // 予定稼働日数の案内
+  await edit("Object.keys(s.master.metrics).concat(Object.keys(window.MV.seedExternal.metrics)).filter((k) => k.startsWith('t24|2026-12')).forEach((k) => { s.master.metrics[k] = Object.assign({}, window.MV.seedExternal.metrics[k], s.master.metrics[k], { planned: null, fc: null }); });");
+  await H.go('#id=t24&tab=now');
+  ok('予定稼働日数が空の人は、見出しの行の欄が黄色になる', (await pg.locator('#mvsec .mvbar .kpl.need').count()) === 1);
+  await H.go('#targets'); ok('「月間目標と基準」でも、その人の欄が黄色', (await pg.locator('.tr2.need', { hasText: '岡 美月' }).count()) === 1);
+  const pl = pg.locator('.tr2', { hasText: '岡 美月' }).locator('.pld'); await pl.fill('17'); await pl.press('Tab'); await H.w(300);
+  await H.go('#id=t24&tab=now');
+  ok('入れると黄色の欄が元に戻る', (await pg.locator('.mvbar .kpl.need').count()) === 0 && (await pg.locator('.mvbar .kpl').inputValue()) === '17');
+  for (const q of ['id=t24&tab=past', 'id=t24&tab=trend', 'id=t24&tab=info', 'id=t24&tab=end', 'targets', 'ended']) { await H.go('#' + q); const h = await pg.locator('#app').innerText(); if (h.length < 60) left.push(q); }
+  ok(`過去の週・推移・基本情報・管理終了・月間目標と基準が開ける${left.length ? '（' + left.join() + '）' : ''}`, left.length === 0);
+  ok('横スクロールなし', await H.noHScroll());
   await H.ctx.close();
 }
 
@@ -2371,7 +2268,6 @@ async function t22(b, width) {
   const txt = async (sel) => (await pg.locator(sel).first().innerText().catch(() => '')).replace(/\s+/g, ' ');
   const BAD = /[★☆→■□▶▷※⇒◆◇●＋]/;
   const filt = async () => (await pg.locator('.mfil button').allInnerTexts()).join(',');
-  const openEd = async (id) => { await go(`#p/${id}/now`); if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await wt(); } };
   const editState = async (fn) => { await pg.evaluate(fn); await pg.reload(); await wt(300); };
   await H.reset();
 
@@ -2446,71 +2342,6 @@ async function t22(b, width) {
   ok('月間目標は今月も入社した月も空のまま', s3.master.targets[`${nid}|2026-12`] == null && s3.master.targets[`${nid}|2027-01`] == null);
   ok('試作の新人の月間目標は変えない（岡 美月は11件）', s3.master.targets['t24|2026-12'] === undefined || s3.master.targets['t24|2026-12'] === 11);
 
-  // 4) 数値を編集：見出し、月間目標の欄、今週と月間の区別
-  await openEd(nid);
-  const wkl = (await pg.locator('#numedp .nedg[data-g="wk"] .nel').allInnerTexts()).map((x) => x.trim());
-  ok(`今週の数値の見出し（${wkl.join(',')}）`, wkl.join(',') === '今週の出勤日数,今週の獲得件数,うち上司サポートあり,今週、契約できた日数');
-  const wkh = await pg.locator('#numedp .nedg[data-g="wk"] .nehs').allInnerTexts();
-  ok(`今週の数値の短い説明（${wkh.join(',')}）`, wkh.join(',') === '1〜7日,成約の合計（1日に2件以上も合算）,獲得件数の内数,1件以上取れた日（同じ日に2件以上でも1日）' && (await pg.locator('input[data-num="wkWorked"]').getAttribute('placeholder')) === '1〜7日');
-  const mol = (await pg.locator('#numedp .nedg[data-g="mo"] .nel').allInnerTexts()).map((x) => x.replace(/自動に戻す|手動|自動/g, '').trim());
-  ok(`月間累計・目標の見出し（${mol.join(',')}）`, mol.join(',') === '月間目標（件数）,予定稼働日数（月間）,実稼働日数（月間）,今月の獲得件数,生産性,着地予測,対面件数,宅内商談件数');
-  ok('数値を編集に「獲得できた日数」「12月の」がない', !(await txt('#numedp')).includes('獲得できた日数') && !(await txt('#numedp')).includes('12月の'));
-  ok('予定稼働日数（月間）は月初に1回で引き継がれる旨の案内', (await txt('#numedp')).includes('予定稼働日数（月間）は月初に1回入れれば他の週にも引き継がれます'));
-  const tgi = pg.locator('#numedp input[data-tg]');
-  ok('月間目標（件数）の欄は、MV日報の計画が入るまで空', (await tgi.inputValue()) === '');
-  // 今週の出勤日数に21と入れると、保存の前からすぐ注意が出て、画面を動かさずに見える
-  const wki = pg.locator('input[data-num="wkWorked"]');
-  await wki.scrollIntoViewIfNeeded(); await wki.fill('21'); await wt(200);
-  const inView = async () => pg.evaluate(() => { const r = document.getElementById('newarn').getBoundingClientRect(); return !document.getElementById('newarn').hidden && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });
-  const inp = await pg.evaluate(() => { const r = document.querySelector('input[data-num="wkWorked"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
-  const dbg = await pg.evaluate(() => { const a = document.getElementById('newarn').getBoundingClientRect(), b = document.querySelector('input[data-num="wkWorked"]').getBoundingClientRect(); return `warn ${Math.round(a.top)}-${Math.round(a.bottom)} input ${Math.round(b.top)}-${Math.round(b.bottom)} h ${innerHeight}`; });
-  ok(`今週の出勤日数に21と入れた瞬間に注意が出て、入力欄と同じ画面に見える（${dbg}）`, inp && (await inView()) && (await txt('#newarn')).includes('今週の出勤日数21日が7日を超えています'));
-  await wki.press('Tab'); await wt(400);
-  ok('保存したあとも注意は編集欄の上に出たまま', (await inView()) && (await txt('#newarn')).includes('今週の出勤日数21日が7日を超えています'));
-  if (!mobile) {
-    const order = await pg.evaluate(() => { const a = document.getElementById('newarn').getBoundingClientRect(), b = document.querySelector('#numedp .nedg[data-g="wk"]').getBoundingClientRect(); return a.bottom <= b.top; });
-    ok('注意は今週の数値の欄より上にある', order);
-  }
-  await wki.fill('5'); await wki.press('Tab'); await wt(400);
-  ok('直すと注意が消える', await pg.locator('#newarn').isHidden());
-  await tgi.fill('18'); await tgi.press('Tab'); await wt(400);
-  ok('月間目標（件数）を18にすると今月の着地予測の「/ 目標 18件」がすぐ変わる', (await txt('.cards3')).includes('目標 18件') && (await st()).master.targets[`${nid}|2026-12`] === 18);
-  ok('月間目標の変更は編集履歴に残る', (await pg.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).wk))).includes('月間目標 未入力から18件') && await pg.evaluate(() => Object.values(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).master.targetManual).includes(true)));
-  // 目標との差：岡 美月（着地予測11件）
-  await openEd('t24');
-  const tgo = pg.locator('#numedp input[data-tg]');
-  ok('岡 美月の月間目標（件数）は11', (await tgo.inputValue()) === '11');
-  await tgo.fill('5'); await tgo.press('Tab'); await wt(400);
-  ok(`月間目標を5にすると「/ 目標 5件」と目標との差 +6件（${await txt('.cards3 .nc:first-child')}）`, (await txt('.cards3 .nc:first-child')).includes('目標 5件') && (await txt('.cards3 .nc:first-child')).includes('目標との差 +6件'));
-  await tgo.fill('11'); await tgo.press('Tab'); await wt(400);
-  ok('11に戻すと目標との差 ±0件', (await txt('.cards3 .nc:first-child')).includes('目標との差 ±0件'));
-
-  // 5) 予定稼働日数（月間）は同じ月の別の週にも引き継ぐ
-  await openEd(nid);
-  await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await wt(300);
-  await openEd(nid);
-  const pl = pg.locator('input[data-num="planned"]');
-  await pl.fill('20'); await pl.press('Tab'); await wt(400);
-  await pg.locator('[data-a="week"][data-d="1"]').first().click(); await wt(300);
-  await openEd(nid);
-  ok(`12/14の週で予定稼働日数（月間）が空なら、12/7の週の20日を引き継ぐ（${await txt('#numedp .nef[data-k="planned"]')}）`, (await pg.locator('input[data-num="planned"]').inputValue()) === '20' && (await txt('#numedp .nef[data-k="planned"]')).includes('12/7の週から引き継ぎ'));
-
-  // 6) 自動計算の言葉が途中で折り返さない、月間累計・目標は2段
-  await openEd('t22');
-  const split = await pg.evaluate(() => [...document.querySelectorAll('#nauto_wk .nap, #nauto_mo .nap')].filter((s) => s.getClientRects().length !== 1 || s.getBoundingClientRect().height > 24).map((s) => s.textContent));
-  ok(`自動計算の言葉（未算出など）が途中で折り返さない（${split.join(' / ')}）`, split.length === 0 && (await pg.locator('#nauto_wk .nap').count()) >= 5);
-  await pg.locator('input[data-num="assist"]').fill('9'); await wt(200);
-  const split2 = await pg.evaluate(() => [...document.querySelectorAll('#nauto_wk .nap')].filter((s) => s.getClientRects().length !== 1 || s.getBoundingClientRect().height > 24).map((s) => s.textContent));
-  ok('上司サポートが超過して「未算出」になっても途中で折り返さない', split2.length === 0 && (await txt('#nauto_wk')).includes('未算出'));
-  await pg.locator('input[data-num="assist"]').fill('2'); await pg.locator('input[data-num="assist"]').press('Tab'); await wt(300);
-  if (!mobile) {
-    const rows = await pg.evaluate(() => new Set([...document.querySelectorAll('#numedp .nedg[data-g="mo"] .nef')].map((e) => Math.round(e.getBoundingClientRect().top))).size);
-    const wrows = await pg.evaluate(() => new Set([...document.querySelectorAll('#numedp .nedg[data-g="wk"] .nef')].map((e) => Math.round(e.getBoundingClientRect().top))).size);
-    ok(`月間累計・目標の8つの欄は2段にそろう（${rows}段）、今週の数値は1段（${wrows}段）`, rows === 2 && wrows === 1);
-    const clip = await pg.evaluate(() => [...document.querySelectorAll('#numedp .nel')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
-    ok(`数値を編集の見出しがはみ出さない（${clip.join(',')}）`, clip.length === 0);
-  }
-  ok('数値を編集を開いた画面に禁止記号と「＋」がない', !BAD.test(await pg.locator('body').innerText()));
   ok('横スクロールなし', await H.noHScroll());
   await H.ctx.close();
 }
@@ -2532,19 +2363,19 @@ async function t26(b, width) {
   if (!mobile) {
     ok('左の一覧のまとめ方は「課ごと」「担当ごと」で、最初は課ごと', (await pg.locator('.sgrp button').allInnerTexts()).join(',') === '課ごと,担当ごと' && (await pg.locator('.sgrp button.on').innerText()) === '課ごと');
     const g0 = await pg.evaluate(() => ({ n: document.querySelectorAll('.plist .pgx').length, open: document.querySelectorAll('.plist .pgx.open').length, vis: [...document.querySelectorAll('.plist .pp')].filter((a) => a.getClientRects().length).length, sym: /[▶▼★→■]/.test(document.querySelector('.plist').innerText), svg: document.querySelectorAll('.plist .gbt svg.car').length }));
-    ok(`開いた直後は箱がすべて閉じていて氏名は出ない（箱${g0.n}個）、見出しの印は小さな図形`, g0.n >= 2 && g0.open === 0 && g0.vis === 0 && !g0.sym && g0.svg === g0.n);
-    const fit = await pg.evaluate(() => { const v = (q) => { const e = document.querySelector(q); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0; }; return ['.sgrp', '.plist .pgx:last-child :is(.gcbtn, button.gbt)', '.snav a[href="#targets"]', '.snav a[href="#invites"]', '#syncst', '.acct .me', '.acct .em'].every(v); });
-    ok('箱を閉じた状態で、左の欄（箱・月間目標と基準・招待メンバー・保存済み・ログイン中）が1画面に収まる', fit);
+    ok(`開いた直後は箱が開いていて、全員の氏名が出る（箱${g0.n}個）。見出しの印は小さな図形`, g0.n >= 2 && g0.open === g0.n && g0.vis === 8 && !g0.sym && g0.svg === g0.n);
+    await pg.click('.gall'); await H.w(200);
+    ok('「すべて閉じる」で全部閉じ、ボタンが「すべて開く」に変わる', (await pg.locator('.plist .pgx.open').count()) === 0 && (await pg.locator('.gall').innerText()) === 'すべて開く');
     const h0 = await pg.locator('.plist .pgx .gbt').first().innerText();
     await pg.locator('.plist .pgx :is(.gcbtn, button.gbt)').first().click(); await H.w(200);
     const op = await pg.evaluate(() => { const s = document.querySelector('.plist .pgx.open'); return s ? { n: [...s.querySelectorAll('.pp')].filter((a) => a.getClientRects().length).length, c: s.querySelector('.gc').textContent, exp: s.querySelector(':is(.gcbtn, button.gbt)').getAttribute('aria-expanded') } : null; });
     ok(`箱の見出し（${h0.replace(/\s+/g, ' ')}）を押すと、その下に氏名が並ぶ`, !!op && op.n >= 1 && op.c === op.n + '名' && op.exp === 'true');
     await pg.reload(); await H.w(300);
-    ok('開いた箱は再読み込みしても開いたまま（各自のブラウザに覚える）', (await pg.locator('.plist .pgx.open').count()) === 1 && !!(await st()).ui.openGroups);
+    ok('開いた箱は再読み込みしても開いたまま（各自のブラウザに覚える）', (await pg.locator('.plist .pgx.open').count()) === 1 && Object.keys((await st()).ui.closedGroups).length === g0.n - 1);
     await pg.locator('.sgrp button', { hasText: '担当ごと' }).click(); await H.w(200);
     const heads = await pg.locator('.plist .pgx .gl').allInnerTexts();
     ok(`担当ごとにすると主担当ごとの箱になる（${heads.join('・')}）`, heads.includes('原') && heads.includes('河村') && (await st()).ui.sideGroup === 'main');
-    await pg.locator('.plist .pgx[data-g="main:河村"] :is(.gcbtn, button.gbt)').click(); await H.w(200);
+    await pg.click('.gall'); await H.w(200); await pg.locator('.plist .pgx[data-g="main:河村"] :is(.gcbtn, button.gbt)').click(); await H.w(200);
     const kaw = await pg.evaluate(() => [...document.querySelectorAll('.plist .pgx.open .pp')].filter((a) => a.getClientRects().length).map((a) => a.querySelector('.mn').textContent));
     ok('河村の箱を開くと河村が担当する人だけが並ぶ', kaw.length >= 1 && kaw.every((x) => x === '河村'));
     await pg.locator('.plist .pgx.open[data-g="main:河村"] :is(.gcbtn, button.gbt)').click(); await H.w(200);
@@ -2653,7 +2484,7 @@ async function t28(b, width) {
   await H.person('土屋 莉子');
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
   const names = await pg.locator('#gchk .gr .gnm').allInnerTexts();
-  ok(`今週の確認項目は上からの並びと同じ（${names.join(' / ')}）`, names.map((x) => x.replace(/\s/g, '')).join(',') === '1今週の数値,2先週の約束,3課題・解決策,4教育担当者の振り返り,5今週の約束');
+  ok(`今週の確認項目は上からの並びと同じ（${names.join(' / ')}）`, names.map((x) => x.replace(/\s/g, '')).join(',') === '1月間・週次の実績,2先週の約束,3課題・解決策,4教育担当者の振り返り,5今週の約束');
   ok('「課題・MTGメモ」の表記は残っていない', !(await pg.locator('#guide').innerText()).includes('MTGメモ'));
   ok('教育担当者の振り返りが今週の約束のすぐ上', await pg.evaluate(() => { const a = document.getElementById('reflsec').getBoundingClientRect(), p = document.getElementById('promsec').getBoundingClientRect(), s = document.getElementById('sharesec').getBoundingClientRect(); return a.bottom <= p.top + 1 && p.bottom <= s.top + 1; }));
   ok('課題・解決策の5項目と今週の一番の課題に意図・背景が出る', (await pg.locator('#anasec .why2').count()) === 6 && (await pg.locator('#anasec .why2').first().innerText()).startsWith('抽象的な言葉'));
@@ -2690,29 +2521,6 @@ async function t28(b, width) {
     const after = await pg.locator('#memo .cml').innerText();
     ok('再読み込みしても書いたメモが残っている', after.includes('絞り込み中に書いたメモ') && after.includes('連続メモ5') && after.includes('変換直後に押したメモ'));
   }
-  // t519u：契約は1日2件以上の日もある
-  await H.go('#id=t22&tab=now'); await H.w(300);
-  await pg.locator('.numh .numed').click(); await H.w(300);
-  const dayB = (d) => pg.locator('[data-a="calDay"][data-kind="hit"][data-day="' + d + '"]').first();
-  for (const d of ['2026-12-17', '2026-12-18']) { await dayB(d).click(); await H.w(300); }
-  ok('契約できた日を選ぶと、その日の下に件数の枠（1件）が出る', (await pg.locator('.calc input[data-hitc]').count()) === 2 && (await pg.locator('.calc input[data-hitc="2026-12-17"]').inputValue()) === '1');
-  const hc = pg.locator('.calc input[data-hitc="2026-12-17"]'); await hc.fill('2'); await hc.press('Tab'); await H.w(450);
-  const nv = (k) => pg.locator('#numedp input[data-num="' + k + '"]').inputValue();
-  const wn1 = await pg.locator('#newarn').isHidden();
-  ok('12/17に2件・12/18に1件で、契約できた日数2日・獲得件数3件・注意なし', (await nv('winDays')) === '2' && (await nv('wins')) === '3' && wn1);
-  ok('カレンダーの下に日別の件数と合計が出る', (await pg.locator('.calr[data-kind="hit"] .calst').innerText()).includes('選んだ日：12/17(木) 2件、12/18(金) 1件（2日／計3件）'));
-  ok('説明は1日2件以上でも迷わない書き方', (await pg.locator('.nef[data-k="winDays"] .nehs').innerText()) === '1件以上取れた日（同じ日に2件以上でも1日）' && (await pg.locator('.nef[data-k="wins"] .nehs').innerText()) === '成約の合計（1日に2件以上も合算）');
-  const noX = await pg.evaluate(() => { const c = document.querySelector('.calc'); return c && c.scrollWidth <= c.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth; });
-  ok('件数の枠ははみ出さない（横スクロールなし）', noX);
-  await pg.reload(); await H.w(400);
-  if (!(await pg.locator('#numedp').count())) { await pg.locator('.numh .numed').click(); await H.w(300); }
-  ok('再読み込みしても日別の件数（2件・1件）と2日・3件が残る', (await pg.locator('.calc input[data-hitc="2026-12-17"]').inputValue()) === '2' && (await pg.locator('.calc input[data-hitc="2026-12-18"]').inputValue()) === '1' && (await nv('winDays')) === '2' && (await nv('wins')) === '3');
-  await dayB('2026-12-18').click(); await H.w(400);
-  ok('選んだ日をもう1回押すと件数が増える（12/18が2件、獲得件数4件）', (await nv('winDays')) === '2' && (await nv('wins')) === '4');
-  const h18 = pg.locator('.calc input[data-hc="2026-12-18"]'); await h18.fill('0'); await h18.press('Tab'); await H.w(400);
-  ok('件数欄を0にすると、その日が外れて合計に連動する（1日・2件）', (await nv('winDays')) === '1' && (await nv('wins')) === '2');
-  const wi = pg.locator('#numedp input[data-num="wins"]'); await wi.fill('5'); await wi.press('Tab'); await H.w(400);
-  ok('獲得件数を手入力で日数より多くしても注意は出ず保存される', (await nv('wins')) === '5' && (await pg.locator('#newarn').isHidden()));
   await H.go('#p/t04/now'); await H.w(300);
   const bad = await pg.evaluate(BADSCAN);
   ok(`今週の面談に禁止記号・「＋」・時間表記・横スクロールがない${bad ? '（' + bad + '）' : ''}`, !bad);
@@ -2727,30 +2535,8 @@ async function t29(b, width) {
   const mobile = width < 500;
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
   await H.reset();
-  await H.go('#id=t22&tab=now'); await H.w(300);
-  await pg.locator('.numh .numed').click(); await H.w(300);
-  const hit = (d) => pg.locator('[data-a="calDay"][data-kind="hit"][data-day="' + d + '"]').first();
-  const nv = (k) => pg.locator('#numedp input[data-num="' + k + '"]').inputValue();
-  await hit('2026-12-16').click(); await H.w(300);
-  ok('契約できた日は1回押すと1件で選ばれる', (await hit('2026-12-16').locator('.cdn').innerText()) === '1件' && (await nv('winDays')) === '1');
-  await hit('2026-12-16').click(); await H.w(300);
-  await hit('2026-12-16').click(); await H.w(300);
-  ok('同じ日を押すたびに増える（3回で3件）、日数は1日・獲得件数3件', (await hit('2026-12-16').locator('.cdn').innerText()) === '3件' && (await nv('winDays')) === '1' && (await nv('wins')) === '3');
-  ok('件数欄は data-hc で直接直せる', (await pg.locator('.calc input[data-hc="2026-12-16"]').inputValue()) === '3');
-  ok('カレンダーに「面談」の文字がない', !(await pg.locator('#calp').innerText()).includes('面談'));
-  ok('凡例（出勤・契約）がある', (await pg.locator('#calp .calh .calleg').innerText()).replace(/\s/g, '') === '出勤契約');
-  const col = await pg.evaluate(() => { const w = document.querySelector('.calr[data-kind="work"]'), h = document.querySelector('.calr[data-kind="hit"]'); return { side: h.getBoundingClientRect().left >= w.getBoundingClientRect().right - 1, hh: h.getBoundingClientRect().height, wh: w.querySelector('.cdy').getBoundingClientRect().height, rows: new Set([...w.querySelectorAll('.cdy')].map((e) => Math.round(e.getBoundingClientRect().top))).size, over: document.documentElement.scrollWidth - innerWidth }; });
-  ok(`カレンダーはコンパクト（${JSON.stringify(col)}）`, col.hh > 0 && col.wh <= 56 && col.rows === 1 && col.over <= 1 && (width >= 900 ? col.side : !col.side));
-  const wk = (d) => pg.locator('[data-a="calDay"][data-kind="work"][data-day="' + d + '"]').first();
-  await wk('2026-12-14').click(); await H.w(200); await wk('2026-12-18').click(); await H.w(300);
-  ok('出勤した日はここからココの範囲選択のまま', (await nv('wkWorked')) === '5');
-  // 月間カレンダー
-  ok('今週の面談に「月間カレンダーを見る（出勤・契約）」がある', (await pg.locator('#mcal summary b').innerText()) === '月間カレンダーを見る（出勤・契約）');
-  await pg.locator('#mcal summary').click(); await H.w(200);
-  const ms = (await pg.locator('#mcal .mcsum').innerText()).replace(/\s+/g, ' ');
-  ok(`月間カレンダーに出勤・契約の合計が出る（${ms}）`, ms.replace(/ /g, '').includes('出勤5日') && ms.replace(/ /g, '').includes('契約できた日1日') && ms.replace(/ /g, '').includes('契約合計3件') && (await pg.locator('#mcal .mcc.ht .mcp').innerText()) === '3件' && (await pg.locator('#mcal .mcc.wk').count()) === 5);
   await H.go('#id=t22&tab=trend'); await H.w(300);
-  ok('推移にも月間カレンダー（出勤・契約）が開いた状態で出る', (await pg.locator('#mcal.mcalw h3').innerText()).includes('月間カレンダー（出勤・契約）') && (await pg.locator('#mcal .mcg').isVisible()));
+  ok('推移には月間カレンダー（出勤・契約）が開いた状態で出る', (await pg.locator('#mcal.mcalw h3').innerText()).includes('月間カレンダー（出勤・契約）') && (await pg.locator('#mcal .mcg').isVisible()));
   ok('推移で横スクロールなし', await H.noHScroll());
   // 箱を整理
   if (!mobile) {
@@ -2796,30 +2582,18 @@ async function t30(b, width) {
   const { pg, ok } = H;
   const mobile = width < 500;
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
-  const dnd = async (srcSel, dstSel) => pg.locator(srcSel).first().dragTo(pg.locator(dstSel).first());
+  // つかんで少し動かしてから落とし先へ運ぶ（落とし先が一覧の外にあると、dragTo ではほとんど動かずに離してしまう）
+  const dnd = async (srcSel, dstSel) => {
+    const src = pg.locator(srcSel).first(), dst = pg.locator(dstSel).first(), mid = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    await src.scrollIntoViewIfNeeded(); const [x, y] = await mid(src);
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 20, y + 10, { steps: 3 });
+    await dst.scrollIntoViewIfNeeded(); await pg.mouse.move(...await mid(dst), { steps: 4 }); await pg.mouse.move(...await mid(dst)); await pg.mouse.up();
+  };
   await H.reset();
-  await H.go('#id=t21&tab=now'); await H.w(300);
-  const cols = await pg.evaluate(() => {
-    const L = (sel) => [...document.querySelectorAll('.pbrk .pbg ' + sel)].map((e) => Math.round(e.getBoundingClientRect().left * 10) / 10);
-    return { k: L('.pbk'), v: L('.pb1'), d: L('.pb2'), x: L('.pb3'), txt: [...document.querySelectorAll('.pbrk .pbg .pbr')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()), rows: document.querySelectorAll('.pbrk .pbg .pbr').length, over: document.documentElement.scrollWidth - innerWidth };
-  });
-  const same = (a) => a.length === 3 && a.every((x) => Math.abs(x - a[0]) <= 1);
-  ok(`今週ベースの3行：項目名が左で揃う（${cols.k.join('/')}）`, same(cols.k));
-  ok(`今週ベースの3行：数字（0.40・1件・1件）の始まりが同じ縦線（${cols.v.join('/')}）`, same(cols.v) && cols.v[0] > cols.k[0]);
-  ok(`今週ベースの3行：補足（日数・生産性）の始まりが同じ縦線（${cols.d.join('/')}）`, same(cols.d) && cols.d[0] > cols.v[0]);
-  ok(`今週ベースの3行：単独率の列がそろう（${cols.x.join('/')}）`, same(cols.x) && cols.x[0] > cols.d[0]);
-  ok(`今週ベースの中身は変わらない（${cols.txt.join(' / ')}）`, cols.txt[0].startsWith('獲得日率（今週）') && cols.txt[1].includes('単独率') && cols.txt[2].startsWith('上司サポートあり') && cols.over <= 1);
-  // 半円の色は区分の色（重点は赤）
-  const gc = await pg.evaluate(() => ({ g: document.querySelector('.cards3 .gauge').getAttribute('class'), dot: (document.querySelector('.plist .pp[data-tid="t21"] .dot') || {}).className || '' }));
-  ok(`着地予測の半円は区分の色で塗る（藤井は手動で重点：${gc.g}）`, gc.g === 'gauge r');
-  await H.go('#id=t26&tab=now'); await H.w(300);
-  ok('通常の人（中野）の半円は緑', (await pg.locator('.cards3 .gauge').getAttribute('class')) === 'gauge g');
-  await H.go('#id=t22&tab=now'); await H.w(300);
-  ok('要注意の人（白石）の半円は黄', (await pg.locator('.cards3 .gauge').getAttribute('class')) === 'gauge y');
   if (!mobile) {
     await H.go('#id=t21&tab=now'); await H.w(300);
     const heads = () => pg.locator('.plist .pgx .gl').allInnerTexts();
-    ok('左の一覧に、人がドラッグで移せる案内と「箱を追加」がある', (await pg.locator('.plist .dhint').innerText()).includes('人はドラッグで別の箱へ移動できます') && (await pg.locator('.plist .boxadd').innerText()) === '箱を追加');
+    ok('左枠に「箱を追加」があり、ドラッグの説明文は初期の幅では出ない', !(await pg.locator('.plist .dhint').isVisible()) && (await pg.locator('.side .boxadd').innerText()) === '箱を追加');
     ok(`人がいない試作の選択肢（インハウスなど）は左の一覧に出ない（${(await heads()).join('・')}）`, !(await heads()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
     ok('名前のある箱は、どれも名前を押して変えられる', (await pg.locator('.plist .pgx[data-drop] .glbtn').count()) === (await pg.locator('.plist .pgx[data-drop]').count()));
     // その場で名前を変える
@@ -2835,7 +2609,7 @@ async function t30(b, width) {
     s = await st();
     ok('Escでは名前を変えない', s.master.opts.dept.includes('新人B・D') && (await pg.locator('.grin').count()) === 0);
     await box('新人A').locator('.glbtn').click(); await H.w(200);
-    await pg.locator('.grin').fill('新人A組'); await pg.locator('.numh h3').click({ delay: 80 }); await H.w(400);
+    await pg.locator('.grin').fill('新人A組'); await pg.locator('#mvsec h3').first().click({ delay: 80 }); await H.w(400);
     s = await st();
     ok('入力欄の外を押しても名前が変わる', s.master.opts.dept.includes('新人A組'));
     await box('新人A組').locator('.glbtn').click(); await H.w(200);
@@ -2878,14 +2652,14 @@ async function t30(b, width) {
     ok(`担当ごとでもドラッグで主担当の箱を移せる（${cur}から${to}）`, ((s.master.edits || {})[tid] || {}).main === to);
     await pg.locator('.sgrp button', { hasText: '課ごと' }).click(); await H.w(300);
     // 箱を追加
-    await pg.locator('.plist .boxadd').click(); await H.w(200);
+    await pg.locator('.side .boxadd').click(); await H.w(200);
     await pg.locator('#gaddn').fill('新人まとめ2'); await pg.keyboard.press('Enter'); await H.w(400);
     ok('左の一覧の「箱を追加」で、人がいない箱も作れる', (await st()).master.opts.dept.includes('新人まとめ2') && (await heads()).includes('新人まとめ2'));
     await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open :is(.gcbtn, button.gbt)').forEach((x) => x.click())); await H.w(200);
     await pg.evaluate((g) => { const x = document.querySelector('.plist .pgx[data-g="' + g + '"]'); if (x && !x.classList.contains('open')) x.querySelector(':is(.gcbtn, button.gbt)').click(); }, 'dept:新人E'); await H.w(200);
     await dnd('.plist .pp[data-tid="' + tid + '"]', '.plist .pgx[data-g="dept:新人まとめ2"] .gh'); await H.w(500);
     ok('追加した空の箱へもドラッグで入れられる', (((await st()).master.edits || {})[tid] || {}).dept === '新人まとめ2');
-    ok('左の一覧に禁止の記号や「＋」がない', !/[＋+★→■▶※]/.test(await pg.locator('.side').innerText()));
+    ok('左の一覧に禁止の記号や「＋」がない', !/[＋★→■▶※]|\+(?!\d)/.test(await pg.locator('.side').innerText()));
     ok('横スクロールなし', await H.noHScroll());
   }
   await H.ctx.close();
@@ -2914,12 +2688,14 @@ async function t30(b, width) {
     await cleanUrl(b, w);
     await boxLabel(b, w);
     await teamTotals(b, w);
+    await sideUi(b, w);
     await prodBreak(b, w);
     await t18(b, w);
     await t19(b, w);
     await t19b(b, w);
-    await t20(b, w);
-    await t21(b, w);
+    await noOldNums(b, w);
+    await trendBack(b, w);
+    await planCard(b, w);
     await t22(b, w);
     await t24(b, w);
     await t25(b, w);
@@ -2929,6 +2705,7 @@ async function t30(b, width) {
   await weekReport(b, 1440);
   await boxLabel(b, 1440);
   await teamTotals(b, 1440);
+  await sideUi(b, 1440);
   await t22(b, 1440);
   await t24(b, 1440);
   await t25(b, 1440);
