@@ -257,3 +257,29 @@ Firebase は確認スクリプトの中の偽物に差し替えて動かす（�
 4. 閲覧制限は Googleログイン＋招待制（Firestore のセキュリティルール）で始めた
 5. 既存の画面に入口を組み込み、既存の見出し・ロゴ・部品に置き換える
 6. 試作データを削除し、本番データで初回運用
+
+## 録音データ・左の一覧の箱・メモ（2026-12-24）
+
+- 録音データ：今週の面談の「録音データ」欄で、面談実施者ごとに箱を作り（表題・面談実施者・課・メモ）、音声ファイル（mp3・m4a・wav など、1ファイル25MBまで）を直接保存して再生・保存できます。GoogleドライブなどのURLも貼れます。削除はチェックして「選択したN件を削除」から確認のうえ消します（箱を消すと中の録音も消えます）。
+  - 箱の情報は共有データ（appState/main の recBoxes）に、音声は Firestore の `recordings/{recId}`（表題などの情報）と `recordings/{recId}/chunks/{i}`（約500KBずつに分けた音声、base64）に置きます。音声は「再生」「保存」を押したときだけ読み込みます。
+  - ローカル確認（?localtest=1）では、このブラウザの IndexedDB に保存します。
+  - Firestore のルールに次を足してください（招待メンバーと管理者だけが読み書きできます）。
+
+```
+match /recordings/{recId} {
+  allow read, write: if request.auth != null
+    && request.auth.token.email != null
+    && (request.auth.token.email.lower() == 'akatagiri@mellow-jp.biz'
+        || exists(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())));
+  match /chunks/{chunkId} {
+    allow read, write: if request.auth != null
+      && request.auth.token.email != null
+      && (request.auth.token.email.lower() == 'akatagiri@mellow-jp.biz'
+          || exists(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())));
+  }
+}
+```
+
+- 左の一覧：「課ごと」「担当ごと」で開閉できる箱にまとめます（来週の重点は一番上、管理終了は一番下）。最初は閉じていて、開いた箱は各自のブラウザに覚えます。検索や絞り込みのときは当てはまる箱を開きます。
+- メモ（旧：申し送りメモ）：PCでは右に固定され、下までスクロールしても書けます。Enterで改行、Ctrl+Enter（Macは Cmd+Enter）か「書き込む」で書き込みます。各欄の「メモ」から、その欄についてのメモとして書け、欄ごとに絞り込めます。幅は左の縁のドラッグか「広げる」「戻す」で220pxから640pxまで変えられます。
+- 今週の分析と課題：右のMTGメモ欄はなくし、教育担当者から見た課題・解決策を横いっぱいに出します。以前に書いたMTGメモは消さず、「以前のMTGメモ」として折りたたんで残します。

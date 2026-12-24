@@ -802,6 +802,94 @@ a{color:var(--navy)}
   .calacts{margin-left:0;width:100%;gap:16px}
   .calacts .lnk{min-height:36px}
 }
+
+/* 左の一覧：課ごと・担当ごとの開閉できる箱 */
+.side,.side *{box-sizing:border-box}
+.sgrp{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:#fff;margin:0 2px}
+.sgrp button{border:0;background:none;font:inherit;font-size:12.5px;min-height:30px;cursor:pointer;color:#3f3f3b}
+.sgrp button+button{border-left:1px solid var(--line)}
+.sgrp button.on{background:var(--navy);color:#fff;font-weight:700}
+.psum{display:flex;gap:12px;font-size:12px;color:var(--mut);margin:6px 4px 6px}.psum b{color:var(--ink);margin:0 1px}
+.plist .pgx{margin:0 0 6px;border:1px solid var(--line);border-radius:9px;background:#fff}
+.plist .pgx[hidden]{display:none}
+.plist h6.gh{margin:0;font-size:13px}
+.gbt{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;font:inherit;font-size:13px;font-weight:700;color:var(--ink);padding:9px 10px;cursor:pointer;text-align:left;border-radius:9px;min-height:38px}
+.gbt:hover{background:#f5f8fc}
+.gbt .car{width:12px;height:12px;flex:none;color:var(--mut);transition:transform .15s}
+.pgx.open .gbt .car,.pgx.qopen .gbt .car{transform:rotate(90deg)}
+.gbt .gl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gbt .gc{flex:none;font-size:12px;font-weight:500;color:var(--mut);margin-left:0}
+.plist h6.nxh .gbt{color:var(--navy)}
+.pgx.hascur:not(.open):not(.qopen){border-color:var(--navy)}
+.pgx .gb{display:none;padding:0 6px 2px}
+.pgx.open .gb,.pgx.qopen .gb{display:block}
+.pe{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;color:var(--ink);text-decoration:none;font-size:13px}
+.pe:hover{background:#f5f8fc}.pe.on{background:var(--navy2)}.pe .pen{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:820px){.sgrp{display:none}}
+/* 録音データ */
+.glab .recj{margin-left:12px;font-size:12px;font-weight:500}
+.recs .rcap{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#3f3f3b;margin:4px 0 8px}
+.rbar{flex:1 1 140px;max-width:260px;height:6px;border-radius:3px;background:#e6ebf2;overflow:hidden}.rbar i{display:block;height:100%;background:var(--navy)}
+.rtool{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:10px}
+.rchips{display:flex;flex-wrap:wrap;gap:4px}
+.rchips button{border:1px solid #d6d6d1;background:var(--sf);border-radius:6px;padding:2px 8px;font-size:12px;cursor:pointer;min-height:28px;color:#3f3f3b}
+.rchips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.rdf{width:auto;min-height:30px;font-size:12.5px}
+.rtool .btn{margin-left:auto}
+.rbxs{display:grid;gap:10px}
+.rbx{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;min-width:0}
+.rbx.sel{border-color:#ecc3bf;background:#fffafa}
+.rbh{display:flex;align-items:center;gap:4px}.rbh .rbt{flex:1 1 auto;min-width:0;font-weight:700;font-size:14px}
+.rbm{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}
+.rbm label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}.rbm label span{white-space:nowrap}
+.rbm input,.rbm select{width:150px;max-width:100%;min-height:30px;font-size:13px}
+.rme{width:100%;min-height:44px;font-size:13px;resize:vertical}
+.rcs{margin:4px 0}.rhl{margin:2px 0 6px;padding-left:18px;font-size:12px;color:#55554f}
+.rdz{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;border:1px dashed #b9cde6;border-radius:8px;padding:8px 10px;margin:6px 0;background:#f8fbff}
+.rdz.over{background:#eaf2fd;border-color:var(--navy)}
+.rpick{position:relative;cursor:pointer}.rfile{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}
+.rprog{font-size:12.5px;color:var(--navy)}
+.rurl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.rurl input[type=url]{flex:2 1 220px;min-width:0;min-height:30px}.rurl input:not([type=url]){flex:1 1 120px;min-width:0;min-height:30px}
+.rcl{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.rci{border-top:1px solid #eef1f5;padding:6px 0 2px}
+.ril{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:13px}
+.rk{font-size:11px;border-radius:4px;padding:0 6px;line-height:18px;flex:none}.rk.f{background:var(--g2);color:var(--g)}.rk.u{background:var(--navy2);color:var(--navy)}
+.rn{flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.rs{font-size:12px;color:#3f3f3b;white-space:nowrap}.rby{white-space:nowrap}
+.ra{display:flex;gap:4px;margin-left:auto}
+.rau{display:block;width:100%;max-width:420px;height:36px;margin:6px 0 2px}
+.rerr{color:var(--r);font-size:13px;margin:4px 0}
+.rnone{margin:4px 0}
+@media (max-width:820px){.rtool .btn{margin-left:0}.ra .btn,.rchips button,.rurl .btn{min-height:40px}.rbm label{flex:1 1 100%}.rbm input,.rbm select{flex:1 1 auto;width:auto}}
+/* メモ：改行をそのまま出す、幅を変える */
+.ct{white-space:pre-wrap;overflow-wrap:anywhere}
+.ci>div{flex:1;min-width:0}
+.cw textarea{min-height:96px;resize:vertical;width:100%;box-sizing:border-box}
+.cm{position:relative;min-width:0}
+.cmh{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.cmw{font-size:12px;flex:none;margin-top:2px}
+.msplit{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2;touch-action:none}
+.msplit::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:2px;background:transparent;transition:background .15s}
+.msplit:hover::after,.msplit.drag::after{background:#b9cde6}
+@media (min-width:821px){.now[style*="--mw"]{grid-template-columns:minmax(0,1fr) min(var(--mw),max(220px,calc(100% - 480px)))}}
+@media (max-width:820px){.msplit,.cmw{display:none}}
+/* 課題・解決策は1列。以前のMTGメモは記入済みのときだけ折りたたんで残す */
+.ana.one{grid-template-columns:minmax(0,1fr)}
+.oldmtg{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fafbfd}.oldmtg summary{cursor:pointer;font-size:13px;font-weight:700}.oldmtg summary span{margin-left:8px;font-weight:400}.oldmtg .mtgm{min-height:60px;margin-top:6px}
+/* メモ：欄ごとのメモ、右に固定 */
+.mbk{font-size:12px;margin-left:10px;font-weight:500;white-space:nowrap}.mbn{display:inline-block;min-width:16px;padding:0 4px;border-radius:8px;background:var(--navy2);color:var(--navy);font-size:11px;line-height:16px;text-align:center;text-decoration:none}
+.cbk{font-size:10.5px;color:var(--navy);background:var(--navy2);border:1px solid #d3e1f3;border-radius:4px;padding:0 5px;line-height:16px;white-space:nowrap;margin-left:auto}
+.cn{flex-wrap:wrap}
+.cmfr{margin:0 0 8px}.cmf{width:100%;min-height:30px;font-size:12.5px}
+.cwk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:6px 0 0}.cwk select{flex:1 1 auto;width:auto;min-height:30px;font-size:12.5px}
+.cw textarea{background:#fff;border:1px solid #c9d6e6}
+@media (min-width:821px){
+  .now{align-items:start}
+  .now>.cm{position:sticky;top:56px;height:calc(100vh - 56px);max-height:calc(100vh - 56px);display:flex;flex-direction:column;overflow:hidden;align-self:start}
+  .now>.cm .cmh,.now>.cm .cmfr,.now>.cm .cw{flex-shrink:0}
+  .now>.cm .cml{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;padding-right:4px}
+  .now>.cm .cw textarea{min-height:96px;max-height:40vh}
+}
+.oldmtg summary{list-style:none}.oldmtg summary::-webkit-details-marker{display:none}.oldmtg summary::marker{content:""}
 </style>
 </head>
 <body>
