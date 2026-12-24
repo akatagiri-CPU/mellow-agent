@@ -268,7 +268,7 @@
     const cf = sel.length && OCF[k] ? '<div class="opcf" role="alertdialog" aria-label="選択肢の削除の確認"><p><b>' + OPTL[k] + 'の選択肢から' + sel.length + '件を削除しますか</b></p><ul>' + sel.map((v) => '<li>' + esc(v) + (useOf(k, v) ? '<small class="mut">' + useOf(k, v) + '名が使用中</small>' : '') + '</li>').join('') + '</ul>' + (used.length ? '<p class="mut sm">削除しても、いま設定している人の登録はそのまま残ります</p>' : '') + '<div class="opcfb"><button type="button" class="btn sec sm" data-a="opNo" data-k="' + k + '">キャンセル</button><button type="button" class="btn danger sm" data-a="opDo" data-k="' + k + '">削除する</button></div></div>' : '';
     return '<div class="oped" data-k="' + k + '"><p class="opth">' + OPTL[k] + 'の選択肢<span class="mut sm">全員で共通です。消すときはチェックを入れます</span></p><ul class="opl">' + (li || '<li class="mut">まだありません</li>') + '</ul>' + bar + cf + '<div class="opa"><input type="text" class="opin" data-optin="' + k + '" placeholder="' + (k === 'main' ? '例：佐藤' : '例：協力店') + '" aria-label="' + OPTL[k] + 'の選択肢に追加する名前" autocomplete="off"><button type="button" class="btn sec sm" data-a="optAdd" data-k="' + k + '">追加</button></div></div>';
   }
-  /** 選択肢の選択・削除の操作（画面と新人を追加の両方で使う）。消したときは知らせる文を返す */
+  /** 選択肢の選択・削除の操作（画面と人を追加の両方で使う）。消したときは知らせる文を返す */
   function optAct(a, k, v) {
     if (a === 'opSel') { const s = oselOf(k), i = s.indexOf(v); if (i < 0) s.push(v); else s.splice(i, 1); delete OCF[k]; return ''; }
     if (a === 'opClr') { OSEL[k] = []; delete OCF[k]; return ''; }
@@ -482,7 +482,7 @@
     const q = SQ.trim().toLowerCase(), pl = root.querySelector('.plist'); if (!pl) return;
     let n = 0;
     pl.querySelectorAll('.pp').forEach((a) => { const hit = !q || (a.dataset.q || '').includes(q); a.hidden = !hit; if (hit) n++; });
-    pl.querySelectorAll('.pgx').forEach((x) => { const k = !!q && !!x.querySelector('.pp:not([hidden])'); x.classList.toggle('qopen', k); x.hidden = !!q && !k; });
+    pl.querySelectorAll('.pgx').forEach((x) => { const k = !!q && !!x.querySelector('.pp:not([hidden])'); x.classList.toggle('qopen', k); x.hidden = (!!q && !k) || (!q && x.classList.contains('empty') && mfOf(S.ui.week) === NXF); });
     let nf = pl.querySelector('.qnone'); if (q && !n) { if (!nf) { nf = document.createElement('p'); nf.className = 'mut sm qnone'; pl.prepend(nf); } nf.textContent = `「${SQ.trim()}」に当てはまる人はいません`; } else if (nf) nf.remove();
   }
   function sidebar(w, cur) {
@@ -492,7 +492,7 @@
     // 1人ずつのカード：氏名・配属・差、5項目の進み具合、次にやること、主担当と期限
     const row = (x) => {
       const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), dp = String(x.t.dept || '').trim();
-      return `<a class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" data-q="${esc((x.t.name + ' ' + mainOf(x.t)).toLowerCase())}"><span class="pl1">${av(x.t.name, 'sm')}<span class="nb"><span class="nm">${esc(x.t.name)}</span>${st ? `<span class="fk ${st[0]}" title="今週の状態">${st[1]}</span>` : ''}</span>${dp ? `<span class="dtag">${esc(dp)}</span>` : ''}<i class="dot ${x.c}" title="${CLS[x.c]}"></i><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2"><span class="pbar5" aria-hidden="true"><i style="width:${g5.done * 20}%"></i></span><span class="pn5">${g5.done}/5</span></span><span class="pl3">${esc(g5.side)}</span><span class="pl4"><span class="po">主担当 ${mainOf(x.t) ? `<span class="mn" title="主担当">${esc(mainOf(x.t))}</span>` : '未設定'}</span><span class="pdue ${du.cls}" title="面談日 ${du.txt}">${du.cls === 'ok' ? '' : `<span class="pdd">面談 ${du.txt}</span>`}<span class="pdl">${esc(du.side)}</span></span></span></a>`;
+      return `<a draggable="true" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" data-q="${esc((x.t.name + ' ' + mainOf(x.t)).toLowerCase())}"><span class="pl1">${av(x.t.name, 'sm')}<span class="nb"><span class="nm">${esc(x.t.name)}</span>${st ? `<span class="fk ${st[0]}" title="今週の状態">${st[1]}</span>` : ''}</span>${dp ? `<span class="dtag">${esc(dp)}</span>` : ''}<i class="dot ${x.c}" title="${CLS[x.c]}"></i><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2"><span class="pbar5" aria-hidden="true"><i style="width:${g5.done * 20}%"></i></span><span class="pn5">${g5.done}/5</span></span><span class="pl3">${esc(g5.side)}</span><span class="pl4"><span class="po">主担当 ${mainOf(x.t) ? `<span class="mn" title="主担当">${esc(mainOf(x.t))}</span>` : '未設定'}</span><span class="pdue ${du.cls}" title="面談日 ${du.txt}">${du.cls === 'ok' ? '' : `<span class="pdd">面談 ${du.txt}</span>`}<span class="pdl">${esc(du.side)}</span></span></span></a>`;
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nEnd = Object.keys(S.master.ended).length;
@@ -503,7 +503,7 @@
     const empty = f === NXF ? '<p class="mut sm">来週の重点にしている人はいません</p>' : '<p class="mut sm">いません</p>';
     return `<aside class="side">
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${g.top.length ? `<optgroup label="来週の重点 ${g.top.length}名">${g.top.map(opt).join('')}</optgroup>` : ''}<optgroup label="面談する人 ${g.meet.length}名">${g.meet.map(opt).join('')}</optgroup><optgroup label="通常 ${g.norm.length}名">${g.norm.map(opt).join('')}</optgroup></select></label>
-<div class="addrow"><button type="button" class="addt" data-a="addT">新人を追加</button><button type="button" class="addt" data-a="impD">日報を取り込む</button></div>
+<div class="addrow"><button type="button" class="addt" data-a="addT">人を追加</button><button type="button" class="addt" data-a="impD">日報を取り込む</button></div>
 ${activeAt(w).length ? `<div class="sgrow"><div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div><button type="button" class="lnk boxorg" data-a="boxOrg">箱を整理</button></div>` : ''}
 ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
 <nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>
@@ -518,14 +518,26 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
    * 来週の重点は一番上、管理終了は一番下。絞り込みや検索のときは当てはまる箱を開いて見せる */
   const sgOf = () => (S.ui.sideGroup === 'main' ? 'main' : 'dept');
   const CARET = '<svg class="car" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  let GREN = null; // 左の一覧で名前を変えている箱 { key, md, name }
+  let GADD = false; // 左の一覧で新しい箱の名前を入れている
   function gBox(key, label, n, inner, o = {}) {
     const open = !!o.force || !!(S.ui.openGroups || {})[key];
-    return '<section class="pgx' + (open ? ' open' : '') + (o.cur ? ' hascur' : '') + (o.cls ? ' ' + o.cls : '') + '" data-g="' + esc(key) + '"><h6 class="gh' + (o.cls === 'nxg' ? ' nxh' : '') + '"><button type="button" class="gbt" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '">' + CARET + '<span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></button></h6><div class="gb">' + inner + '</div></section>';
+    const bx = o.box; // { md, name } 課・チーム／主担当の箱（来週の重点・管理終了は含めない）
+    const ren = bx && GREN && GREN.key === key;
+    const head = ren
+      ? '<span class="gbt grinw">' + CARET + '<input class="grin" data-gren="' + esc(key) + '" value="' + esc(GREN.value != null ? GREN.value : label) + '" maxlength="20" aria-label="' + esc(label) + 'の新しい名前"></span>'
+      : '<button type="button" class="gbt" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '">' + CARET + '<span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></button>'
+        + (bx && bx.name ? '<button type="button" class="gren" data-a="gRen" data-g="' + esc(key) + '" title="箱の名前を変える" aria-label="' + esc(label) + 'の名前を変える">編集</button>' : '');
+    const drop = bx ? ' data-drop="' + esc(bx.name) + '" data-bk="' + bx.md + '"' : '';
+    const body = inner || (bx ? '<p class="gbempty">まだ誰もいません。人をここへドラッグすると入ります</p>' : '');
+    return '<section class="pgx' + (open ? ' open' : '') + (o.cur ? ' hascur' : '') + (o.cls ? ' ' + o.cls : '') + (n ? '' : ' empty') + '" data-g="' + esc(key) + '"' + drop + '><h6 class="gh' + (o.cls === 'nxg' ? ' nxh' : '') + '">' + head + '</h6><div class="gb">' + body + '</div></section>';
   }
   function plistBody(w, g, cur, row, f, empty) {
     if (!activeAt(w).length) return '';
     const force = !!f, has = (xs) => xs.some((x) => x.t.id === cur);
-    let out = '<p class="psum">面談する人 <b>' + g.meet.length + '</b>名<span>通常 <b>' + g.norm.length + '</b>名</span></p>';
+    let out = '<p class="psum">面談する人 <b>' + g.meet.length + '</b>名<span>通常 <b>' + g.norm.length + '</b>名</span></p>'
+      + '<p class="dhint">人はドラッグで別の箱へ移動できます<button type="button" class="lnk boxadd" data-a="gAdd">箱を追加</button>'
+      + (GADD ? '<span class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></span>' : '') + '</p>';
     if (g.top.length) out += gBox('nx', '来週の重点', g.top.length, g.top.map(row).join(''), { cls: 'nxg', force, cur: has(g.top) });
     if (f === NXF) return out + (g.top.length ? '' : empty);
     const md = sgOf(), rest = g.meet.concat(g.norm), keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
@@ -533,8 +545,12 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     const bx = names.map((nm) => [nm, rest.filter((x) => keyOf(x.t) === nm)]);
     const none = rest.filter((x) => !keyOf(x.t));
     if (none.length) bx.push(['', none]);
-    const shown = bx.filter(([, xs]) => xs.length);
-    out += shown.map(([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { force, cur: has(xs) })).join('') || empty;
+    // 人がいない箱も、移し先として見えるように出す（絞り込み・検索のときは出さない）
+    // 試作データの選択肢（インハウス・協力店・協力会社）は、誰も入っていなければ左の一覧には出さない（「箱を整理」には残る）
+    const seedOpt = (MV.seedOptions || {})[md] || [];
+    const shown = (f ? bx.filter(([, xs]) => xs.length) : bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm)));
+    shown.sort((a, b2) => (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
+    out += shown.map(([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { force, cur: has(xs), box: { md, name: nm } })).join('') || empty;
     const ended = DS.trainees().filter((t) => endOf(t.id));
     if (ended.length) out += gBox('ended', '管理終了', ended.length, ended.map((t) => '<a class="pe' + (t.id === cur ? ' on' : '') + '" href="' + hp(t.id, 'now') + '">' + av(t.name, 'sm') + '<span class="pen">' + esc(t.name) + '</span><span class="mut sm">' + ymd(endOf(t.id).end) + '</span></a>').join(''), { cls: 'endg', cur: ended.some((t) => t.id === cur) });
     return out;
@@ -552,6 +568,88 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     S.master.edits[tid][k] = v;
     if (k === 'main') delete S.master.edits[tid].mainId;
   }
+  function boxSaveSide() { DS.useLocal(S.master); save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render(); }
+  /** 左の一覧で箱の名前を変える：箱を整理の「名前を変更」と同じ処理（中の人の登録も変わり、記録に残る） */
+  function gRenameCommit(cancel) {
+    if (!GREN) return;
+    const g = GREN, inp = root.querySelector('.grin'), k = g.md, v = g.name;
+    const nm = boxClean(inp && inp.value);
+    if (cancel || !nm || nm === v) { if (!cancel && !nm) toast('箱の名前を入れてください'); GREN = null; render(); return; }
+    if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です。1つにするときは「箱を整理」でまとめてください'); if (inp) { inp.focus(); inp.select(); } return; }
+    const list = optsOf(k);
+    S.master.opts[k] = list.includes(v) ? list.map((x) => (x === v ? nm : x)) : list.concat(nm);
+    if (k === 'main') S.master.people = (S.master.people || []).map((x) => (x === v ? nm : x));
+    let n = 0;
+    DS.trainees().forEach((t) => { if (boxVal(t, k) === v) { boxSetPerson(t.id, k, nm); addLog(t.id, BOXL[k] + 'の箱の名前を' + v + 'から' + nm + 'に変更'); n++; } });
+    const og = (S.ui.openGroups = S.ui.openGroups || {});
+    if (og[k + ':' + v]) { delete og[k + ':' + v]; og[k + ':' + nm] = 1; }
+    GREN = null;
+    boxSaveSide(); toast('「' + v + '」を「' + nm + '」に変えました' + (n ? '（' + n + '名）' : ''));
+  }
+  /** 人をドラッグして別の箱へ移す */
+  function gMovePerson(tid, k, v) {
+    const t = DS.trainee(tid); if (!t || endOf(tid)) return;
+    const prev = boxVal(t, k);
+    if (prev === v) return;
+    boxSetPerson(tid, k, v);
+    addLog(tid, BOXL[k] + 'の箱を' + (prev || '未設定') + 'から' + (v || '未設定') + 'へ移動');
+    (S.ui.openGroups = S.ui.openGroups || {})[k + ':' + v] = 1;
+    boxSaveSide();
+    toast(t.name + 'さんを' + (v ? '「' + v + '」' : '未設定') + 'へ移動しました');
+  }
+  let GDRAG = null, GJUST = 0;
+  root.addEventListener('dragstart', (e) => {
+    const a = e.target.closest && e.target.closest('.plist .pp[data-tid]');
+    if (!a || GREN) return;
+    GDRAG = a.dataset.tid; GJUST = 0;
+    a.classList.add('dragging');
+    try { e.dataTransfer.setData('text/plain', 'trainee:' + GDRAG); e.dataTransfer.effectAllowed = 'move'; } catch (x) { /* setData が使えない環境 */ }
+  });
+  const dropBox = (e) => { const x = e.target.closest && e.target.closest('.plist .pgx[data-drop]'); return x && !x.hidden ? x : null; };
+  root.addEventListener('dragover', (e) => {
+    if (!GDRAG) return;
+    const x = dropBox(e);
+    root.querySelectorAll('.plist .pgx.droph').forEach((y) => { if (y !== x) y.classList.remove('droph'); });
+    if (!x) return;
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = 'move'; } catch (y) { /* dropEffect が使えない環境 */ }
+    x.classList.add('droph');
+  });
+  root.addEventListener('dragleave', (e) => {
+    const x = e.target.closest && e.target.closest('.plist .pgx.droph');
+    if (x && !(e.relatedTarget && x.contains(e.relatedTarget))) x.classList.remove('droph');
+  });
+  root.addEventListener('drop', (e) => {
+    if (!GDRAG) return;
+    const x = dropBox(e);
+    root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph'));
+    if (!x) return;
+    e.preventDefault();
+    const tid = GDRAG, k = x.dataset.bk === 'main' ? 'main' : 'dept', v = x.dataset.drop || '';
+    GDRAG = null; GJUST = Date.now();
+    gMovePerson(tid, k, v);
+  });
+  root.addEventListener('dragend', () => { setTimeout(() => { GDRAG = null; }, 0); GJUST = Date.now(); root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph')); root.querySelectorAll('.plist .pp.dragging').forEach((y) => y.classList.remove('dragging')); });
+  // ドラッグのあとに続くクリックで、その人が開いたり箱が開閉したりしないようにする
+  root.addEventListener('click', (e) => { if (GJUST && Date.now() - GJUST < 300 && e.target.closest && e.target.closest('.plist')) { e.preventDefault(); e.stopPropagation(); GJUST = 0; } }, true);
+  root.addEventListener('keydown', (e) => {
+    const i = e.target.closest && e.target.closest('.grin');
+    if (i) {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); gRenameCommit(false); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); gRenameCommit(true); }
+      return;
+    }
+    if (e.target.id === 'gaddn' && !e.isComposing) {
+      if (e.key === 'Enter') { e.preventDefault(); A.gAddOk(); }
+      else if (e.key === 'Escape') { e.preventDefault(); GADD = false; render(); }
+    }
+  });
+  root.addEventListener('focusout', (e) => {
+    if (!(e.target.matches && e.target.matches('.grin')) || !GREN) return;
+    const key = GREN.key;
+    setTimeout(() => { if (GREN && GREN.key === key && root.querySelector('.grin') === e.target) gRenameCommit(false); }, 0);
+  });
   function boxDone() { DS.useLocal(S.master); save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render(); boxDraw(); }
   const boxClean = (v) => String(v || '').trim().replace(/\s+/g, ' ');
   function boxHtml() {
@@ -826,9 +924,10 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     const tot = num(m.wins) && num(m.assist) ? int(m.wins) : solo != null && as != null ? solo + as : null;
     const ratio = tot ? Math.round((solo / tot) * 100) : null;
     const dep = solo != null && as != null && (as > solo || (solo === 0 && as > 0));
-    return `<div class="pbrk"><p class="pbh"><span class="pbt">今週ベース</span>今週の出勤日数で割った数字${worked == null ? '' : `（今週の出勤 ${worked}日）`}</p><p class="pbr"><span class="pbk">獲得日率（今週）</span><span class="pbv">${rate == null ? '<span class="na">未入力</span>' : `<b>${rate}</b>（${wd}日 / ${worked}日）`}</span></p>
-<div class="pbs"><p class="pbr"><span class="pbk">単独</span><span class="pbv">${solo == null ? (over ? '<span class="na">未算出（上司サポートが超過）</span>' : '<span class="na">未入力</span>') : `<b>${solo}件</b>${sp == null ? '' : `　単独生産性 <b>${sp}</b>`}${ratio == null ? '' : `　単独率 ${ratio}%`}`}</span></p>
-<p class="pbr"><span class="pbk">上司サポートあり</span><span class="pbv">${as == null ? '<span class="na">未入力</span>' : `<b>${as}件</b>${ap == null ? '' : `　サポートあり生産性 <b>${ap}</b>`}`}</span>${dep ? '<span class="dep">サポート依存に注意</span>' : ''}</p></div></div>`;
+    const na = (t) => `<span class="na">${t}</span>`;
+    // 3行を4列の格子に並べ、数字・補足・単独率の始まりを縦に揃える
+    const row = (k, v1, v2, v3) => `<p class="pbr"><span class="pbk">${k}</span><span class="pbv pb1">${v1}</span><span class="pb2">${v2 || ''}</span><span class="pb3">${v3 || ''}</span></p>`;
+    return `<div class="pbrk"><p class="pbh"><span class="pbt">今週ベース</span>今週の出勤日数で割った数字${worked == null ? '' : `（今週の出勤 ${worked}日）`}</p><div class="pbg">${row('獲得日率（今週）', rate == null ? na('未入力') : `<b>${rate}</b>`, rate == null ? '' : `（${wd}日 / ${worked}日）`)}<div class="pbs">${row('単独', solo == null ? na(over ? '未算出（上司サポートが超過）' : '未入力') : `<b>${solo}件</b>`, solo != null && sp != null ? `単独生産性 <b>${sp}</b>` : '', solo != null && ratio != null ? `単独率 ${ratio}%` : '')}${row('上司サポートあり', as == null ? na('未入力') : `<b>${as}件</b>`, as != null && ap != null ? `サポートあり生産性 <b>${ap}</b>` : '', dep ? '<span class="dep">サポート依存に注意</span>' : '')}</div></div></div>`;
   }
   function numCards(t, w) {
     const x = nums(t.id, w), c = clsOf(t.id, w).c;
@@ -1664,7 +1763,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
 <div class="kv wide"><span class="k">生産性の基準値（全員）</span><div class="v">${ie('master.pstd.def', { num: 1, label: '生産性の基準値（全員）', cls: 'n boxed', ph: '未設定', r: 1 })}<small class="mut">新人ごとに上書きした人は、その値が優先されます</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>この人だけの基準値</span><span>着地予測</span><span>今の区分</span></div>
 ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, w); return `<div class="tr2"><a href="${hp(t.id, 'info')}">${av(t.name, 'sm')}${esc(t.name)}</a><span>${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg', ph: cmn != null ? `共通 ${int(cmn)}` : '未入力', r: 1 })}<span class="unit">件</span></span><span>${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span>${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span></div>`; }).join('')}</div>
-<div class="opsec"><h2 class="oph">配属・ラベルと主担当の選択肢</h2><p class="mut sm">新人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、管理者全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('main')}</div></div></div></section>`;
+<div class="opsec"><h2 class="oph">配属・ラベルと主担当の選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、管理者全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('main')}</div></div></div></section>`;
   }
 
   /* ---------- 招待メンバー（管理者だけ） ---------- */
@@ -1908,7 +2007,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     m.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   }
 
-  /* ---------- 新人を追加（1人ずつ） ---------- */
+  /* ---------- 人を追加（1人ずつ） ---------- */
   /** 新人の最初の月間目標（立ち上げの目標）。登録後に数値を編集や基本情報から変えられる */
   const FIRST_TG = 15;
   function openAdd() {
@@ -1920,7 +2019,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     m.className = 'modal';
     const selA = (k, name, cur) => optSel(k, cur, `class="ie boxed afsel" name="${name}" aria-label="${OPTL[k]}"`);
     const row = (k, name, cur) => `<span class="afo">${selA(k, name, cur)}<button type="button" class="lnk opbtn" data-m="opt" data-k="${k}" aria-expanded="false">選択肢を編集</button></span><span class="afed" data-k="${k}" hidden></span>`;
-    m.innerHTML = `<form class="mdl af" role="dialog" aria-modal="true" aria-labelledby="mdlt" novalidate><h2 id="mdlt">新人を追加</h2><p class="mut sm">1人ずつ登録します。氏名のほかは空けておき、あとから基本情報で直せます。</p>
+    m.innerHTML = `<form class="mdl af" role="dialog" aria-modal="true" aria-labelledby="mdlt" novalidate><h2 id="mdlt">人を追加</h2><p class="mut sm">1人ずつ登録します。氏名のほかは空けておき、あとから基本情報で直せます。</p>
 <label><span>氏名<em class="req">必須</em></span><input class="ie boxed" name="name" autocomplete="off" placeholder="氏名を入れる" aria-label="氏名"></label>
 <div class="afl"><span class="afk">配属・ラベル</span>${row('dept', 'dept', '')}</div>
 <label><span>入社日</span><input class="ie boxed" name="join" type="date" autocomplete="off" aria-label="入社日"></label>
@@ -2026,7 +2125,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       let body = { now: tabNow, past: tabPast, trend: tabTrend, info: tabInfo, end: tabEnd }[tab](t, w);
       if (tab === 'now' && !rec(t.id, w).quiet) body = memoBtns(body, t, w);
       main = `${topbar(t.id, w)}<section class="box">${boxHead(t, w)}<div class="bb t-${tab}">${body}</div></section>`;
-    } else if (!DS.trainees().some((t) => !endOf(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「新人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ今週の面談を書けます。</p><button type="button" class="btn" data-a="addT">新人を追加</button></div></section>';
+    } else if (!DS.trainees().some((t) => !endOf(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ今週の面談を書けます。</p><button type="button" class="btn" data-a="addT">人を追加</button></div></section>';
     else if (mfOf(w) === NXF) main = '<section class="box page"><p class="empty-note">来週の重点にしている人はいません。「全員」に戻すと全員が出ます。</p></section>';
     else main = '<section class="box page"><p class="empty-note">この週に面談する人はいません。</p></section>';
     root.innerHTML = `<div class="layout">${appbar(w)}${sidebar(w, vtid)}<main class="mainc">${main}</main></div>`;
@@ -2071,6 +2170,19 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
     boxOrg() { openBoxOrg(); },
     sideGroup(el) { S.ui.sideGroup = el.dataset.v === 'main' ? 'main' : 'dept'; save(); render(); },
+    gRen(el) { const key = el.dataset.g, md = sgOf(), name = key.slice(md.length + 1); GREN = { key, md, name }; GADD = false; render(); const i = root.querySelector('.grin'); if (i) { i.focus(); i.select(); } },
+    gAdd() { GADD = !GADD; GREN = null; render(); const i = document.getElementById('gaddn'); if (i) i.focus(); },
+    gAddNo() { GADD = false; render(); },
+    gAddOk() {
+      const i = document.getElementById('gaddn'), k = sgOf(), nm = boxClean(i && i.value);
+      if (!nm) { toast('箱の名前を入れてください'); if (i) i.focus(); return; }
+      if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です'); if (i) i.focus(); return; }
+      S.master.opts[k] = optsOf(k).concat(nm);
+      if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
+      GADD = false;
+      (S.ui.openGroups = S.ui.openGroups || {})[k + ':' + nm] = 1;
+      boxSaveSide(); toast('「' + nm + '」の箱を追加しました');
+    },
     gTog(el) { const k = el.dataset.g, o = (S.ui.openGroups = S.ui.openGroups || {}); if (o[k]) delete o[k]; else o[k] = 1; save(); render(); },
     recJump() { const e = document.getElementById('recsec'); if (e) e.scrollIntoView({ block: 'start' }); },
     recIv(el) { S.ui.recIv = el.dataset.v || ''; save(); refreshRec(); },
@@ -2307,7 +2419,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const nx = blankState(ppl);
       Store.clear(); S = nx; S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
       doSave(); if (Store.flush) Store.flush();
-      location.hash = ''; render(); toast('試作データを消しました。「新人を追加」から1人ずつ登録してください');
+      location.hash = ''; render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
     },
     mf(el) {
       S.ui.mf = el.dataset.v; save();
