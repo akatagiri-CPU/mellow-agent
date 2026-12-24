@@ -48,7 +48,7 @@ export const rate2 = (a, b) => (a == null || !b ? null : Math.round((a / b + Num
 
 /* ---------- 設定 ---------- */
 export const normName = (s) => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
-const REQUIRED = [['day', 'date'], ['day', 'worked'], ['day', 'wins'], ['totals', 'wins'], ['totals', 'worked']];
+const REQUIRED = [['day', 'date'], ['day', 'worked'], ['day', 'wins'], ['totals', 'wins']];
 // 日別明細と行動量の項目（すべて任意）。並びは画面の js/mv-nippo.js の COL と同じ
 const DETAIL = ['visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
 const KNOWN = { day: ['date', 'worked', 'wins', 'plan', ...DETAIL], totals: ['wins', 'worked', 'planned', 'face', 'inHome', 'visits', 'main', 'outTalk', 'inDeal', 'outDeal', 'rest', 'fc', 'fcWd'] };
@@ -131,11 +131,16 @@ export function traineesOf(state) {
     .filter(([id, t]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && isObj(t) && !(M.ended || {})[id])
     .map(([id, t]) => ({ tid: id, name: String((M.edits || {})[id]?.name ?? t.name ?? '') }));
 }
-/** 画面の「氏名紐付け」（master.mvMap）を対応表に足す。同じ新人が両方にいるときは画面の内容を使う */
+/** 画面の「氏名紐付け」（master.mvMap）を対応表に足す。同じ新人が両方にいるときは画面の内容を使う。どちらにも無い新人は氏名で自動照合する */
 export function mergePeople(people, state) {
   const map = isObj(state?.master?.mvMap) ? state.master.mvMap : {}, ts = traineesOf(state);
   const own = ts.filter((t) => isObj(map[t.tid])).map((t) => ({ appName: t.name, tid: t.tid, displayName: String(map[t.tid].name ?? '').trim(), personId: String(map[t.tid].id ?? '').trim() })).filter((p) => p.displayName || p.personId);
-  return own.concat(people.filter((p) => { const t = ts.filter((x) => normName(x.name) === normName(p.appName)); return !(t.length === 1 && own.some((o) => o.tid === t[0].tid)); }));
+  const listed = own.concat(people.filter((p) => { const t = ts.filter((x) => normName(x.name) === normName(p.appName)); return !(t.length === 1 && own.some((o) => o.tid === t[0].tid)); }));
+  // 氏名紐付けにも対応表にも無い新人は、週次面談の氏名で MV日報を探す（空白の有無は無視し、1人に決まるときだけ使う）
+  const auto = ts
+    .filter((t) => t.name.trim() && !isObj(map[t.tid]) && !own.some((o) => o.tid === t.tid) && !people.some((p) => normName(p.appName) === normName(t.name)))
+    .map((t) => ({ appName: t.name, tid: t.tid, displayName: t.name, personId: '', auto: true }));
+  return listed.concat(auto);
 }
 /** trainees が null のとき（DRY_RUN で共有データを読まないとき）は、登録の確認を省く */
 export function matchPeople(people, trainees, members) {
@@ -167,12 +172,24 @@ function dayOf(v, month) {
   const d = v.slice(0, 10).replaceAll('/', '-');
   return realDate(d) ? d : null;
 }
-function workedOf(v) {
-  if (v == null || v === '') return false;
+export function workedOf(v) {
+  if (v == null) return false;
   if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') {
+    const t = v.normalize('NFKC').trim();
+    if (t === '') return false;
+    if (t === '稼働' || t === 'はい') return true;
+    if (['研修', '休', '休み', '欠勤', '有給', 'いいえ'].includes(t)) return false;
+  }
   const n = toNum(v);
-  if (n == null) throw new SyncError('schema', 'days の出勤の項目が、はい・いいえ・数のどれでもありません。対応表の fields.day.worked を確かめてください');
+  if (n == null) throw new SyncError('schema', 'days の出勤の項目が、はい・いいえ・数・出勤状態（稼働など）のどれでもありません。対応表の fields.day.worked を確かめてください');
   return n > 0;
+}
+/** 1日の出勤。出勤状態（status）が入っていれば「稼働」の日だけを出勤とし、研修・休みなどは worked が true でも出勤にしない */
+function dayWorkedOf(d, need) {
+  const st = isObj(d) ? d.status : undefined;
+  if (typeof st === 'string' && st.trim() !== '') return st.normalize('NFKC').trim() === '稼働';
+  return workedOf(need(d, 'day', 'worked'));
 }
 export function buildValues(byMonth, fields, period) {
   const warns = [], F = fields;
@@ -190,7 +207,7 @@ export function buildValues(byMonth, fields, period) {
     if (!date) throw new SyncError('schema', 'days の日付を読めません。対応表の fields.day.date を確かめてください');
     if (date.slice(0, 7) !== month || date < period.week || date > period.asOf) continue;
     if (days.has(date)) throw new SyncError('schema', `days に同じ日が2回あります（${date}）。集計が二重になるため止めました`);
-    days.set(date, { worked: workedOf(need(d, 'day', 'worked')), wins: read(`${date}の獲得件数`, need(d, 'day', 'wins')) });
+    days.set(date, { worked: dayWorkedOf(d, need), wins: read(`${date}の獲得件数`, need(d, 'day', 'wins')) });
   }
   const v = {};
   if (days.size) {
@@ -209,11 +226,15 @@ export function buildValues(byMonth, fields, period) {
 
   // 今月
   const r = byMonth[period.month];
+  const end = [period.asOf, monthEnd(period.month)].sort()[0];
   if (r && period.midMonth) warns.push('過去の日付を指定したため、その時点の月間の数字は分かりません。今週の数字だけを入れます');
   else if (r) {
     v.cum = read('今月の獲得件数', need(r.totals, 'totals', 'wins'));
-    v.worked = read('実稼働日数', need(r.totals, 'totals', 'worked'));
+    // 合計に実稼働日数・予定稼働日数が無いときは、日別の出勤・予定から数える
+    if (F.totals.worked) v.worked = read('実稼働日数', need(r.totals, 'totals', 'worked'));
+    else if (Array.isArray(r.days)) v.worked = countDayFlags(r, period.month, F, (d) => dayWorkedOf(d, need), end);
     for (const [k, label] of [['planned', '予定稼働日数'], ['face', '対面件数'], ['inHome', '宅内商談件数']]) if (F.totals[k]) v[k] = read(label, need(r.totals, 'totals', k));
+    if (!F.totals.planned && hasPlanned(r)) v.planned = countDayFlags(r, period.month, F, plannedOf, null);
     const last = r.sync?.last_synced_at ? new Date(r.sync.last_synced_at) : null;
     v.asOf = [period.asOf, monthEnd(period.month), last && !Number.isNaN(last.getTime()) ? jstDate(last) : '9999-12-31'].sort()[0];
     if (v.asOf < period.asOf && v.asOf < monthEnd(period.month)) warns.push(`MV日報の最終同期が古いままです（${v.asOf}）`);
@@ -221,6 +242,20 @@ export function buildValues(byMonth, fields, period) {
   if (Object.values(byMonth).some((x) => x.sync?.pending)) warns.push('MV日報がまだ同期中です。次の朝に最新の値へ直ります');
   for (const k of Object.keys(v)) if (v[k] == null) delete v[k];
   return { values: v, target: r ? read('月間目標', r.sales_target) : null, warns };
+}
+
+/** 日別の予定（出勤する予定か）。項目が無ければ undefined */
+const plannedOf = (d) => (isObj(d) && Object.hasOwn(d, 'planned') ? d.planned : undefined);
+const hasPlanned = (r) => Array.isArray(r?.days) && r.days.some((d) => plannedOf(d) !== undefined);
+/** 日別の印が立っている日を、日付の重複を除いて数える。until があればその日まで */
+function countDayFlags(r, month, F, flag, until) {
+  const set = new Set();
+  for (const d of r.days) {
+    const date = dayOf(pick(d, F.day.date), month);
+    if (!date || date.slice(0, 7) !== month || (until && date > until)) continue;
+    if (workedOf(flag(d))) set.add(date);
+  }
+  return set.size;
 }
 
 /** 日別明細と月の合計（画面の一番上の欄で使う）。設定していない項目は null のまま残し、0とは区別する */
@@ -238,14 +273,16 @@ export function buildDetail(byMonth, fields, period) {
     for (const d of r.days) {
       const date = dayOf(need(d, 'day', 'date'), month);
       if (!date || date.slice(0, 7) !== month || date > end) continue;
-      const w = need(d, 'day', 'worked');
-      days.push([Number(date.slice(8)), w == null || w === '' ? null : workedOf(w) ? 1 : 0, ...['plan', 'wins', ...DETAIL].map((k) => toInt(need(d, 'day', k)))]);
+      const w = need(d, 'day', 'worked'), st = isObj(d) ? d.status : undefined, hasStatus = typeof st === 'string' && st.trim() !== '';
+      days.push([Number(date.slice(8)), !hasStatus && (w == null || w === '') ? null : dayWorkedOf(d, need) ? 1 : 0, ...['plan', 'wins', ...DETAIL].map((k) => toInt(need(d, 'day', k)))]);
     }
     days.sort((a, b) => a[0] - b[0]);
     if (days.some((d, i) => i && d[0] === days[i - 1][0])) throw new SyncError('schema', `days に同じ日が2回あります（${month}）。集計が二重になるため止めました`);
     const sum = {}, put = (k, v) => { const n = toInt(v); if (n != null) sum[k] = n; }, T = (k) => need(r.totals, 'totals', k);
     for (const [k, f] of [['work', 'worked'], ['wins', 'wins'], ['visits', 'visits'], ['face', 'face'], ['main', 'main'], ['inTalk', 'inHome'], ['outTalk', 'outTalk'], ['inDeal', 'inDeal'], ['outDeal', 'outDeal'], ['rest', 'rest'], ['fc', 'fc'], ['fcWd', 'fcWd']]) put(k, T(f));
-    const planned = toInt(T('planned'));
+    if (!fields.totals.worked) sum.work = days.filter((d) => d[1] === 1).length;
+    let planned = toInt(T('planned'));
+    if (planned == null && !fields.totals.planned && hasPlanned(r)) planned = countDayFlags(r, month, fields, plannedOf, null);
     if (sum.rest == null && planned != null && sum.work != null) sum.rest = Math.max(0, planned - sum.work);
     out[month] = { asOf: end, days, sum };
   }
@@ -327,18 +364,41 @@ export async function createStore(json, { fetchImpl = fetch, now = new Date() } 
   const body = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud, iat, exp: iat + 3600 })}`;
   let sig;
   try { sig = createSign('RSA-SHA256').update(body).sign(sa.private_key).toString('base64url'); } catch { throw new SyncError('config', 'サービスアカウントの鍵を読めません'); }
-  const call = async (url, init, what) => {
-    let res;
-    try { res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(30000) }); } catch { throw new SyncError('network', `${what}に接続できません`); }
-    return res;
+  let token = null;
+  const getToken = async () => {
+    if (token) return token;
+    const tr = await callWith(fetchImpl)(aud, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${body}.${sig}` }) }, 'Googleの認証');
+    if (!tr.ok) throw new SyncError('config', `サービスアカウントで認証できません（${tr.status}）`);
+    token = (await tr.json()).access_token;
+    return token;
   };
-  const tr = await call(aud, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${body}.${sig}` }) }, 'Googleの認証');
-  if (!tr.ok) throw new SyncError('config', `サービスアカウントで認証できません（${tr.status}）`);
-  const headers = { authorization: `Bearer ${(await tr.json()).access_token}`, 'content-type': 'application/json' };
-  const root = `projects/${sa.project_id}/databases/(default)/documents`, name = `${root}/appState/main`, base = 'https://firestore.googleapis.com/v1/';
+  await getToken();
+  return makeFirestoreClient(getToken, sa.project_id, fetchImpl);
+}
+
+/** 鍵を使わない接続（Workload Identity Federation などで得たアクセストークン）。サービスアカウントのJSONは要らない */
+export function createStoreWithToken(accessToken, projectId, { fetchImpl = fetch } = {}) {
+  const t = String(accessToken ?? '').trim(), pid = String(projectId ?? '').trim();
+  if (!t) throw new SyncError('config', '環境変数 FIREBASE_ACCESS_TOKEN が空です');
+  if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(pid)) throw new SyncError('config', '環境変数 FIREBASE_PROJECT_ID を正しく設定してください');
+  if (/[\r\n]/.test(t)) throw new SyncError('config', 'FIREBASE_ACCESS_TOKEN に改行が入っています');
+  return makeFirestoreClient(async () => t, pid, fetchImpl);
+}
+
+const callWith = (fetchImpl) => async (url, init, what) => {
+  let res;
+  try { res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(30000) }); } catch { throw new SyncError('network', `${what}に接続できません`); }
+  return res;
+};
+
+/** Firestore の appState/main を読み書きする共通部分。getToken はアクセストークンを返す */
+function makeFirestoreClient(getToken, projectId, fetchImpl) {
+  const call = callWith(fetchImpl);
+  const root = `projects/${projectId}/databases/(default)/documents`, name = `${root}/appState/main`, base = 'https://firestore.googleapis.com/v1/';
+  const headers = async () => ({ authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' });
   return {
     async read() {
-      const r = await call(base + name, { headers }, 'Firestore');
+      const r = await call(base + name, { headers: await headers() }, 'Firestore');
       if (!r.ok) throw new SyncError('network', `共有データを読めません（${r.status}）`);
       const d = await r.json();
       let state;
@@ -350,7 +410,7 @@ export async function createStore(json, { fetchImpl = fetch, now = new Date() } 
     async write(state, version) {
       const data = JSON.stringify(state);
       if (data.length > MAX_CHARS || Buffer.byteLength(data) > MAX_BYTES) throw new SyncError('schema', '共有データが大きすぎるため、書き込みません');
-      const r = await call(`${base}${root}:commit`, { method: 'POST', headers, body: JSON.stringify({ writes: [{
+      const r = await call(`${base}${root}:commit`, { method: 'POST', headers: await headers(), body: JSON.stringify({ writes: [{
         update: { name, fields: { data: { stringValue: data }, v: { integerValue: '2' }, updatedBy: { stringValue: BY } } },
         updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
         currentDocument: { updateTime: version },
@@ -363,6 +423,7 @@ export async function createStore(json, { fetchImpl = fetch, now = new Date() } 
   };
 }
 
+
 /* ---------- 本体 ---------- */
 const LABEL = { wkWorked: '今週の出勤日数', wins: '今週の獲得件数', winDays: '契約できた日数', cum: '今月の獲得件数', worked: '実稼働日数', planned: '予定稼働日数', face: '対面件数', inHome: '宅内商談件数', prod: '生産性', fc: '着地予測', target: '月間目標', asOf: '集計日' };
 const labels = (ks) => ks.filter((k) => LABEL[k]).map((k) => LABEL[k]).join('、');
@@ -373,15 +434,18 @@ export function shapeOf(o) {
 
 export async function run({ env, config, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log, store }) {
   const inspect = env.INSPECT === '1', dry = env.DRY_RUN === '1';
+  // 公開リポジトリの実行ログに氏名を残さないため、人数だけを出す
+  const quiet = env.MV_NIPPO_QUIET_LOGS === '1';
   // 画面の「氏名紐付け」があるので、共有データを読めるときは対応表の people が空でもよい
-  const { people, fields } = checkConfig(config, { needFields: !inspect, allowEmpty: !inspect && !!(store || env.FIREBASE_SERVICE_ACCOUNT_JSON) });
+  const sa = env.FIREBASE_SERVICE_ACCOUNT_JSON, accessToken = String(env.FIREBASE_ACCESS_TOKEN ?? '').trim(), projectId = String(env.FIREBASE_PROJECT_ID ?? '').trim();
+  const canRead = !!(store || sa || (accessToken && projectId));
+  const { people, fields } = checkConfig(config, { needFields: !inspect, allowEmpty: !inspect && canRead });
   const real = jstDate(now), today = env.TARGET_DATE || real;
   if (!realDate(today) || today > real) throw new SyncError('config', 'TARGET_DATE は今日までの日付を YYYY-MM-DD で入れてください');
   const period = periodOf(today);
   period.midMonth = today < real && period.asOf < monthEnd(period.month); // 月間の合計は取得した時点の値しか分からない
   const api = createApi({ headers: authHeaders(env), fetchImpl, wait });
-  const sa = env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!inspect && !dry && !store && !sa) throw new SyncError('config', '環境変数 FIREBASE_SERVICE_ACCOUNT_JSON を設定してください');
+  if (!inspect && !dry && !canRead) throw new SyncError('config', '環境変数 FIREBASE_SERVICE_ACCOUNT_JSON、または FIREBASE_ACCESS_TOKEN と FIREBASE_PROJECT_ID を設定してください');
   log(`対象：${period.week}の週、${period.asOf}まで（月間は${period.month}）${dry ? '　DRY_RUNのため書き込みません' : ''}`);
 
   const lists = {};
@@ -396,14 +460,15 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
     return { code: EXIT.ok };
   }
 
-  const db = store || (sa ? await createStore(sa, { fetchImpl, now }) : null);
+  const db = store || (sa ? await createStore(sa, { fetchImpl, now }) : accessToken && projectId ? createStoreWithToken(accessToken, projectId, { fetchImpl }) : null);
   let doc = db ? await db.read() : null;
   if (doc && !doc.state.master.blank) log('注意：週次面談は試作データのままです。画面から登録した新人だけを対象にします');
   if (!doc) log('注意：共有データを読んでいないため、週次面談への登録は確かめていません');
   const targets = doc ? mergePeople(people, doc.state) : people;
   if (!targets.length) throw new SyncError('config', '集計する新人がいません。週次面談の「氏名紐付け」で登録するか、対応表の people に書いてください');
   const { matched, skipped } = matchPeople(targets, doc ? traineesOf(doc.state) : null, members);
-  skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
+  if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名`); }
+  else skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
   const results = [];
@@ -415,27 +480,29 @@ export async function run({ env, config, now = new Date(), fetchImpl = fetch, wa
       const b = buildValues(byMonth, fields, period);
       results.push({ ...p, ...b, detail: buildDetail(byMonth, fields, period) });
       const v = b.values, t = (k, u) => (v[k] == null ? '未入力' : `${v[k]}${u}`), f = (x) => (x == null ? '未算出' : x.toFixed(2));
-      log(`${p.appName}：今週 出勤${t('wkWorked', '日')}、獲得${t('wins', '件')}、獲得日率${f(rate2(v.winDays, v.wkWorked))}／今月 獲得${t('cum', '件')}、稼働${t('worked', '日')}、生産性${f(rate2(v.cum, v.worked))}、目標${b.target == null ? '未入力' : `${b.target}件`}`);
-      b.warns.forEach((w) => log(`　注意：${w}`));
+      if (!quiet) log(`${p.appName}：今週 出勤${t('wkWorked', '日')}、獲得${t('wins', '件')}、獲得日率${f(rate2(v.winDays, v.wkWorked))}／今月 獲得${t('cum', '件')}、稼働${t('worked', '日')}、生産性${f(rate2(v.cum, v.worked))}、目標${b.target == null ? '未入力' : `${b.target}件`}`);
+      if (!quiet) b.warns.forEach((w) => log(`　注意：${w}`));
     } catch (e) {
       // ログイン切れと項目名の食い違いは全員に関わるので、何も書かずに止める
       if (!(e instanceof SyncError) || e.kind !== 'network') throw e;
-      failed++; log(`取得できず：${p.appName}（${e.message}）`);
+      failed++; if (!quiet) log(`取得できず：${p.appName}（${e.message}）`);
     }
   }
+  if (quiet) log(`取得成功：${results.length}名／取得失敗：${failed}名`);
   const done = (wrote) => ({ code: failed ? EXIT.partial : EXIT.ok, wrote, results, skipped, failed });
   if (!doc) return done(false);
 
   for (let i = 0; i < 4; i++) {
     if (i) { await wait(1000 * i); doc = await db.read(); }
     const state = structuredClone(doc.state), live = new Set(traineesOf(state).map((t) => t.tid)), lines = [];
-    let n = 0;
+    let n = 0, keptCount = 0;
     for (const r of results) {
       if (!live.has(r.tid)) continue;
       const { changed, kept } = applyValues(state, r.tid, period, r, now), detail = applyDetail(state, r.tid, r.detail, now);
       if (changed.length || detail) { n++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
-      if (labels(kept)) lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`);
+      if (labels(kept)) { keptCount++; lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`); }
     }
+    if (quiet) lines.splice(0, lines.length, ...(n ? [`更新${dry ? '予定' : ''}：${n}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
     if (!n || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
     if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(`${n}名の数値を保存しました`); return done(true); }
     log('ほかの人の保存と重なったため、読み直します');
@@ -455,7 +522,9 @@ export async function noticeOnce(file, env) {
 }
 
 export async function main(env = process.env, opts = {}) {
-  const error = opts.error || console.error;
+  const quiet = env.MV_NIPPO_QUIET_LOGS === '1';
+  const rawError = opts.error || console.error;
+  const error = quiet ? (m) => rawError(String(m).replace(/(同じ氏名が2回あります|同じ personId が2回あります|personId で区別してください)：.*$/, '$1')) : rawError;
   const file = env.MV_NIPPO_STATE_FILE || path.join(homedir(), '.mv-nippo-sync', 'auth-notice.json');
   const trial = env.DRY_RUN === '1' || env.INSPECT === '1';
   try {
