@@ -168,17 +168,23 @@
     let shared = null, mine = null, seen = null, wait = null, timer = null, inflight = 0, status = 'saved';
     const on = { status: null, remote: null };
     const setStatus = (s) => { status = s; if (on.status) on.status(s); };
-    const busy = () => !!timer || inflight > 0;
+    const busy = () => wait != null || !!timer || inflight > 0;
+    let lastErr = '';
+    const errText = (e) => { const c = (e && e.code) || ''; return c === 'permission-denied' ? '権限エラー' : c === 'resource-exhausted' ? '容量上限' : c === 'invalid-argument' ? 'データが大きすぎます' : c === 'unavailable' || navigator.onLine === false ? '通信エラー' : c ? 'エラー：' + c : '通信エラー'; };
     function write() {
       timer = null;
       if (wait == null) return;
       const j = wait; wait = null; inflight++;
+      if (j.length > 900000) console.warn('[save] 共有データが大きくなっています', j.length);
       setStatus(navigator.onLine === false ? 'offline' : 'syncing');
       fs.setDoc(ref, { data: j, v: 2, updatedAt: fs.serverTimestamp(), updatedBy: email }).then(() => {
         inflight--;
+        lastErr = '';
         if (!busy()) setStatus('saved');
-      }, () => {
+      }, (e) => {
         inflight--;
+        console.error('[save]', e);
+        lastErr = errText(e);
         mine = null; // 次の保存で必ず送り直す
         setStatus('error');
       });
@@ -189,6 +195,7 @@
       cloud: true,
       memoryOnly: false,
       get status() { return status; },
+      get lastError() { return lastErr; },
       set onStatus(f) { on.status = f; },
       set onRemote(f) { on.remote = f; },
       load() {

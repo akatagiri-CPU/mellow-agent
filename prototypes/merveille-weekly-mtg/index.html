@@ -890,6 +890,21 @@ a{color:var(--navy)}
   .now>.cm .cw textarea{min-height:96px;max-height:40vh}
 }
 .oldmtg summary{list-style:none}.oldmtg summary::-webkit-details-marker{display:none}.oldmtg summary::marker{content:""}
+/* 改行をそのまま出す（入力欄も読むだけの表示も） */
+.ce,.ptx,.av2,.share,.pt,.it,.mtgm{white-space:pre-wrap;overflow-wrap:anywhere}
+span.ce.note{white-space:normal}
+/* 意図・背景 */
+.why2{margin:1px 0 4px;font-size:12px;line-height:1.55;color:#66707e}
+.aim{margin:2px 0 10px;padding:7px 10px;border-left:3px solid #b9cde6;background:#f6f9fd;font-size:12.5px;line-height:1.6;color:#3f4a5a}.aim b{margin-right:8px;color:var(--navy)}
+.rv .why2{margin-top:0}
+.ci.newc{background:#eef5ff;border-radius:8px;box-shadow:0 0 0 4px #eef5ff;transition:background .6s}
+.calc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:4px}
+.chc{display:flex;align-items:center;justify-content:center;gap:2px;min-width:0}
+.chc input{width:100%;max-width:44px;min-width:0;box-sizing:border-box;padding:3px 2px;border:1px solid #c9d3df;border-radius:6px;background:#fff;text-align:center;font-size:13px}
+.chc input.bad{border-color:#c0392b}.chc i{font-style:normal;font-size:11px;color:var(--mut)}
+.calcn{margin:4px 0 0;font-size:11.5px;color:var(--mut)}
+@media (max-width:600px){.calc{gap:3px}.chc i{display:none}.chc input{padding:3px 0}}
+.nef .nehs{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
 </style>
 </head>
 <body>
