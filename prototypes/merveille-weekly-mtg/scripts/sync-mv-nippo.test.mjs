@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyDetail, applyValues, buildDetail, buildValues, checkConfig, createStore, main, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
+import { API, EXIT, applyDetail, applyValues, buildDetail, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
 
 const NOW = new Date('2026-12-16T22:00:00Z'); // 日本時間 12/17(木) 07:00
 const fields = { day: { date: 'm_date', worked: 'm_work', wins: 'm_wins' }, totals: { wins: 'm_wins', worked: 'm_days', planned: 'm_plan', face: 'm_face', inHome: 'm_home' } };
@@ -210,5 +210,130 @@ test('画面の氏名紐付け：対応表に無い人も集計し、両方に�
   const db = mockStore(s), c = config(); c.people = [];
   const r = await go({ store: db, config: c }); assert.deepEqual(r.results.map((x) => x.personId), ['p1', 'p9']);
   assert.ok(db.doc.master.mv['a1|2026-12'].days.length === 4 && db.doc.master.mvMap.a1);
-  const e = mockStore(); await assert.rejects(go({ store: e, config: c }), kind('config'));
+  // 対応表も氏名紐付けも空でも、登録されている新人は氏名で自動照合する
+  const e = mockStore(), er = await go({ store: e, config: c });
+  assert.deepEqual(er.results.map((x) => [x.tid, x.personId]), [['a1', 'p1'], ['a2', 'p2']]);
+});
+
+
+test('実稼働日数が合計に無いとき：対応表を空にでき、日別の出勤から前日まで数える', () => {
+  const c = config(); c.fields.totals.worked = '';
+  assert.equal(checkConfig(c).fields.totals.worked, '');
+  const f = structuredClone(fields); f.totals.worked = '';
+  const { values: v } = buildValues({ '2026-12': monthly() }, f, periodOf('2026-12-17'));
+  assert.equal(v.worked, 4); // 12/11・12/14・12/15・12/16。翌日の12/17は数えない
+  assert.equal(v.planned, 20); // 合計に予定稼働日数の項目があれば、その値を使う
+  const m = monthly({ days: [day('2026-12-14', 1, 2), day('2026-12-15', 0, 0), day('2026-12-16', true, 1), day('2026-12-20', 1, 0)] });
+  assert.equal(buildValues({ '2026-12': m }, f, periodOf('2026-12-17')).values.worked, 2);
+  // 合計に項目があるときは、これまでどおり合計の値を使う
+  assert.equal(buildValues({ '2026-12': monthly() }, fields, periodOf('2026-12-17')).values.worked, 11);
+});
+test('予定稼働日数が合計に無いとき：日別の planned があれば、月全体の予定日から数える', () => {
+  const f = structuredClone(fields); f.totals.worked = ''; f.totals.planned = '';
+  const days = monthly().days.map((d, i) => ({ ...d, planned: i !== 0 }));
+  const { values: v } = buildValues({ '2026-12': monthly({ days }) }, f, periodOf('2026-12-17'));
+  assert.deepEqual([v.worked, v.planned], [4, 4]);
+  const none = monthly().days.map((d) => ({ ...d, planned: false }));
+  assert.equal(buildValues({ '2026-12': monthly({ days: none }) }, f, periodOf('2026-12-17')).values.planned, 0);
+});
+test('日別明細：合計に実稼働日数が無いときは日別から数え、残営業日も出す', () => {
+  const f = structuredClone(fields); f.totals.worked = '';
+  const d = buildDetail({ '2026-12': monthly() }, f, periodOf('2026-12-17'))['2026-12'];
+  assert.deepEqual([d.sum.work, d.sum.rest], [4, 16]); // 予定20日 - 実稼働4日
+  const g = structuredClone(f); g.totals.planned = '';
+  const days = monthly().days.map((x) => ({ ...x, planned: true }));
+  const e = buildDetail({ '2026-12': monthly({ days }) }, g, periodOf('2026-12-17'))['2026-12'];
+  assert.deepEqual([e.sum.work, e.sum.rest], [4, 1]); // 日別の予定5日 - 実稼働4日
+  const h = buildDetail({ '2026-12': monthly() }, g, periodOf('2026-12-17'))['2026-12'];
+  assert.equal(h.sum.work, 4); assert.ok(!('rest' in h.sum)); // planned が無ければ残営業日は出さない
+});
+test('公開ログ向け：MV_NIPPO_QUIET_LOGS=1 では氏名を出さず、人数だけを出す', async () => {
+  const s = state(); s.master.metrics = { [week]: { wins: 9 } };
+  const db = mockStore(s), r = await go({ env: { ...env, MV_NIPPO_QUIET_LOGS: '1' }, store: db });
+  const t = r.lines.join('\n');
+  for (const name of ['見本', '太郎', '花子', '次郎']) assert.ok(!t.includes(name), name);
+  assert.ok(t.includes('取得成功：2名／取得失敗：0名')); assert.ok(t.includes('更新：2名')); assert.ok(t.includes('手入力を優先：1名'));
+  const u = state(); delete u.master.added.a2;
+  const q = await go({ env: { ...env, MV_NIPPO_QUIET_LOGS: '1', DRY_RUN: '1' }, store: mockStore(u) });
+  assert.ok(q.lines.includes('対象外：1名')); assert.ok(q.lines.some((l) => l.startsWith('更新予定：')));
+  for (const name of ['見本', '太郎', '花子']) assert.ok(!q.lines.join().includes(name), name);
+  const part = await go({ env: { ...env, MV_NIPPO_QUIET_LOGS: '1' }, store: mockStore(), fetchImpl: mockApi((x) => (x.searchParams.get('personId') === 'p2' ? reply({}, 500) : null)).f });
+  assert.ok(part.lines.includes('取得成功：1名／取得失敗：1名')); assert.ok(!part.lines.join().includes('花子'));
+  // 通常の実行では、これまでどおり氏名を出す
+  const n = await go({ store: mockStore() });
+  assert.ok(n.lines.some((l) => l.startsWith('見本 太郎：'))); assert.ok(n.lines.some((l) => l.startsWith('更新：見本 太郎')));
+});
+
+
+test('出勤状態：稼働だけを出勤にし、研修・空欄・休みは worked が true でも出勤にしない', () => {
+  for (const v of ['稼働', ' 稼働 ', 'はい', true, 1, '1', 2]) assert.equal(workedOf(v), true, String(v));
+  for (const v of ['研修', '', ' ', '休', '欠勤', '有給', false, 0, '0', null, undefined]) assert.equal(workedOf(v), false, String(v));
+  const f = structuredClone(fields); f.totals.worked = '';
+  const days = [
+    { ...day('2026-12-11', true, 0), status: '研修' },
+    { ...day('2026-12-14', true, 2), status: '稼働' },
+    { ...day('2026-12-15', true, 0), status: '研修', acquire: 0 },
+    { ...day('2026-12-16', true, 1), status: '' },
+    { ...day('2026-12-17', true, 9), status: '稼働' },
+  ];
+  const { values: v } = buildValues({ '2026-12': monthly({ days }) }, f, periodOf('2026-12-17'));
+  assert.deepEqual([v.wkWorked, v.workDays, v.worked], [2, ['2026-12-14', '2026-12-16'], 2]); // 12/16 は status が空なので worked を使う
+  const d = buildDetail({ '2026-12': monthly({ days }) }, f, periodOf('2026-12-17'))['2026-12'];
+  assert.deepEqual(d.days.map((x) => [x[0], x[1]]), [[11, 0], [14, 1], [15, 0], [16, 1]]);
+  assert.equal(d.sum.work, 2);
+  // 対応表の fields.day.worked を status にした場合も、稼働だけを出勤にする
+  const g = structuredClone(f); g.day.worked = 'status';
+  const w = buildValues({ '2026-12': monthly({ days: days.map(({ status, ...x }) => ({ ...x, status })) }) }, g, periodOf('2026-12-17')).values;
+  assert.equal(w.worked, 1);
+});
+test('鍵なしの接続：アクセストークンだけで appState/main を読み書きする', async () => {
+  const calls = []; let data = JSON.stringify(state());
+  const f = async (url, init) => {
+    calls.push({ url, init });
+    if (url.includes('oauth2')) throw new Error('鍵の認証は呼ばない');
+    if (url.endsWith(':commit')) return reply({});
+    return reply({ fields: { data: { stringValue: data } }, updateTime: 'T1' });
+  };
+  const db = createStoreWithToken('wif-token', 'merveille-weekly-mtg', { fetchImpl: f });
+  const d = await db.read(); assert.equal(d.version, 'T1'); assert.equal(d.state.v, 2);
+  assert.equal(await db.write(d.state, 'T1'), true);
+  assert.equal(calls.length, 2);
+  for (const c of calls) assert.equal(c.init.headers.authorization, 'Bearer wif-token');
+  assert.ok(calls.every((c) => c.url.includes('/projects/merveille-weekly-mtg/')));
+  assert.equal(JSON.parse(calls[1].init.body).writes[0].currentDocument.updateTime, 'T1');
+  assert.throws(() => createStoreWithToken('', 'merveille-weekly-mtg'), kind('config'));
+  assert.throws(() => createStoreWithToken('t', ''), kind('config'));
+  // run：サービスアカウントのJSONが無くても、トークンとプロジェクトIDで共有データを読み書きする
+  const saved = [];
+  const ff = async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname === 'firestore.googleapis.com') {
+      assert.equal(init.headers.authorization, 'Bearer wif-token');
+      if (u.pathname.endsWith(':commit')) { saved.push(JSON.parse(init.body)); return reply({}); }
+      return reply({ fields: { data: { stringValue: JSON.stringify(state()) } }, updateTime: 'T1' });
+    }
+    return u.pathname.endsWith('eligible-members') ? reply({ members: members() }) : reply(monthly());
+  };
+  const c = config(); c.people = [];
+  const r = await run({ env: { ...env, FIREBASE_ACCESS_TOKEN: 'wif-token', FIREBASE_PROJECT_ID: 'merveille-weekly-mtg' }, config: c, now: NOW, wait: async () => {}, log: () => {}, fetchImpl: ff });
+  assert.equal(r.code, EXIT.ok); assert.equal(saved.length, 1);
+});
+test('氏名だけで自動照合：氏名紐付けにも対応表にも無い新人を、空白の違いを無視して照合し、氏名紐付けがあれば優先する', async () => {
+  const s = state(); s.master.added = { b1: { id: 'b1', name: '見本魁' }, b2: { id: 'b2', name: '架空 未登録' } };
+  const mem = [{ id: 'q1', display_name: '見本 魁' }, { id: 'q2', display_name: '別人' }];
+  const api = mockApi((u) => (u.pathname.endsWith('eligible-members') ? reply({ members: mem }) : null));
+  const c = config(); c.people = [];
+  const db = mockStore(s), r = await go({ store: db, config: c, fetchImpl: api.f });
+  assert.deepEqual(r.results.map((x) => [x.tid, x.personId]), [['b1', 'q1']]);
+  assert.deepEqual(r.skipped.map((x) => [x.name, x.why]), [['架空 未登録', 'MV日報の一覧に見つかりません']]);
+  assert.ok(db.doc.master.metrics['b1|2026-12-14']);
+  // 同姓同名が MV日報に2人いれば、自動では決めずに外す
+  const dup = mockApi((u) => (u.pathname.endsWith('eligible-members') ? reply({ members: [...mem, { id: 'q3', display_name: '見本魁' }] }) : null));
+  const r2 = await go({ store: mockStore(s), config: c, fetchImpl: dup.f });
+  assert.equal(r2.results.length, 0); assert.match(r2.skipped.find((x) => x.name === '見本魁').why, /2人以上/);
+  // 氏名紐付けがあれば、そちらを優先する
+  const s3 = structuredClone(s); s3.master.mvMap = { b1: { name: '別人', id: 'q2' } };
+  const r3 = await go({ store: mockStore(s3), config: c, fetchImpl: api.f });
+  assert.deepEqual(r3.results.map((x) => [x.tid, x.personId]), [['b1', 'q2']]);
+  assert.deepEqual(mergePeople([], s).map((p) => [p.tid, p.auto]), [['b1', true], ['b2', true]]);
 });
