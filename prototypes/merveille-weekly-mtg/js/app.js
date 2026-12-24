@@ -27,7 +27,7 @@
   /** 曜日つきの月日（12/14(月)）。日付が無いときは空 */
   const mdw = (s) => (s ? `${md(s)}(${wdOf(s)})` : '');
   const jd = (s) => { const t = String(s || '').trim(); const m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (!m) return t; const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])); return `${m[1]}/${Number(m[2])}/${Number(m[3])}${isNaN(d) ? '' : `(${WDN[d.getDay()]})`}`; };
-  /** 新人の箱のURL：#id=<新人>&tab=<タブ> */
+  /** 新人の箱へのリンク：#id=<新人>&tab=<タブ>。押したときは画面だけを切り替え、アドレスバーには出さない（下の goLink） */
   const hp = (id, t) => `#id=${encodeURIComponent(id)}&tab=${t || 'now'}`;
   const num = (v) => typeof v === 'number' && isFinite(v);
   const f2 = (v) => (num(v) ? v.toFixed(2) : '');
@@ -999,7 +999,7 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
   function jumpTo(tid, k) {
     const t = DS.trainee(tid), w = S.ui.week; if (!t) return;
     const lt = light(tid, w), st = stepsOf(t, w).find((x) => x.k === k);
-    if (tab !== 'now') { location.hash = hp(tid, 'now'); }
+    if (tab !== 'now') nav('box', tid, 'now');
     S.ui.open = S.ui.open || {};
     if (k === 'num') { S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = true; }
     if (k === 'prom' && st && !st.done && !st.focus) { const id = newId('q'); S.prom[id] = { id, tid, wk: w, what: '', who: 'self', due: add(w, 4), at: TODAY, fresh: true }; st.focus = '[data-b="prom.' + id + '.what"]'; }
@@ -2135,7 +2135,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       addLog(id, `新人として登録（主担当 ${main || '未設定'}、月間目標 ${FIRST_TG}件）`);
       if (S.ui.mf && (S.ui.mf === NXF || S.ui.mf !== main)) S.ui.mf = '';
       save(); m.remove();
-      location.hash = hp(id, 'now'); render();
+      nav('box', id, 'now'); render();
       toast(`${name}さんを追加しました`);
     });
   }
@@ -2150,20 +2150,48 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   }
 
   /* ---------- 描画 ---------- */
-  function route() {
-    let h = location.hash.replace(/^#/, '');
-    try { h = decodeURIComponent(h); } catch (e) { h = ''; }
+  /* 開いている画面（view・新人・タブ）はURLに出さず、変数と履歴の状態と localStorage に持つ。
+   * 履歴の状態：同じタブの再読み込みと「戻る」で使う。localStorage：開き直したときに使う。どちらも使えなければ変数だけで動く */
+  const NAVK = 'mv_nav_v1';
+  let navNow = '';
+  const cleanUrl = () => location.pathname + location.search;
+  function setNav(n) {
+    view = ['targets', 'ended', 'invites'].includes(n.view) ? n.view : 'box';
+    vtid = view === 'box' && typeof n.vtid === 'string' ? n.vtid : null;
+    if (TABS.some((x) => x[0] === n.tab)) tab = n.tab; else if (view === 'box') tab = 'now';
+  }
+  /** 今の画面を覚える。push のときは「戻る」で前の画面に戻れるよう履歴を1つ足す（URLは同じまま） */
+  function saveNav(push) {
+    const n = { view, vtid, tab }, k = JSON.stringify(n);
+    if (k === navNow && !location.href.includes('#')) return;
+    try { history[push && k !== navNow ? 'pushState' : 'replaceState']({ mvNav: n }, '', cleanUrl()); } catch (e) { /* 履歴が使えなくても画面は動く */ }
+    navNow = k;
+    try { localStorage.setItem(NAVK, k); } catch (e) { /* 保存できないときは変数だけで持つ */ }
+  }
+  /** 画面を移る（描き直しは呼び出し側で行う） */
+  function nav(v, id, tb) { setNav({ view: v, vtid: id, tab: tb }); route(); saveNav(true); }
+  /** 以前のURL（#id=…・#p/…・#me/…・#targets・#ended・#invites）を画面に読み替える。どれでもなければ null */
+  function parseHash(raw) {
+    let h = raw.replace(/^#/, '');
+    try { h = decodeURIComponent(h); } catch (e) { return null; }
+    if (/^id=/.test(h)) { const q = new URLSearchParams(h); return { view: 'box', vtid: q.get('id'), tab: q.get('tab') }; }
     const [a, b, c] = h.split('/');
-    if (a === 'targets' || a === 'ended') { view = a; vtid = null; return; }
-    if (a === 'invites') {
-      if (SES.owner && INV) { view = a; vtid = null; return; }
-      history.replaceState(null, '', location.pathname + location.search); // 管理者以外は開けない
-    }
-    // 以前の本人用リンク（#me/…）や、なくしたコメントタブは、管理画面の今週の面談に読み替える
-    // 新人の箱は #id=<新人>&tab=<タブ>。以前の #p/<新人>/<タブ> も開ける（開いたら新しい形に置き換える）
-    if (/^id=/.test(h)) { const q = new URLSearchParams(h), id = q.get('id') || '', tb = q.get('tab') || 'now'; if (DS.trainee(id)) { view = 'box'; vtid = id; tab = TABS.some((x) => x[0] === tb) ? tb : 'now'; if (location.hash !== hp(id, tab)) history.replaceState(null, '', hp(id, tab)); return; } }
-    if ((a === 'p' || a === 'me') && DS.trainee(b)) { view = 'box'; vtid = b; tab = a === 'p' && TABS.some((x) => x[0] === c) ? c : 'now'; if (location.hash !== hp(b, tab)) history.replaceState(null, '', hp(b, tab)); return; }
-    view = 'box'; vtid = null; tab = 'now';
+    if (['targets', 'ended', 'invites'].includes(a)) return { view: a };
+    return a === 'p' || a === 'me' ? { view: 'box', vtid: b, tab: a === 'p' ? c : 'now' } : null;
+  }
+  const savedNav = () => { let n = history.state && history.state.mvNav; try { n = n || JSON.parse(localStorage.getItem(NAVK)); } catch (e) { /* 読めないときは最初の画面 */ } return isObj(n) ? n : null; };
+  /** 開いたとき：以前のURLがあればその画面、なければ直前の画面。どちらでもURLから # 以降を消す */
+  function startNav() { setNav(parseHash(location.hash) || savedNav() || {}); route(); saveNav(false); }
+  /** 「戻る・進む」と、開いたまま以前のURLを入れたとき */
+  function onNav() {
+    const n = location.href.includes('#') ? parseHash(location.hash) : history.state && history.state.mvNav;
+    if (n) setNav(n);
+    route(); saveNav(false); render();
+  }
+  /** 開けない画面（管理者以外の招待メンバー、いなくなった新人）は、今週の面談の先頭に戻す */
+  function route() {
+    if (view === 'invites' && !(SES.owner && INV)) setNav({});
+    if (vtid && !DS.trainee(vtid)) setNav({});
   }
   let lastKey = '';
   function render() {
@@ -2171,8 +2199,9 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const w = S.ui.week;
     if (view === 'box' && (!vtid || (!endOf(vtid) && !activeAt(w).some((t) => t.id === vtid)))) {
       const g = groups(w);
-      if (g.order.length) { const id = g.order[0].t.id; history.replaceState(null, '', hp(id, tab)); vtid = id; }
+      if (g.order.length) vtid = g.order[0].t.id;
     }
+    saveNav(false);
     const key = view + vtid + tab;
     const sy = window.scrollY;
     let main = '';
@@ -2259,7 +2288,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
         setTimeout(() => t.classList.remove('flash'), 2500);
       };
-      if (tab !== 'now' && vtid) { location.hash = hp(vtid, 'now'); setTimeout(go, 80); }
+      if (tab !== 'now' && vtid) { nav('box', vtid, 'now'); render(); setTimeout(go, 80); }
       else go();
     },
     recJump() { const e = document.getElementById('recsec'); if (e) e.scrollIntoView({ block: 'start' }); },
@@ -2312,9 +2341,9 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     },
     jump(el) { delete QW[el.dataset.tid]; jumpTo(el.dataset.tid, el.dataset.k); },
     qwClose(el) { delete QW[el.dataset.tid]; render(); },
-    nextP(el) { const g = groups(S.ui.week), i = g.order.findIndex((x) => x.t.id === el.dataset.tid), n = g.order[i + 1] || g.order[0]; if (n && n.t.id !== el.dataset.tid) location.hash = hp(n.t.id, 'now'); else toast('この週の面談は全員分を見終わりました'); },
+    nextP(el) { const g = groups(S.ui.week), i = g.order.findIndex((x) => x.t.id === el.dataset.tid), n = g.order[i + 1] || g.order[0]; if (n && n.t.id !== el.dataset.tid) { nav('box', n.t.id, 'now'); render(); } else toast('この週の面談は全員分を見終わりました'); },
     week(el) { const i = WEEKS.indexOf(S.ui.week) + Number(el.dataset.d); if (WEEKS[i]) { S.ui.week = WEEKS[i]; save(); render(); } },
-    go(el) { if (el.dataset.tid) location.hash = hp(el.dataset.tid, tab === 'end' ? 'now' : tab); },
+    go(el) { if (el.dataset.tid) { nav('box', el.dataset.tid, tab === 'end' ? 'now' : tab); render(); } },
     res(el) {
       const p = S.prom[el.dataset.id]; if (!p) return;
       S.pres[p.id] = Object.assign(S.pres[p.id] || { note: '' }, { v: el.dataset.v });
@@ -2509,13 +2538,13 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const nx = blankState(ppl);
       Store.clear(); S = nx; S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
       doSave(); if (Store.flush) Store.flush();
-      location.hash = ''; render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
+      nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
     },
     mf(el) {
       S.ui.mf = el.dataset.v; save();
       const g = groups(S.ui.week);
-      if (view === 'box' && g.order.length && !g.order.some((x) => x.t.id === vtid)) location.hash = hp(g.order[0].t.id, tab === 'end' ? 'now' : tab);
-      else render();
+      if (view === 'box' && g.order.length && !g.order.some((x) => x.t.id === vtid)) nav('box', g.order[0].t.id, tab === 'end' ? 'now' : tab);
+      render();
     },
     addCom(el) {
       // 入力欄の今の文字を読む（変換中・貼り付け直後・すぐ押したときも取りこぼさない）
@@ -2554,7 +2583,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         S.master.ended[tid] = { start: t.start || '', end: d.end, reason: d.reason, memo: (d.memo || '').trim(), strengths: d.st || '', remaining: d.rm || '', support: d.su || '', final: d.nu || '', at: TODAY };
         addLog(tid, `管理を終了（${REASON[d.reason]}）`);
         delete S.ui.end[tid];
-        save(); location.hash = '#ended'; render();
+        save(); nav('ended'); render();
         toast(`${t.name}さんの管理を終了しました`, s);
       }, 1);
     },
@@ -2562,14 +2591,14 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     restore(el) {
       const tid = el.dataset.tid, t = DS.trainee(tid), s = snap();
       delete S.master.ended[tid]; addLog(tid, '管理に戻した'); save();
-      location.hash = hp(tid, 'now'); render();
+      nav('box', tid, 'now'); render();
       toast(`${t.name}さんを管理に戻しました`, s);
     },
     undo() { if (undoSnap) { restoreSnap(undoSnap); undoSnap = null; document.getElementById('toast')?.remove(); render(); } },
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
     reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
-    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); location.hash = ''; render(); toast('初期データに戻しました'); },
+    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
@@ -2602,6 +2631,14 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   root.addEventListener('click', (e) => {
     const el = e.target.closest('[data-a]');
     if (el && A[el.dataset.a] && !el.disabled) { e.preventDefault(); A[el.dataset.a](el); }
+  });
+  /** 画面内のリンク：URLを変えずに切り替える。別のタブで開く操作（Ctrl・Command・Shift）はブラウザに任せる */
+  root.addEventListener('click', function goLink(e) {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const n = parseHash(a.getAttribute('href'));
+    if (n) { nav(n.view, n.vtid, n.tab); render(); }
   });
   document.addEventListener('click', (e) => { const el = e.target.closest('#toast [data-a]'); if (el) A[el.dataset.a](el); });
   function parse(el, v) {
@@ -2667,7 +2704,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     }
     if (el.dataset && el.dataset.tg) { saveTg(el); return; }
     if (el.dataset && el.dataset.sup) { saveSup(el); return; }
-    if (el.dataset.a2 === 'pick') { if (el.value) location.hash = hp(el.value, tab === 'end' ? 'now' : tab); return; }
+    if (el.dataset.a2 === 'pick') { if (el.value) { nav('box', el.value, tab === 'end' ? 'now' : tab); render(); } return; }
     if (!el.dataset.b) return;
     const prev = getP(el.dataset.b);
     if (onEdit(el) === false) { toast(el.dataset.t === 'int' ? '件数は整数で入れてください（9999まで。例：10）' : el.dataset.t === 'date' ? '日付は 2026/10/20 の形で入れてください' : '0以上の数で入れてください'); return; }
@@ -2705,7 +2742,8 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (e.key === 'Enter' && !e.isComposing && el.dataset && (el.dataset.single || (el.tagName === 'INPUT' && el.classList.contains('ie')))) { e.preventDefault(); el.blur(); }
   });
   root.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset && d.dataset.k) { S.ui.open[d.dataset.k] = d.open; save(); } }, true);
-  window.addEventListener('hashchange', render);
+  window.addEventListener('popstate', onNav);
+  window.addEventListener('hashchange', () => { if (location.href.includes('#')) onNav(); });
   // 保存待ちのまま閉じたり再読み込みしたりしても、入力を失わない
   const flush = () => {
     // 書いている途中で閉じても、そこまでの内容を編集履歴に残す
@@ -2763,6 +2801,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   root.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-rdz]'); if (!z) return; e.preventDefault(); z.classList.remove('over'); const fl = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fl.length) recUpload(z.dataset.rdz, fl); });
 
   MV.app = { reset: A.reset, state: () => S, applyRemote };
+  startNav();
   render();
   if (migrated) { doSave(); toast('以前の保存内容を新しい形式に移しました'); }
   else if (!Store.memoryOnly && !Store.load()) doSave();

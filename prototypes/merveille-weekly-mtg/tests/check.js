@@ -83,7 +83,9 @@ async function open(b, width, tag, hash = '', o = {}) {
   H.noHScroll = async () => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   H.typeCe = async (loc, txt) => { await loc.click(); await pg.keyboard.press('Control+End'); await pg.keyboard.type(txt); await H.w(); };
   H.blur = async () => { await pg.evaluate(() => document.activeElement && document.activeElement.blur()); await H.w(); };
-  H.reset = async () => { await pg.evaluate(() => { addEventListener('pagehide', () => localStorage.clear()); localStorage.clear(); location.hash = ''; }); await pg.reload(); await H.w(250); };
+  H.reset = async () => { await pg.evaluate(() => { addEventListener('pagehide', () => localStorage.clear()); localStorage.clear(); history.replaceState(null, '', location.pathname + location.search); }); await pg.reload(); await H.w(250); };
+  /** 開いている画面（覚えた内容）。URLに # があるときは、そのURLを返して不合格にする */
+  H.nav = () => pg.evaluate(() => { if (location.href.includes('#')) return location.href; const n = JSON.parse(localStorage.getItem('mv_nav_v1')); return n.view === 'box' ? `${n.vtid}/${n.tab}` : n.view; });
   return H;
 }
 
@@ -308,6 +310,8 @@ async function auth(b) {
     await ph.goto(`${ORIGIN}/index.html#p/t04/now`); await ph.waitForTimeout(1000);
     await pa.evaluate(() => { location.hash = '#p/t04/now'; }); await pa.waitForTimeout(300);
     const n0 = await ph.locator('.cm .ci').count();
+    // 初めて開いたときの保存（起動の少しあと）は数えず、下書きを書き始めてからの送信だけを数える
+    await pa.waitForFunction(() => document.querySelector('#syncst').innerText.trim() === '保存済み'); await pa.evaluate(() => { window.__writes = 0; });
     await pa.fill('#memo textarea', '共有の確認：片桐から原へのメモ');
     await pa.waitForTimeout(500);
     ok('下書きを書いている間は共有に送らない（保存済みのまま）', (await pa.locator('#syncst').innerText()).trim() === '保存済み' && !(await pa.evaluate(() => window.__writes)));
@@ -943,9 +947,9 @@ async function phone(b) {
   ok('どのタブも横スクロールなし', hs);
   // 以前の本人用リンクは管理画面に読み替える
   await H.go('#me/t22/now');
-  ok('以前の本人用リンク（#me/…）は管理画面の今週の面談になる', (await pg.evaluate(() => location.hash)) === '#id=t22&tab=now' && (await pg.locator('.side').count()) === 1 && (await pg.locator('.tabs a').count()) === 5);
+  ok('以前の本人用リンク（#me/…）は管理画面の今週の面談になる', (await H.nav()) === 't22/now' && (await pg.locator('.side').count()) === 1 && (await pg.locator('.tabs a').count()) === 5);
   await H.go('#p/t22/com');
-  ok('以前のコメントタブのリンクも今週の面談になる', (await pg.evaluate(() => location.hash)) === '#id=t22&tab=now' && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
+  ok('以前のコメントタブのリンクも今週の面談になる', (await H.nav()) === 't22/now' && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
   await H.ctx.close();
 }
 
@@ -1162,9 +1166,9 @@ async function t24(b, width) {
   await H.go('#id=t22&tab=past');
   ok('#id=t22&tab=past で、その人の過去の週が開く', (await H.boxName()) === '白石 悠' && (await pg.locator('.tabs a.on').innerText()) === '過去の週');
   await H.tab('推移');
-  ok('タブを押すとURLも #id=t22&tab=trend になる', (await pg.evaluate(() => location.hash)) === '#id=t22&tab=trend');
+  ok('タブを押してもURLに # が出ず、開いたタブを覚える', (await H.nav()) === 't22/trend');
   await H.go('#p/t22/info');
-  ok('以前の #p/… のリンクも開け、URLは新しい形に置き換わる', (await pg.evaluate(() => location.hash)) === '#id=t22&tab=info' && (await pg.locator('.tabs a.on').innerText()) === '基本情報');
+  ok('以前の #p/… のリンクも開け、URLから # 以降が消える', (await H.nav()) === 't22/info' && (await pg.locator('.tabs a.on').innerText()) === '基本情報');
   await pg.goto(pg.url().split('#')[0] + '#id=t04&tab=past'); await H.w(600);
   ok('URLを直接開いても、その人とタブがそのまま出る', (await H.boxName()) === nm04 && (await pg.locator('.tabs a.on').innerText()) === '過去の週');
   // 曜日つきの日付
@@ -1575,7 +1579,7 @@ async function ops(b, width) {
   await f.locator('[name="main"]').selectOption('河村');
   await f.locator('button[type="submit"]').click(); await H.w(450);
   const s1 = await st(), nid = Object.keys(s1.master.added)[0], nt = s1.master.added[nid] || {};
-  ok('追加するとフォームが閉じ、その人の箱の「今週の面談」がそのまま開く', (await pg.locator('.modal').count()) === 0 && (await H.boxName()) === '試験 太郎' && (await pg.evaluate(() => location.hash)) === `#id=${nid}&tab=now` && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
+  ok('追加するとフォームが閉じ、その人の箱の「今週の面談」がそのまま開く', (await pg.locator('.modal').count()) === 0 && (await H.boxName()) === '試験 太郎' && (await H.nav()) === `${nid}/now` && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
   ok('配属・入社日（年月日）・主担当が見出しに出て、月間目標は初期値15件', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '新人I 入社 2026/12/1(火) 主担当 河村' && (await H.text()).includes('目標 15件'));
   ok('左の一覧に現れる（9名になる）', (await names()).includes('試験 太郎') && (await names()).length === 9);
   ok('すぐ保存される（氏名・配属・入社日・主担当、月間目標は整数の15）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] === 15);
@@ -1680,6 +1684,51 @@ async function ops(b, width) {
   ok('「試作データに戻す」で架空の8名に戻る', (await names()).length === 8 && !(await st()).master.blank);
   ok('新しい画面（フォーム・問題なしの完了・来週の重点・空の状態・確認）も「＋」・禁止記号・時間表記・件数の小数なし', bads.length === 0);
   bads.forEach((x) => console.log('  ', x));
+  await H.ctx.close();
+}
+
+/* ---------- アドレスバーに # を出さない・画面の状態を覚える ---------- */
+async function cleanUrl(b, width) {
+  const H = await open(b, width, `URL${width}`), { pg, ok } = H, mobile = width < 500, seen = [];
+  const at = async (want, what) => { const n = await H.nav(), hit = await pg.evaluate(() => [location.pathname + location.search + location.hash, document.querySelector('.mainc') ? 1 : 0].join()); seen.push(hit); ok(`${what}（${n}）`, n === want && hit === '/index.html?localtest=1,1'); };
+  const title = async () => (await pg.locator('.mainc h1, .mainc h2').first().innerText()).trim(), on = () => pg.locator('.tabs a.on').innerText();
+  await H.reset(); await at('t21/now', '最初は今週の面談の先頭の人。URLに # なし');
+  // 画面・新人・タブの切り替えと、それぞれの再読み込み
+  for (const [k, l] of [['past', '過去の週'], ['trend', '推移'], ['info', '基本情報'], ['end', '管理終了'], ['now', '今週の面談']]) {
+    await H.tab(l); await pg.reload(); await H.w(250);
+    await at(`t21/${k}`, `タブ「${l}」を開いて再読み込みしても、同じ人とタブ`); ok(`「${l}」が選ばれている`, (await on()) === l);
+  }
+  await H.person('白石 悠'); await at('t22/now', '新人の切り替え'); ok('白石の箱が出る', (await H.boxName()) === '白石 悠');
+  await H.tab('基本情報'); await H.person('土屋 莉子'); await at('t04/info', '人を替えても開いているタブのまま');
+  for (const v of ['targets', 'ended', 'invites']) {
+    await pg.click(`.snav a[href="#${v}"]`); await H.w(200); const t = await title();
+    await pg.reload(); await H.w(250); await at(v, `「${t}」を開いて再読み込みしても同じ画面`); ok(`「${t}」の見出しが出る`, (await title()) === t);
+  }
+  // 前の人へ・次の人へ、週の変更
+  await H.go('#id=t21&tab=now'); const nm = await H.boxName();
+  await pg.click('.tnav [data-a]:has-text("次の人へ")'); await H.w(200); const n2 = await H.nav(), nm2 = await H.boxName(); ok(`次の人へ（${n2}）`, nm2 !== nm && /^\w+\/now$/.test(n2));
+  await pg.click('.tnav [data-a]:has-text("前の人へ")'); await H.w(200); await at('t21/now', '前の人へ');
+  await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await H.w(200); ok('週を変えてもURLに # が出ない', /^\w+\/now$/.test(await H.nav()));
+  await pg.locator('[data-a="week"][data-d="1"]').first().click(); await H.w(200);
+  // ブラウザの「戻る・進む」
+  await H.go('#id=t21&tab=now'); await H.tab('推移'); await pg.click('.snav a[href="#targets"]'); await H.w(200);
+  await pg.goBack(); await H.w(250); await at('t21/trend', '「戻る」で前の画面に戻る'); await pg.goForward(); await H.w(250); await at('targets', '「進む」で元の画面');
+  // 以前のURLから新しく開く
+  for (const [h, want] of [['#id=t04&tab=past', 't04/past'], ['#p/t22/info', 't22/info'], ['#targets', 'targets'], ['#ended', 'ended'], ['#invites', 'invites'], ['#id=t04&tab=xxx', 't04/now'], ['#id=nobody&tab=info', 't21/now']]) {
+    const p2 = await H.ctx.newPage(); await p2.goto(BASE + h); await p2.waitForTimeout(300);
+    const r = await p2.evaluate(() => { const n = JSON.parse(localStorage.getItem('mv_nav_v1')); return [n.view === 'box' ? `${n.vtid}/${n.tab}` : n.view, location.href]; });
+    ok(`以前のURL ${h} で開くと、その画面を出してすぐ # を消す`, r[0] === want && r[1] === BASE); await p2.close();
+  }
+  await pg.reload(); await H.w(250); await at('targets', '別のタブで違う人を開いても、このタブの再読み込みは元の画面');
+  const p3 = await H.ctx.newPage(); await p3.goto(BASE + '#id=t22&tab=trend'); await p3.waitForTimeout(250); await p3.close();
+  const p4 = await H.ctx.newPage(); await p4.goto(BASE); await p4.waitForTimeout(300); ok('開き直すと、最後に見ていた画面から始まる', (await p4.locator('.tabs a.on').innerText()) === '推移' && (await p4.locator('.bh h1').innerText()).includes('白石 悠')); await p4.close();
+  if (!mobile) { const [p5] = await Promise.all([H.ctx.waitForEvent('page'), pg.click('.snav a[href="#ended"]', { modifiers: ['ControlOrMeta'] })]); await p5.waitForTimeout(400); ok('別のタブで開く操作も使え、開いた先のURLも # なし', p5.url() === BASE && (await H.nav()) === 'ended' && (await title()).includes('目標')); await p5.close(); }
+  // 覚えた内容が壊れている・保存できないとき
+  await pg.evaluate(() => { localStorage.setItem('mv_nav_v1', '{"view":"<img>","vtid":["x"],"tab":7}'); history.replaceState(null, '', location.pathname + location.search); }); await pg.reload(); await H.w(250); await at('t21/now', '覚えた内容が壊れていても先頭の人から始まる');
+  const c2 = await b.newContext({ viewport: { width, height: 844 } }), q = await c2.newPage();
+  await q.addInitScript(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'mv_nav_v1') throw new Error('full'); return o.call(this, k, v); }; });
+  q.on('pageerror', (e) => errs.push(`[URL] ${e.message}`)); await q.goto(BASE); await q.waitForTimeout(250); await q.click('.tabs a:has-text("推移")'); await q.waitForTimeout(200);
+  ok('localStorage に保存できなくても画面は切り替わる', (await q.locator('.tabs a.on').innerText()) === '推移' && q.url() === BASE); await c2.close();
   await H.ctx.close();
 }
 
@@ -1794,7 +1843,6 @@ async function prodBreak(b, width) {
   const brkTxt = pc + ' ' + od;
   ok('生産性の内訳に「＋」とAI記号がない', !/[＋]/.test(brkTxt) && !/[★☆→■□▶▷※◆◇●⇒]/.test(brkTxt));
   // 内訳の値が無いとき（以前のデータ）は未入力と出し、画面は壊れない
-  await pg.evaluate(() => { const k = 't22|' + location.hash; });
   await H.go('#p/t22/past');
   const past = await txt('.wd .stats');
   ok('過去の週の数字に獲得日率・単独・上司サポートありと補助依存の表示が出る', past.includes('獲得日率') && past.includes('単独') && past.includes('上司サポートあり'));
@@ -2649,7 +2697,7 @@ async function t30(b, width) {
     ok('見出しの人数を押すと開閉し、名前の入力欄は出ない', (await box('新人D').evaluate((e) => e.classList.contains('open'))) !== openBefore && (await pg.locator('.grin').count()) === 0);
     // ドラッグで移す
     await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open :is(.gcbtn, button.gbt)').forEach((x) => x.click())); await H.w(200);
-    const hash0 = await pg.evaluate(() => location.hash);
+    const nav0 = await H.nav();
     if (!(await box('新人A').evaluate((e) => e.classList.contains('open')))) { await box('新人A').locator(':is(.gcbtn, button.gbt)').click(); await H.w(200); }
     const src = box('新人A').locator('.pp').first();
     const tid = await src.getAttribute('data-tid');
@@ -2659,7 +2707,7 @@ async function t30(b, width) {
     const cnt = async (nm) => box(nm).locator('.gc').innerText().catch(() => 'なし');
     ok(`閉じた箱の見出しへドラッグして移せる（${tid}）`, ((s.master.edits || {})[tid] || {}).dept === '新人B・D' && (await cnt('新人B・D')) === '2名' && (await cnt('新人A')) === '0名');
     ok('移した先の箱が開く', await box('新人B・D').evaluate((e) => e.classList.contains('open')));
-    ok('ドラッグのあとで、その人の画面に切り替わらない', (await pg.evaluate(() => location.hash)) === hash0);
+    ok('ドラッグのあとで、その人の画面に切り替わらない', (await H.nav()) === nav0);
     ok('移動のお知らせが出る', (await pg.locator('#toast').innerText().catch(() => '')).includes('「新人B・D」へ移動しました'));
     ok('移動が変更の記録に残る', JSON.stringify((s.master.log || {})[tid] || []).includes('新人B・Dへ移動'));
     await pg.reload(); await H.w(400);
@@ -2715,6 +2763,7 @@ async function t30(b, width) {
     await ops(b, w);
     await shareNote(b, w);
     await weekReport(b, w);
+    await cleanUrl(b, w);
     await prodBreak(b, w);
     await t18(b, w);
     await t19(b, w);
