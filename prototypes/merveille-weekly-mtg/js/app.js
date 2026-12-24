@@ -512,16 +512,6 @@
   }
 
   /* ---------- グラフ（インラインSVG） ---------- */
-  function gauge(x, c) {
-    const pct = x.fc != null && x.tg ? Math.max(0, Math.min(1, x.fc / x.tg)) : 0;
-    const col = c === 'normal' ? 'g' : c === 'focus' ? 'r' : 'y';
-    return `<svg class="gauge ${col}" viewBox="0 0 120 68" aria-hidden="true"><path class="tr" d="M10 62a50 50 0 0 1 100 0" pathLength="100"/>${pct > 0 ? `<path class="fg" d="M10 62a50 50 0 0 1 100 0" pathLength="100" stroke-dasharray="${(pct * 100).toFixed(1)} 100"/>` : ''}<text x="60" y="60" text-anchor="middle">${x.fc != null && x.tg ? Math.round((x.fc / x.tg) * 100) + '%' : ''}</text></svg>`;
-  }
-  function prodBar(x) {
-    if (x.prod == null || x.std == null) return '<div class="pbar"><i class="trk"></i></div>';
-    const max = Math.max(x.std * 1.6, x.prod * 1.1);
-    return `<div class="pbar ${x.prod >= x.std ? 'g' : 'y'}"><i class="trk"></i><i class="fil" style="width:${((x.prod / max) * 100).toFixed(1)}%"></i><i class="mk" style="left:${((x.std / max) * 100).toFixed(1)}%"></i></div>`;
-  }
   const weeksOf = (tid, upto) => WEEKS.filter((w) => w <= upto && met(tid, w));
   function trendText(tid, w, ws) {
     const v = ws.map((x) => (met(tid, x) || {}).prod).filter(num);
@@ -534,19 +524,6 @@
     if (up >= 2) return `${up}週続けて上がっています`;
     if (dn >= 2) return `${dn}週続けて下がっています`;
     return up ? '先週より上がっています' : dn ? '先週より下がっています' : '横ばいです';
-  }
-  function spark(tid, w) {
-    const ws = weeksOf(tid, w).slice(-4), std = stdOf(tid, w);
-    const v = ws.map((x) => met(tid, x).prod);
-    const vals = v.filter(num).concat(std != null ? [std] : []);
-    if (v.filter(num).length < 2) return `<div class="spk na">${trendText(tid, w, ws)}</div>`;
-    const lo = Math.min(...vals) - 0.05, hi = Math.max(...vals) + 0.05;
-    const X = (i) => 8 + (i * 204) / Math.max(1, ws.length - 1), Y = (y) => 46 - ((y - lo) / (hi - lo)) * 40;
-    const pts = v.map((y, i) => (num(y) ? [X(i), Y(y)] : null)).filter(Boolean);
-    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
-    const area = line + `L${pts[pts.length - 1][0].toFixed(1)} 50L${pts[0][0].toFixed(1)} 50Z`;
-    const last = pts[pts.length - 1];
-    return `<svg class="spark" viewBox="0 0 220 52" aria-hidden="true"><path class="ar" d="${area}"/>${std != null ? `<line class="sd" x1="4" x2="216" y1="${Y(std).toFixed(1)}" y2="${Y(std).toFixed(1)}"/>` : ''}<path class="ln" d="${line}"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="3.6"/></svg><p class="cap">${trendText(tid, w, ws)}</p>`;
   }
 
   /* ---------- 画面：外枠 ---------- */
@@ -1011,10 +988,10 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
   }
 
   /* ---------- 今週の次の一手と5項目の確認 ----------
-   * 5項目（今週の数値・先週の約束・課題とMTGメモ・今週の約束・教育担当の振り返り）ごとに、
+   * 5項目（月間・週次の実績・先週の約束・課題とMTGメモ・今週の約束・教育担当の振り返り）ごとに、
    * 何を埋めれば完了か（cond）と、いま足りないもの（miss）を事実で出す。押すとその欄へ移って最初の空欄に入る。 */
   const blankV = (v) => !String(v ?? '').trim();
-  const WKF = [['wkWorked', '今週の出勤日数'], ['wins', '今週の獲得件数'], ['assist', 'うち上司サポートあり'], ['winDays', '契約できた日数']];
+  const WKF = [['wkWorked', '今週の出勤日数'], ['wins', '今週の獲得件数'], ['assist', 'サポートあり'], ['winDays', '契約できた日数']];
   const PREQ = [['gap', '事実'], ['cause', '本当の原因'], ['plan', '解決策'], ['expect', '合格基準']];
   /** 面談の期限：その週の面談日（木曜）。完了・あとN日・今日まで・N日超過 */
   function dueOf(t, w) {
@@ -1026,11 +1003,12 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
   function stepsOf(t, w) {
     const tid = t.id, m = metP(tid, w) || {}, r = rec(tid, w), base = 'wk.' + tid + '|' + w, lt = light(tid, w);
     const out = [];
-    // 1) 今週の数値：4項目。上司サポートありは、獲得0件のときや、以前の形式で単独が入っているときは入っている扱い
+    // 1) 月間・週次の実績：3項目はMV日報から自動で入り、サポートありだけ手で入れる。獲得0件のときや、以前の形式で単独・上司サポートありが入っているときは入っている扱い
     const has = (k) => num(m[k]) || (k === 'assist' && ((num(m.wins) && int(m.wins) === 0) || (num(m.wins) && num(m.solo)) || num(supOf(tid, w).wins)));
-    const nm = WKF.filter(([k]) => !has(k));
-    out.push({ k: 'num', name: '今週の数値', n: 4 - nm.length, of: 4, done: !nm.length, cond: '4項目すべて入力で完了', miss: nm.length ? '残り：' + nm.map((x) => x[1]).join('・') : '入力済み',
-      act: '今週の数値を入れる（残り：' + nm.map((x) => x[1]).join('・') + '）', side: '今週の数値を入力', focus: nm.length ? '[data-num="' + nm[0][0] + '"]' : '' });
+    const nm = WKF.filter(([k]) => !has(k)), mvw = nm.filter(([k]) => k !== 'assist').map((x) => x[1]), sup = nm.length > mvw.length;
+    out.push({ k: 'num', name: '月間・週次の実績', n: 4 - nm.length, of: 4, done: !nm.length, wait: !!mvw.length && !sup, cond: 'MV日報の自動反映と、サポートありの入力で完了',
+      miss: [sup ? '残り：サポートありの獲得件数' : '', mvw.length ? 'MV日報の反映待ち：' + mvw.join('・') : ''].filter(Boolean).join('　') || '入力済み',
+      act: sup ? 'サポートありの獲得件数を入れる' : 'MV日報の実績が入っているか確かめる（反映待ち：' + mvw.join('・') + '）', side: sup ? 'サポートありを入力' : '実績の反映を確認', focus: sup ? '#mvsec [data-sup="wins"]' : '' });
     // 2) 先週の約束：○・×の判定と、×の理由・翌週の対策
     const ps = promsOf(tid, add(w, -7)), un = ps.filter((p) => !resOf(p));
     const xs = ps.filter((p) => { const x = resOf(p); return x && isX(x.v) && (blankV(x.why) || blankV(x.next)); });
@@ -1063,8 +1041,8 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
   }
   /** 一覧と見出しで使う要約：完了数、次にやること */
   function guideOf(t, w) {
-    const r = rec(t.id, w), st = stepsOf(t, w), done = st.filter((x) => x.done).length, nx = st.filter((x) => !x.done);
-    let side; const short = r.done || r.quiet ? '確認完了' : '次：' + (nx.length ? { num: '数値', last: '約束判定', ana: '課題', refl: '振り返り', prom: '約束' }[nx[0].k] : '確定');
+    const r = rec(t.id, w), st = stepsOf(t, w), done = st.filter((x) => x.done).length, nx = st.filter((x) => !x.done).sort((a, b) => (a.wait ? 1 : 0) - (b.wait ? 1 : 0)); // 反映待ちは自分で進められないので最後に回す
+    let side; const short = r.done || r.quiet ? '確認完了' : '次：' + (nx.length ? { num: '実績', last: '約束判定', ana: '課題', refl: '振り返り', prom: '約束' }[nx[0].k] : '確定');
     if (r.quiet) side = '今週は問題なしで完了しています';
     else if (r.done) side = '今週の確認は完了しています';
     else if (!nx.length) side = '次：面談を確定する';
@@ -1105,7 +1083,7 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
     const f = root.querySelector('.foot');
     if (f) { root.querySelector('#fblk')?.remove(); const nb = mk(footer(t, w)).querySelector('#fblk'); if (nb) f.before(nb); }
     const c = root.querySelector('.plist .pp[data-tid="' + t.id + '"]');
-    if (c) { const g5 = guideOf(t, w); const bi = c.querySelector('.pbar5 i'); if (bi) bi.style.width = g5.done * 20 + '%'; const n5 = c.querySelector('.pn5'); if (n5) n5.textContent = g5.done + '/5'; const l3 = c.querySelector('.pl3'); if (l3) l3.textContent = g5.side; }
+    if (c) { const g5 = guideOf(t, w); const put = (q, v) => { const e = c.querySelector(q); if (e) e.textContent = v; }; put('.pn5', g5.done + '/5'); put('.nxs', g5.short); put('.nxl', g5.side + '（主担当 ' + (mainOf(t) || '未設定') + '）'); }
   }
   // 次の一手やカードを押している途中は描き直さない（押した場所が消えて押せなくなるのを防ぐ）
   let gHold = false;
@@ -1118,17 +1096,15 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
     const lt = light(tid, w), st = stepsOf(t, w).find((x) => x.k === k);
     if (tab !== 'now') nav('box', tid, 'now');
     S.ui.open = S.ui.open || {};
-    if (k === 'num') { S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = true; }
     if (k === 'prom' && st && !st.done && !st.focus) { const id = newId('q'); S.prom[id] = { id, tid, wk: w, what: '', who: 'self', due: add(w, 4), at: TODAY, fresh: true }; st.focus = '[data-b="prom.' + id + '.what"]'; }
     save(); render();
-    const secId = { num: 'numedp', last: 'lastsec', ana: 'anasec', prom: 'promsec', refl: 'reflsec', foot: 'foot' }[k];
+    const secId = { num: 'mvsec', last: 'lastsec', ana: 'anasec', prom: 'promsec', refl: 'reflsec', foot: 'foot' }[k];
     let tg = st && st.focus ? root.querySelector(st.focus) : null;
     if (k === 'ana' && lt && tg == null) tg = root.querySelector('[data-b="wk.' + tid + '|' + w + '.mtgMemo"]');
     if (k === 'foot') tg = root.querySelector('.foot [data-a="confirm"]');
     const sec = document.getElementById(secId) || (tg && tg.closest('section')) || tg;
-    if (!tg && sec && k === 'num') tg = sec.querySelector('input[data-num]');
-    if (!tg && sec) tg = sec.querySelector('[contenteditable], input:not([type="checkbox"]), textarea, select, button');
-    const box = (k === 'num' ? document.getElementById('numedp') : null) || sec;
+    if (!tg && sec && k !== 'num') tg = sec.querySelector('[contenteditable], input:not([type="checkbox"]), textarea, select, button');
+    const box = sec;
     const fl = (tg && tg.closest('.rr, .pr, .ar3, .nef, .issue, .mtg')) || box;
     if (fl) { fl.classList.remove('flash'); void fl.offsetWidth; fl.classList.add('flash'); }
     for (let d = (tg || box) && (tg || box).closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
@@ -1146,179 +1122,21 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
     return null;
   }
   const assistOver = (m) => num(m.wins) && num(m.assist) && int(m.assist) > int(m.wins);
-  /** 生産性の内訳：獲得日率（獲得できた日÷出勤）と、単独（獲得件数から上司サポートありを引いた件数）・上司サポートありの獲得件数と、それぞれの生産性 */
-  function prodBreak(tid, w) {
-    const m = met(tid, w) || {};
-    const worked = num(m.wkWorked) ? int(m.wkWorked) : null; // 今週ベース：今週の出勤日数で割る
-    const wd = num(m.winDays) ? int(m.winDays) : null;
-    const solo = soloOf(m), as = num(m.assist) ? int(m.assist) : null, over = assistOver(m);
-    const rate = wd != null && worked ? (wd / worked).toFixed(2) : null;
-    const sp = solo != null && worked ? (solo / worked).toFixed(2) : null;
-    const ap = as != null && worked ? (as / worked).toFixed(2) : null;
-    const tot = num(m.wins) && num(m.assist) ? int(m.wins) : solo != null && as != null ? solo + as : null;
-    const ratio = tot ? Math.round((solo / tot) * 100) : null;
-    const dep = solo != null && as != null && (as > solo || (solo === 0 && as > 0));
-    const na = (t) => `<span class="na">${t}</span>`;
-    // 3行を4列の格子に並べ、数字・補足・単独率の始まりを縦に揃える
-    const row = (k, v1, v2, v3) => `<p class="pbr"><span class="pbk">${k}</span><span class="pbv pb1">${v1}</span><span class="pb2">${v2 || ''}</span><span class="pb3">${v3 || ''}</span></p>`;
-    return `<div class="pbrk"><p class="pbh"><span class="pbt">今週ベース</span>今週の出勤日数で割った数字${worked == null ? '' : `（今週の出勤 ${worked}日）`}</p><div class="pbg">${row('獲得日率（今週）', rate == null ? na('未入力') : `<b>${rate}</b>`, rate == null ? '' : `（${wd}日 / ${worked}日）`)}<div class="pbs">${row('単独', solo == null ? na(over ? '未算出（上司サポートが超過）' : '未入力') : `<b>${solo}件</b>`, solo != null && sp != null ? `単独生産性 <b>${sp}</b>` : '', solo != null && ratio != null ? `単独率 ${ratio}%` : '')}${row('上司サポートあり', as == null ? na('未入力') : `<b>${as}件</b>`, as != null && ap != null ? `サポートあり生産性 <b>${ap}</b>` : '', dep ? '<span class="dep">サポート依存に注意</span>' : '')}</div></div></div>`;
-  }
-  function numCards(t, w) {
-    const x = nums(t.id, w), c = clsOf(t.id, w).c;
-    const fcTxt = x.fc == null ? '<b class="big na">未算出</b>' : `<b class="big">${x.fc}</b>`;
-    const tgTxt = x.tg == null ? '/ 目標 未入力' : `/ 目標 ${x.tg}件`;
-    const gap = x.gap == null ? '<span class="na">差は出せません</span>' : `<b class="${x.gap < 0 ? 'red' : 'grn'}">${sgn(x.gap)}件</b>`;
-    const ptxt = x.prod == null ? '<b class="big na">未入力</b>' : `<b class="big${x.std != null && x.prod >= x.std ? ' grn' : ''}">${x.prod.toFixed(2)}</b>`;
-    const pdiff = x.prod == null ? '日報の生産性が未入力です' : x.std == null ? '月間目標と予定稼働日数がそろうと基準値が出ます' : x.prod >= x.std ? `基準を ${(x.prod - x.std).toFixed(2)} 上回っています` : `基準まであと ${(x.std - x.prod).toFixed(2)}`;
-    const impH = endOf(t.id) ? '' : `<div class="numh"><h3>今週の数値</h3><button type="button" class="lnk numed" data-a="numEdit" data-tid="${t.id}" aria-expanded="${numEditOpen(t.id) ? 'true' : 'false'}">${numEditOpen(t.id) ? '編集を閉じる' : '数値を編集'}</button>${rec(t.id, w).imp ? `<span class="stamp">${esc(impText(t.id, w))}</span>${histOf(rec(t.id, w), 'imp', `imp_${t.id}_${w}`)}` : ''}</div>`;
-    return `${impH}<div class="cards3">
-<div class="nc"><h4>今月の着地予測</h4><div class="gw">${gauge(x, c)}<div>${fcTxt}<span class="unit">${tgTxt}</span><p class="sub">目標との差 ${gap}</p></div></div></div>
-<div class="nc pnc"><h4>生産性（件数÷出勤）</h4><p>${ptxt}<span class="unit">基準 ${x.std == null ? '未算出' : x.std.toFixed(2)}</span></p>${prodBar(x)}<p class="sub">${pdiff}</p>${prodBreak(t.id, w)}</div>
-<div class="nc"><h4>生産性の推移<span>直近4週</span></h4>${spark(t.id, w)}</div>
-</div>${warnNote(t, w)}${numEditOpen(t.id) && !endOf(t.id) ? numEditor(t, w) : ''}`;
-  }
-  /** 数値を編集：今週の数値と月間累計を分けて、その場で直せる */
-  const numEditOpen = (tid) => !!((S.ui.numEdit || {})[tid]);
   // [キー, 編集欄の見出し, 単位, 型, 履歴と注意で使う短い名前, 欄の下の短い説明]
   const NUMF = [
     ['wk', '今週の数値', [['wkWorked', '今週の出勤日数', '日', 'int', '今週の出勤日数', '1〜7日'], ['wins', '今週の獲得件数', '件', 'int', '獲得件数', '成約の合計（1日に2件以上も合算）'], ['assist', 'うち上司サポートあり', '件', 'int', '上司サポートあり', '獲得件数の内数'], ['winDays', '今週、契約できた日数', '日', 'int', '契約できた日数', '1件以上取れた日（同じ日に2件以上でも1日）']]],
     ['mo', '月間累計・目標', [['tg', '月間目標（件数）', '件', 'int', '月間目標'], ['planned', '予定稼働日数（月間）', '日', 'int', '予定稼働日数（月間）'], ['worked', '実稼働日数（月間）', '日', 'int', '実稼働日数（月間）'], ['cum', '今月の獲得件数', '件', 'int', '今月の獲得件数'], ['prod', '生産性', '', 'num', '生産性'], ['fc', '着地予測', '件', 'int', '着地予測'], ['face', '対面件数', '件', 'int', '対面件数'], ['inHome', '宅内商談件数', '件', 'int', '宅内商談件数']]],
   ];
   const NUML = Object.fromEntries(NUMF.flatMap(([, , fs]) => fs.map(([k, l, u, t, s]) => [k, [s || l, u, t, l]])));
-  const NUMH = Object.fromEntries(NUMF.flatMap(([, , fs]) => fs.map((f) => [f[0], f[5] || ''])));
-  function stBadge(k, m, tid) {
-    if (!DERIVED.includes(k)) return '';
-    return m.manual && m.manual[k] ? `<em class="neman">手動</em><button type="button" class="lnk neback" data-a="numauto" data-num="${k}" data-tid="${tid}">自動に戻す</button>` : '<em class="neauto">自動</em>';
-  }
-  function numEditor(t, w) {
-    const m = metP(t.id, w) || {}, tg0 = tgOf(t.id, w);
-    const inp = (k) => {
-      const [, u, ty, l] = NUML[k], v = k === 'tg' ? tg0 : m[k];
-      const val = num(v) ? (ty === 'num' ? (+v).toFixed(2) : String(int(v))) : '';
-      const attr = k === 'tg' ? `data-tg="1" data-tid="${t.id}"` : `data-num="${k}" data-tid="${t.id}"`;
-      const hint = k === 'planned' && m.plannedFrom ? `${md(m.plannedFrom)}の週から引き継ぎ` : k === 'tg' && num(tg0) && !num(DS.ownTarget(t.id, monthOf(w))) ? '全員共通の値' : NUMH[k];
-      const ph = k === 'wkWorked' ? '1〜7日' : '未入力';
-      return `<div class="nef" data-k="${k}"><span class="nel">${l}${k === 'tg' ? '' : stBadge(k, m, t.id)}</span><span class="nei"><input type="text" inputmode="${ty === 'num' ? 'decimal' : 'numeric'}" ${attr} data-t="${ty}" value="${esc(val)}" placeholder="${ph}" aria-label="${l}">${u ? `<i>${u}</i>` : ''}</span>${hint ? `<small class="nehs">${esc(hint)}</small>` : ''}</div>`;
-    };
-    const r = rec(t.id, w), L = (r.log || []).filter((e) => e.g === 'num');
-    const wn = numWarn(t.id, w);
-    return `<div class="numed-p" id="numedp"><div class="neh"><b>数値を編集</b><span class="mut sm">欄を直して外を押すと保存されます。件数と日数は整数、生産性は小数第2位まで</span>${L.length ? histOf(r, 'num', `num_${t.id}_${w}`) : ''}</div>
-<p class="newarn" id="newarn" role="status"${wn ? '' : ' hidden'}>${wn ? `数字の確認：${esc(wn)}` : ''}</p>
-<p class="nehint mut sm">今週の数値は今週1週間分だけを入れます。月の合計は下の月間累計・目標に入れます。上の数値を変えると下の関連数値も自動で変わります</p>
-${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">${title}</p><div class="nedc">${g === 'wk' ? calBlock(t, w, m) : ''}<div class="negs">${fs.map(([k]) => inp(k)).join('')}</div></div></div>${g === 'wk' ? `<p class="nauto" id="nauto_wk">${autoWkText(m)}</p>` : `<p class="nauto" id="nauto_mo">${autoMoText(m)}</p><p class="nauto mut sm nepl">予定稼働日数（月間）は月初に1回入れれば他の週にも引き継がれます</p>`}`).join('')}</div>`;
-  }
-  /* ---------- 今週の数値をカレンダーから選ぶ（ここからココ） ----------
-   * 最初の日と最後の日を押すと、その間をまとめて選ぶ。選んだ日をもう1回押すと1日だけ外れる。
-   * 選んだ日は週の数値の記録に workDays（出勤した日）・hitDays（契約できた日）の日付の並びで持ち、日数は今週の出勤日数・契約できた日数に入れる。
-   * 日付の並びが無い以前の記録や試作データは、数字だけのまま開ける */
-  const CALK = { work: ['workDays', 'wkWorked', '出勤した日', '今週の出勤日数'], hit: ['hitDays', 'winDays', '契約できた日', '今週、契約できた日数'] };
-  const CAL = {}; // 最初の日だけ押した状態（tid|週|種類 から日付）。保存しない
-  const weekDays = (w) => [0, 1, 2, 3, 4, 5, 6].map((i) => add(w, i));
-  const calHas = (m, kind) => !!(m && Array.isArray(m[CALK[kind][0]]));
-  const calSel = (m, kind, w) => (calHas(m, kind) ? weekDays(w).filter((x) => m[CALK[kind][0]].includes(x)) : []);
   /** 契約できた日の日別の件数。hitCounts が無い以前の記録は、選んだ日を各1件として扱う */
   const hitCnt = (m) => { const o = {}, hc = (m && m.hitCounts) || {}; ((m && Array.isArray(m.hitDays)) ? m.hitDays : []).forEach((d) => { const n = int(hc[d]); o[d] = n >= 1 ? n : 1; }); return o; };
   const hitSum = (c) => Object.values(c).reduce((a, n) => a + n, 0);
-  const hitMulti = (c) => Object.values(c).some((n) => n >= 2);
-  /** 選んだ日を「12/14(月)〜12/18(金)、12/20(日)」の形にまとめる */
-  function runsText(sel) {
-    const out = []; let s = null, p = null;
-    const put = () => { if (s) out.push(s === p ? mdw(s) : mdw(s) + '〜' + mdw(p)); };
-    sel.forEach((x) => { if (s && add(p, 1) === x) { p = x; return; } put(); s = p = x; });
-    put();
-    return out.join('、');
-  }
-  /** カレンダーの下の一言：最初の日を押したところ、選んだ日、欄の数字と食い違うときは手入力中 */
-  function calNote(tid, w, kind, m, val) {
-    const a = CAL[tid + '|' + w + '|' + kind];
-    if (a) return ['pick', '開始 ' + mdw(a) + '。最後の日を押してください（同じ日をもう1回押すとその1日だけ選びます）'];
-    const sel = calSel(m, kind, w), v = nOrNull(val), cnt = v == null ? null : int(v);
-    if (sel.length && cnt === sel.length) { const hc = kind === 'hit' ? hitCnt(m) : {}; return ['ok', kind === 'hit' && hitMulti(hc) ? '選んだ日：' + sel.map((x) => mdw(x) + ' ' + hc[x] + '件').join('、') + '（' + sel.length + '日／計' + hitSum(hc) + '件）' : '選んだ日：' + runsText(sel) + '（' + sel.length + '日）']; }
-    if (cnt == null && !sel.length) return ['none', 'まだ選んでいません'];
-    if (cnt === 0 && !sel.length) return ['ok', '選んだ日：なし（0日）'];
-    return ['man', '手入力中（カレンダーで選び直すと上書き）'];
-  }
-  function calBlock(t, w, m) {
-    const ws = weekDays(w), wsel = calSel(m, 'work', w), hc = hitCnt(m);
-    const row = (kind) => {
-      const [, nk, title, target] = CALK[kind], sel = calSel(m, kind, w), a = CAL[t.id + '|' + w + '|' + kind], [nc, nt] = calNote(t.id, w, kind, m, m[nk]);
-      const cell = (x) => {
-        const on = sel.includes(x), st = a === x, nw = kind === 'hit' && wsel.length && !wsel.includes(x);
-        const badge = kind === 'hit' && on ? '<em class="cdn">' + hc[x] + '件</em>' : '';
-        return '<button type="button" class="cdy' + (on ? ' on' : '') + (st ? ' st' : '') + (nw ? ' nw' : '') + '" data-a="calDay" data-kind="' + kind + '" data-day="' + x + '" data-tid="' + t.id + '" aria-pressed="' + on + '" aria-label="' + mdw(x) + (kind === 'hit' && on ? '　' + hc[x] + '件' : '') + '"><span class="cdd"><b>' + (pd(x).getDate() === 1 ? md(x) : '<span class="cdmo">' + (pd(x).getMonth() + 1) + '/</span>' + pd(x).getDate()) + '</b><span>(' + wdOf(x) + ')</span></span>' + (st ? '<em class="cdg s">開始</em>' : '') + badge + '</button>';
-      };
-      const cnts = kind === 'hit' && sel.length ? '<div class="calc" role="group" aria-label="日別の件数">' + ws.map((x) => (sel.includes(x) ? '<label class="chc"><input type="text" inputmode="numeric" data-hc="' + x + '" data-hitc="' + x + '" data-tid="' + t.id + '" value="' + hc[x] + '" aria-label="' + mdw(x) + 'の件数"><i>件</i></label>' : '<span></span>')).join('') + '</div>' : '';
-      const pre = kind === 'work' ? '<button type="button" class="lnk calpre" data-a="calPre" data-p="wd" data-kind="work" data-tid="' + t.id + '">月〜金</button>' : '';
-      return '<div class="calr" data-kind="' + kind + '"><div class="calrh"><span class="calt"><i class="cdot ' + kind + '" aria-hidden="true"></i>' + title + '</span><span class="calto">' + target + 'に入ります</span><span class="calacts">' + pre + '<button type="button" class="lnk calpre" data-a="calPre" data-p="clr" data-kind="' + kind + '" data-tid="' + t.id + '"' + (sel.length || a ? '' : ' disabled') + '>選択を外す</button></span></div><div class="cald" role="group" aria-label="' + title + 'を選ぶ">' + ws.map(cell).join('') + '</div>' + cnts + '<p class="calst ' + nc + '" role="status">' + esc(nt) + '</p>' + (kind === 'hit' ? '<p class="calcn">契約できた日は押すたびに件数が増えます（1回で1件、2回で2件）。件数欄を直接直すか0にすると減らせます</p>' : '') + '</div>';
-    };
-    return '<div class="calp" id="calp"><div class="calh"><p><b>カレンダーから選ぶ</b><span>出勤した日は最初の日と最後の日を押すと、その間をまとめて選べます。選んだ日をもう1回押すと1日だけ外れます</span></p><span class="calleg" aria-label="色の意味"><span><i class="cdot work" aria-hidden="true"></i>出勤</span><span><i class="cdot hit" aria-hidden="true"></i>契約</span></span></div><div class="calgrid">' + row('work') + row('hit') + '</div></div>';
-  }
-  /** カレンダーで選んだ日を保存し、日数を欄に入れる（欄を直したときと同じ自動計算・編集履歴・注意が動く） */
-  function calSet(tid, kind, sel, counts) {
-    const w = S.ui.week, [fk, nk, title] = CALK[kind], key = tid + '|' + w, m = metP(tid, w) || {};
-    const prev = calSel(m, kind, w), had = calHas(m, kind);
-    delete CAL[tid + '|' + w + '|' + kind];
-    const dtxt = sel.length ? runsText(sel) : '選択なし';
-    S.master.metrics = S.master.metrics || {};
-    const o = Object.assign({}, S.master.metrics[key] || {});
-    o[fk] = sel.slice(); o.month = o.month || monthOf(w);
-    const pc = kind === 'hit' ? hitCnt(m) : {}, hc = {};
-    if (kind === 'hit') { sel.forEach((d) => { const n = counts && counts[d] != null ? int(counts[d]) : pc[d]; hc[d] = n >= 1 ? n : 1; }); o.hitCounts = hc; }
-    S.master.metrics[key] = o;
-    DS.useLocal(S.master);
-    const inp = document.querySelector('#numedp input[data-num="' + nk + '"][data-tid="' + tid + '"]');
-    const cnt = sel.length ? sel.length : null, cur = num(m[nk]) ? int(m[nk]) : null;
-    let did = false;
-    if (inp && cnt !== cur) { inp.value = cnt == null ? '' : String(cnt); saveNum(inp, null, 'カレンダーで' + dtxt); did = true; }
-    // 1日に2件以上の日があるとき（またはあったとき）は、今週の獲得件数も日別の合計に合わせる
-    if (kind === 'hit' && (hitMulti(hc) || hitMulti(pc))) {
-      const wi = document.querySelector('#numedp input[data-num="wins"][data-tid="' + tid + '"]'), tot = hitSum(hc), cw = num(m.wins) ? int(m.wins) : null;
-      if (wi && tot !== cw) { wi.value = sel.length ? String(tot) : ''; saveNum(wi, null, 'カレンダーの日別件数で' + dtxt); did = true; }
-    }
-    if (did) return;
-    const same = had && prev.join() === sel.join() && (kind !== 'hit' || JSON.stringify(pc) === JSON.stringify(hc));
-    if (!same) { const r = rec(tid, w, true); (r.log = r.log || []).push({ g: 'num', f: nk, name: ME, email: SES.email || '', ts: nowTs(), text: title + ' ' + (prev.length ? runsText(prev) : '選択なし') + 'から' + dtxt + '（カレンダー）' }); }
-    touch(tid, w); save(); render();
-    toast(title + 'を' + dtxt + 'にしました');
-  }
-  const nOrNull = (v) => { const x = Number(String(v ?? '').trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))); return String(v ?? '').trim() !== '' && isFinite(x) && x >= 0 ? x : null; };
-  /** 今週ベースの自動計算：単独生産性・サポートあり生産性・獲得日率（今週の出勤日数で割る） */
-  function autoWkText(v) {
-    const wk = nOrNull(v.wkWorked), as = nOrNull(v.assist), wd = nOrNull(v.winDays), wins = nOrNull(v.wins);
-    const o = { wins, assist: as, solo: nOrNull(v.solo) };
-    const solo = soloOf(o), over = assistOver(o);
-    const f = (n) => (n != null && wk ? (n / wk).toFixed(2) : '未算出');
-    const soloT = over ? '未算出（上司サポートが超過）' : solo == null ? '未算出' : `${solo}件`;
-    const it = (l, v) => `<span class="nap">${l} <b>${v}</b></span>`;
-    return [`<span class="nap">自動計算（今週ベース）：</span>`, it('単独', soloT), it('単独生産性', over ? '未算出' : f(solo)), it('上司サポートあり', as == null ? '未算出' : `${int(as)}件`), it('サポートあり生産性', f(as)), it('獲得日率', f(wd))].join(' ');
-  }
-  /** 月間の生産性の目安：今月の獲得件数 ÷ 実稼働日数（月間）。保存されている生産性は書き換えない */
-  function autoMoText(v) {
-    const cum = nOrNull(v.cum), wk = nOrNull(v.worked);
-    return cum != null && wk ? `<span class="nap">生産性の自動計算目安 <b>${(cum / wk).toFixed(2)}</b></span> <span class="nap">（今月の獲得件数 ÷ 実稼働日数（月間））</span>` : '<span class="nap">生産性の自動計算目安 未算出</span> <span class="nap">（今月の獲得件数 ÷ 実稼働日数（月間））</span>';
-  }
-  function refreshAuto() {
-    const p = document.getElementById('numedp'); if (!p) return;
-    const v = {}; p.querySelectorAll('input[data-num]').forEach((i) => { v[i.dataset.num] = i.value; });
-    const a = document.getElementById('nauto_wk'), b = document.getElementById('nauto_mo');
-    if (a) a.innerHTML = autoWkText(v); if (b) b.innerHTML = autoMoText(v);
-    // 入れている途中の数字でも、食い違いをすぐ知らせる
-    const any = p.querySelector('input[data-tid]'); if (!any) return;
-    const tid = any.dataset.tid, live = Object.assign({}, metP(tid, S.ui.week) || {});
-    Object.entries(v).forEach(([k, x]) => { live[k] = nOrNull(x); });
-    // カレンダーの選び方と欄の数字が食い違えば、その場で「手入力中」と知らせる
-    const m0 = metP(tid, S.ui.week) || {};
-    p.querySelectorAll('.calr').forEach((c) => { const kd = c.dataset.kind, s = c.querySelector('.calst'), [nc, nt] = calNote(tid, S.ui.week, kd, m0, v[CALK[kd][1]]); if (s) { s.className = 'calst ' + nc; s.textContent = nt; } });
-    showWarn(tid, S.ui.week, live);
-  }
   // 月間目標と基準の一覧：保存で描き直したあとも、次に選んだ欄へ移る
   let TLN = null;
   const tlNext = (i) => { TLN = i && i.matches && i.matches('.tl input') ? { at: Date.now(), l: i.getAttribute('aria-label') } : null; };
   root.addEventListener('pointerdown', (e) => tlNext(e.target), true);
   root.addEventListener('keydown', (e) => { if (e.key !== 'Tab' || !e.target.matches('.tl input')) return; const xs = [...root.querySelectorAll('.tl input')]; tlNext(xs[xs.indexOf(e.target) + (e.shiftKey ? -1 : 1)]); }, true);
   function tlFocus() { const t = TLN; TLN = null; if (!t || Date.now() - t.at > 1500) return; const i = [...root.querySelectorAll('.tl input')].find((x) => x.getAttribute('aria-label') === t.l); if (i && i !== document.activeElement) i.focus({ preventScroll: true }); }
-  let numDown = null; // 押した先が数値の欄なら、保存で描き直したあとにその欄へ移る
-  root.addEventListener('pointerdown', (e) => { const n = e.target.closest && e.target.closest('input[data-num]'); numDown = n ? { el: n, at: Date.now() } : null; }, true);
   const DERIVED = ['cum', 'worked', 'prod', 'fc'];
   const isMan = (o, k) => !!(o.manual && o.manual[k]);
   /** 自動で連動する欄の、今の上の数値から出した値。出せないときは undefined */
@@ -1368,17 +1186,6 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     ch.forEach((k) => (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts, text: `${NUML[k][0]} ${fmtOf(k, num(before[k]) ? before[k] : null)}から${fmtOf(k, num(o[k]) ? o[k] : null)}（${mark}）` }));
   }
   const autoSummary = (o, ch) => (ch.length ? `（自動反映：${ch.map((k) => `${NUML[k][0]}${fmtOf(k, o[k])}`).join('、')}）` : '');
-  function showWarn(tid, w, m) {
-    const wa = document.getElementById('newarn'); if (!wa) return;
-    const warn = m ? numWarnOf(m) : numWarn(tid, w), was = !wa.hidden;
-    wa.hidden = !warn; wa.textContent = warn ? `数字の確認：${warn}` : '';
-    // 入れている欄が見えたまま注意も見えるように、注意が画面の上に隠れていれば少しだけ動かす
-    if (warn && !was) {
-      const r = wa.getBoundingClientRect(), a = document.activeElement, ar = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
-      if (r.top < 0 && (!ar || ar.bottom - r.top + 8 <= innerHeight)) window.scrollBy(0, r.top - 8);
-      else if (ar && ar.bottom > innerHeight && r.top - (ar.bottom - innerHeight + 8) >= 0) window.scrollBy(0, ar.bottom - innerHeight + 8);
-    }
-  }
   /** 予定稼働日数は月に1つの値。直した週より後の、同じ月の週にもそろえる。空にしたときは、その月のどの週も空にする */
   function plannedMonth(tid, w, v) {
     WEEKS.filter((x) => x !== w && monthOf(x) === monthOf(w) && (v == null || x > w)).forEach((x) => {
@@ -1388,7 +1195,7 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
       S.master.metrics[`${tid}|${x}`] = o;
     });
   }
-  function saveNum(el, next, via) {
+  function saveNum(el) {
     const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, [l, u, ty] = NUML[k];
     const raw = String(el.value).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     let v;
@@ -1424,68 +1231,17 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     S.master.metrics[key] = o;
     DS.useLocal(S.master);
     const r = rec(tid, w, true);
-    if (!unchanged) (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l} ${fmtOf(k, prev)}から${fmtOf(k, v)}${via ? `（${via}）` : ''}` });
+    if (!unchanged) (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l} ${fmtOf(k, prev)}から${fmtOf(k, v)}` });
     logAuto(tid, w, o, before, ch, '自動反映');
     r.at = TODAY;
     touch(tid, w); save();
-    const nx0 = next && next.matches && next.matches('input[data-num]') ? next : numDown && Date.now() - numDown.at < 1500 ? numDown.el : null;
-    const keep = nx0 && nx0.matches('input[data-num]') ? nx0.dataset.num : null;
-    numDown = null;
     render();
-    if (keep) { const nx = document.querySelector(`#numedp input[data-num="${keep}"]`); if (nx) nx.focus(); }
-    toast(unchanged ? `${l}を自動に戻しました${autoSummary(o, ch)}` : `${l}を${fmtOf(k, v)}にしました${via ? `（${via}）` : ''}${autoSummary(o, ch)}`);
-    showWarn(tid, w);
+    toast(unchanged ? `${l}を自動に戻しました${autoSummary(o, ch)}` : `${l}を${fmtOf(k, v)}にしました${autoSummary(o, ch)}`);
   }
   /** 月間目標を画面で直した印。印がある間は MV日報の計画で上書きしない。空にすると印を外し、MV日報の計画に戻す */
   function markTg(key, v) {
     const T = (S.master.targetManual = S.master.targetManual || {});
     if (v == null) delete T[key]; else T[key] = true;
-  }
-  /** 数値を編集の月間目標：その人のその月の月間目標を直す。空にすると全員共通の値を使う */
-  function saveTg(el) {
-    const tid = el.dataset.tid, w = S.ui.week, mo = monthOf(w), key = `${tid}|${mo}`;
-    const raw = String(el.value).trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
-    const n = raw === '' ? null : Number(raw);
-    if (n != null && (!Number.isInteger(n) || n < 0 || n > LIM.num)) { el.classList.add('bad'); toast('月間目標は整数で入れてください（例：15）'); return; }
-    el.classList.remove('bad');
-    const p0 = tgOf(tid, w), prev = num(p0) ? int(p0) : null;
-    if (n === prev && (n != null || !num(DS.ownTarget(tid, mo)))) return;
-    S.master.targets[key] = n; markTg(key, n);
-    DS.useLocal(S.master);
-    const now = tgOf(tid, w), nv = num(now) ? int(now) : null;
-    const f = (x) => (x == null ? '未入力' : `${x}件`);
-    const r = rec(tid, w, true);
-    (r.log = r.log || []).push({ g: 'num', f: 'tg', name: ME, email: SES.email || '', ts: nowTs(), text: `月間目標 ${f(prev)}から${f(nv)}${n == null && nv != null ? '（全員共通の値）' : ''}` });
-    addLog(tid, `${mLabel(mo)}の月間目標を${f(nv)}に変更`);
-    touch(tid, w); save(); render();
-    toast(`月間目標を${f(nv)}にしました`);
-  }
-  /** 手動にした欄を自動に戻し、今の上の数値から計算し直す（その先の自動の欄も続けて直す） */
-  function numAuto(el) {
-    const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, l = NUML[k][0];
-    const key = `${tid}|${w}`, m = metP(tid, w) || {}, before = Object.assign({}, m);
-    S.master.metrics = S.master.metrics || {};
-    const o = Object.assign({}, m, S.master.metrics[key] || {});
-    o.manual = Object.assign({}, o.manual || {});
-    delete o.manual[k];
-    const ch = [];
-    const put = (f) => { const v = autoVal(f, o); if (v === undefined || isMan(o, f) || sameVal(num(o[f]) ? o[f] : null, v)) return false; o[f] = v; ch.push(f); return true; };
-    put(k);
-    if (k === 'wins' && !isMan(o, 'cum') && num(o.wins) && (!num(o.cum) || int(o.cum) < int(o.wins))) { o.cum = int(o.wins); ch.push('cum'); }
-    if (['wins', 'cum', 'worked'].includes(k) && (k !== 'wins' || ch.includes('cum'))) put('prod');
-    if (k === 'prod' || ch.includes('prod')) put('fc');
-    if (!Object.keys(o.manual).length) delete o.manual;
-    o.month = o.month || monthOf(w);
-    delete o.plannedFrom;
-    S.master.metrics[key] = o;
-    DS.useLocal(S.master);
-    const r = rec(tid, w, true);
-    (r.log = r.log || []).push({ g: 'num', f: k, name: ME, email: SES.email || '', ts: nowTs(), text: `${l}を自動に戻しました` });
-    logAuto(tid, w, o, before, ch, '自動に戻す');
-    r.at = TODAY;
-    touch(tid, w); save(); render();
-    toast(`${l}を自動に戻しました${ch.length ? `（${ch.map((x) => `${NUML[x][0]}${fmtOf(x, o[x])}`).join('、')}）` : ''}`);
-    showWarn(tid, w);
   }
   /** 数字の食い違いや、ありえない値を知らせる（保存は止めない）。編集欄を開いているときは編集欄の下、閉じているときは数字のカードの下に出す */
   function numWarn(tid, w) { return numWarnOf(metP(tid, w) || {}); }
@@ -1502,19 +1258,6 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     if (Array.isArray(m.hitDays) && Array.isArray(m.workDays) && m.workDays.length) { const off = m.hitDays.filter((x) => !m.workDays.includes(x)).sort(); if (off.length) out.push(`契約できた日（${off.map(mdw).join('、')}）が、出勤した日に入っていません`); }
     if (num(m.inHome) && num(m.face) && I('inHome') > I('face')) out.push(`宅内商談件数${I('inHome')}件が、対面件数${I('face')}件を超えています`);
     return out.join('。');
-  }
-  function warnNote(t, w) {
-    if (numEditOpen(t.id) && !endOf(t.id)) return '';
-    const warn = numWarn(t.id, w);
-    return warn ? `<p class="numnote" id="numnote">数字の確認：${esc(warn)}</p>` : '';
-  }
-  function monthNums(t, w) {
-    const m = metP(t.id, w), tg0 = tgOf(t.id, w), tg = num(tg0) ? int(tg0) : null;
-    const asof = m && m.asOf ? `${md(m.asOf)}までの日報から` : '';
-    const v = (k) => (m && num(m[k]) ? int(m[k]) : null); // 件数・日数は整数で出す
-    const cell = (l, val, u, s) => `<div class="mc"><h4>${l}</h4><p>${val == null ? '<b class="na">未入力</b>' : `<b>${val}</b><span class="unit">${u}</span>`}</p>${s ? `<p class="sub">${s}</p>` : ''}</div>`;
-    return `<section class="sec"><div class="sh"><h3>今月の数字</h3><span class="mut sm">${mLabel(monthOf(w))}の月間目標 ${num(tg) ? tg + '件' : '未入力'}</span></div>
-<div class="mnum">${cell('今月の獲得件数', v('cum'), '件', `月間累計<br><span class="nw">${asof}</span>`)}${cell('実稼働日数（月間）', v('worked'), '日', '月間累計')}${cell('予定稼働日数（月間）', v('planned'), '日', '月間累計')}${cell('対面件数', v('face'), '件', '月間累計')}${cell('宅内商談件数', v('inHome'), '件', '月間累計')}</div></section>`;
   }
   /** 先週の約束1件：実行状況（未着手／一部実行／実行済）と効果検証を、アイコンと言葉で出す */
   const dateOpts = (w, cur) => { const o = [['', '未設定']]; for (let i = 0; i < 21; i++) { const d = add(w, i); o.push([d, ymd(d)]); } if (cur && !o.some((x) => x[0] === cur)) o.splice(1, 0, [cur, ymd(cur)]); return o; };
@@ -1745,7 +1488,7 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
   function quietView(t, w) {
     const r = rec(t.id, w), n = anaCount(t, w) + (r.issue ? 1 : 0) + promsOf(t.id, w).length;
     // 完了した週でも、数字に出ない引っかかり（共有事項）は確かめて書き足せる
-    return `<div class="now"${mwStyle()}><div class="nm"><div class="gtop">${guideCard(t, w)}${stateBar(t, w)}</div>${mvSec(t, w)}${weekBox(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}課題・約束を書き込むときは「取り消して編集する」を押してください。共有事項はこのまま書けます。</p>${shareSec(t, w)}</div>${comAside(t, w)}</div>`;
+    return `<div class="now"${mwStyle()}><div class="nm"><div class="gtop">${guideCard(t, w)}${stateBar(t, w)}</div>${mvSec(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}課題・約束を書き込むときは「取り消して編集する」を押してください。共有事項はこのまま書けます。</p>${shareSec(t, w)}</div>${comAside(t, w)}</div>`;
   }
 
   /* ---------- 録音データ：表題とメモを付けた箱に、音声ファイルかURLをそのまま入れる ----------
@@ -1815,17 +1558,11 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
   }
   /** 普段は閉じておく欄（開いたかどうかは各自のブラウザに覚える） */
   const cmp = (k, tid, title, sum, body, force) => `<details class="cmp" data-k="${k}_${tid}"${force || S.ui.open[`${k}_${tid}`] ? ' open' : ''}><summary><b>${title}</b><span class="mut sm">${sum}</span>${DOWN}</summary><div class="cmpb">${body}</div></details>`;
-  /** 今週の数値と推移：着地予測・生産性・今週ベースの内訳・カレンダー・数値の編集 */
-  function weekBox(t, w) {
-    const x = nums(t.id, w), wn = numWarn(t.id, w);
-    const sum = `着地予測 ${x.fc == null ? '未算出' : x.fc + '件'}${x.tg == null ? '' : '／目標 ' + x.tg + '件'}　生産性 ${x.prod == null ? '未入力' : x.prod.toFixed(2)}${wn ? '　<em class="cwn">数字の確認あり</em>' : ''}`;
-    return cmp('wkn', t.id, '今週の数値と推移', sum, numCards(t, w) + monthNums(t, w) + monthCal(t, w), numEditOpen(t.id));
-  }
   function tabNow(t, w) {
     const lt = light(t.id, w);
     if (rec(t.id, w).quiet) return quietView(t, w);
     const o = { cmp: 1, opt: lt ? '<em class="opt">任意</em>' : '' };
-    return `<div class="now"${mwStyle()}><div class="nm"><div class="gtop">${guideCard(t, w)}${stateBar(t, w)}</div>${mvSec(t, w)}${weekBox(t, w)}${lastSec(t, w, o)}<div class="two">${anaSec(t, w, o)}${reflSec(t, w, o)}</div>${promSec(t, w, o)}${shareSec(t, w, o)}${recSec(t)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
+    return `<div class="now"${mwStyle()}><div class="nm"><div class="gtop">${guideCard(t, w)}${stateBar(t, w)}</div>${mvSec(t, w)}${lastSec(t, w, o)}<div class="two">${anaSec(t, w, o)}${reflSec(t, w, o)}</div>${promSec(t, w, o)}${shareSec(t, w, o)}${recSec(t)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
   }
 
   /* ---------- 月間カレンダー（出勤・契約）：各週のカレンダーで選んだ日を、その月のひと月分にまとめて見せる ---------- */
@@ -1846,7 +1583,7 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
     });
     return { work, hit, nodate };
   }
-  function monthCal(t, w, always) {
+  function monthCal(t, w) {
     const mo = monthOf(w), { work, hit, nodate } = monthCalData(t.id, mo);
     const [yy, mm] = mo.split('-').map(Number);
     const first = new Date(yy, mm - 1, 1), nd = new Date(yy, mm, 0).getDate(), lead = (first.getDay() + 6) % 7;
@@ -1862,9 +1599,7 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
       + (nodate ? '<p class="mcnote mut sm">日付未選択の週：' + nodate + '週分（数値合計は月間累計に表示）</p>' : '')
       + '<div class="mcg" role="img" aria-label="' + yy + '年' + mm + '月の出勤と契約">' + cells + '</div>'
       + '<p class="mcnote mut sm">各週のカレンダーで選んだ出勤した日と契約できた日を、月ごとにまとめて表示しています</p>';
-    if (always) return '<div class="card mcalw" id="mcal"><h3>月間カレンダー（出勤・契約）<span class="mut sm">' + yy + '年' + mm + '月</span></h3>' + body + '</div>';
-    const k = 'mcal_' + t.id;
-    return '<details class="mcal" id="mcal" data-k="' + k + '"' + ((S.ui.open || {})[k] ? ' open' : '') + '><summary><b>月間カレンダーを見る（出勤・契約）</b><span class="mut sm">' + yy + '年' + mm + '月　出勤 ' + work.size + '日　契約 ' + hsum + '件</span></summary><div class="mcalb">' + body + '</div></details>';
+    return '<div class="card mcalw" id="mcal"><h3>月間カレンダー（出勤・契約）<span class="mut sm">' + yy + '年' + mm + '月</span></h3>' + body + '</div>';
   }
 
   /* ---------- 過去の週 ---------- */
@@ -1925,7 +1660,7 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
 <div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}</div>
 <div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${tg != null ? `目標${tg}件の月は、週${pace}件ほどが目安です` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
-<div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>${monthCal(t, w, true)}`;
+<div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>${monthCal(t, w)}`;
   }
 
   /* ---------- 基本情報 ---------- */
@@ -2160,7 +1895,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (!e) return `<span class="mvpl off">${(S.master.mvQueue || []).some((x) => x.tid === t.id) ? 'MV日報から取得待ち' : 'MV日報の実績は未取得'}</span>`;
     return !at ? '<span class="mvpl off">MV日報の見本データ</span>' : `<span class="mvpl"><b>MV日報から自動取得済み</b>${fmtTs(at)} 時点</span>`;
   }
-  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
+  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), note: !endOf(t.id) && planOf(metP(t.id, w) || {}) == null ? '<p class="mvneed">予定稼働日数が未入力：<a href="#targets">月間目標と基準から入力</a></p>' : '', tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);
@@ -2224,7 +1959,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 <div class="afl"><span class="afk">${OPTL.label}</span>${row('label', 'label', '')}</div>
 <label><span>入社日</span><input class="ie boxed" name="join" type="date" autocomplete="off" aria-label="入社日"></label>
 <div class="afl"><span class="afk">主担当</span>${row('main', 'main', main0)}</div>
-<p class="aftg mut sm">月間目標はMV日報の計画から自動で入ります（登録後に数値を編集や基本情報から変更できます）</p>
+<p class="aftg mut sm">月間目標はMV日報の計画から自動で入ります（登録後に「月間目標と基準」や基本情報から変更できます）</p>
 <p class="merr" role="alert"></p>
 <div class="mda"><button type="button" class="btn sec" data-m="no">やめる</button><button type="submit" class="btn">追加する</button></div></form>`;
     document.body.appendChild(m);
@@ -2636,7 +2371,6 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       toast('問題なしの完了を取り消しました。そのまま書き込めます');
     },
     addT() { openAdd(); },
-    numauto(el) { numAuto(el); },
     optOpen(el) { const k = el.dataset.k; S.ui.opo = Object.assign({}, S.ui.opo || {}); S.ui.opo[k] = !S.ui.opo[k]; save(); render(); if (S.ui.opo[k]) { const i = root.querySelector(`.oped[data-k="${k}"] .opin`); if (i) i.focus(); } },
     optAdd(el) {
       const k = el.dataset.k || el.dataset.optin, box = el.closest('.oped'), inp = box && box.querySelector('.opin');
@@ -2650,20 +2384,6 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     opAsk(el) { optAct('opAsk', el.dataset.k); render(); root.querySelector(`.oped[data-k="${el.dataset.k}"] .opcf [data-a="opDo"]`)?.focus(); },
     opNo(el) { optAct('opNo', el.dataset.k); render(); },
     opDo(el) { const m = optAct('opDo', el.dataset.k); render(); if (m) toast(m); },
-    calDay(el) {
-      const tid = el.dataset.tid, kind = el.dataset.kind, day = el.dataset.day, w = S.ui.week, ck = tid + '|' + w + '|' + kind;
-      const ws = weekDays(w), sel = calSel(metP(tid, w) || {}, kind, w), a = CAL[ck];
-      if (kind === 'hit') { // 押すたびに件数を1件ずつ増やす（選んでいない日は1件で選ぶ）
-        const c = hitCnt(metP(tid, w) || {});
-        c[day] = sel.includes(day) ? (c[day] || 1) + 1 : 1;
-        calSet(tid, kind, ws.filter((x) => sel.includes(x) || x === day), c); return;
-      }
-      if (a) { const lo = a < day ? a : day, hi = a < day ? day : a; calSet(tid, kind, ws.filter((x) => sel.includes(x) || (x >= lo && x <= hi))); return; }
-      if (sel.includes(day)) { calSet(tid, kind, sel.filter((x) => x !== day)); return; }
-      CAL[ck] = day; render();
-    },
-    calPre(el) { calSet(el.dataset.tid, el.dataset.kind, el.dataset.p === 'wd' ? weekDays(S.ui.week).slice(0, 5) : []); },
-    numEdit(el) { const tid = el.dataset.tid; S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = !S.ui.numEdit[tid]; save(); render(); },
     mvMap() { if (ownerOnly()) openMvMap(); },
     mvTab(el) {
       S.ui.mvTab = el.dataset.v; save();
@@ -2840,20 +2560,10 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   root.addEventListener('input', (e) => { const t = e.target; if (t.id !== 'srchq' && t.id !== 'sideq') return; const top = t.id === 'srchq', o = document.getElementById(top ? 'sideq' : 'srchq'); if (top) { SQ = t.value; SN = ''; } else { SN = t.value; SQ = ''; } if (o) o.value = ''; applyQ(); });
   root.addEventListener('input', (e) => { const iv = e.target.closest('[data-iv]'); if (iv) { IV[iv.dataset.iv] = iv.value; iv.classList.remove('miss'); return; } });
   root.addEventListener('keydown', (e) => { const iv = e.target.closest('[data-iv]'); if (iv && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); A.invAdd(); } });
-  root.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('input[data-num]')) refreshAuto(); });
   root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
   root.addEventListener('change', (e) => {
     const el = e.target;
-    if (el.dataset && el.dataset.num) { saveNum(el, e.relatedTarget); return; }
-    if (el.dataset && (el.dataset.hitc || el.dataset.hc)) {
-      const raw = String(el.value).trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)), n = Number(raw);
-      if (raw === '' || !Number.isInteger(n) || n < 0 || n > 99) { el.classList.add('bad'); toast('件数は0から99までの整数で入れてください（例：2）'); return; }
-      const tid = el.dataset.tid, m = metP(tid, S.ui.week) || {}, c = hitCnt(m), day = el.dataset.hitc || el.dataset.hc;
-      if (c[day] === n) return;
-      if (n === 0) delete c[day]; else c[day] = n;
-      calSet(tid, 'hit', weekDays(S.ui.week).filter((x) => c[x] >= 1), c); return;
-    }
-    if (el.dataset && el.dataset.tg) { saveTg(el); return; }
+    if (el.dataset && el.dataset.num) { saveNum(el); return; }
     if (el.dataset && el.dataset.sup) { saveSup(el); return; }
     if (el.dataset.a2 === 'lf') { S.ui.lf = el.value; A.toFirst(); return; }
     if (el.dataset.a2 === 'pick') { if (el.value) { nav('box', el.value, tab === 'end' ? 'now' : tab); render(); } return; }
