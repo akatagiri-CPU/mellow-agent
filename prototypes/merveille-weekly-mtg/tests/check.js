@@ -1179,8 +1179,8 @@ async function t24(b, width) {
   ok('面談日（期限）は木曜の「12/17(木)」の形', (await pg.locator('#hero .gdue b').innerText()) === '12/17(木)');
   // 左のカード
   if (!mobile) {
-    const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => ({ tag: !!a.querySelector('.dtag'), bar: !!a.querySelector('.pbar5 i'), n: (a.querySelector('.pn5') || {}).textContent || '', nx: (a.querySelector('.pl3') || {}).textContent || '', due: (a.querySelector('.pdue .pdl') || {}).textContent || '', dd: (a.querySelector('.pdue .pdd') || {}).textContent || '', gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height })));
-    ok('左のカード：配属のタグ・進み具合のバー・X/5・次にやること・期限が出る', cards.length >= 4 && cards.every((c) => c.tag && c.bar && /^\d\/5$/.test(c.n) && (c.nx.startsWith('次：') || c.nx.includes('完了')) && /^(あと\d+日|今日まで|\d+日超過|完了)$/.test(c.due) && (c.due === '完了' || c.dd === '面談 12/17(木)')));
+    const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => ({ tag: !!a.querySelector('.dtag') && !!a.querySelector('.lbl'), bar: !!a.querySelector('.pbar5 i'), n: (a.querySelector('.pn5') || {}).textContent || '', nx: (a.querySelector('.pl3') || {}).textContent || '', due: (a.querySelector('.pdue .pdl') || {}).textContent || '', dd: (a.querySelector('.pdue .pdd') || {}).textContent || '', gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height })));
+    ok('左のカード：所属の箱のタグ・区分ラベル・進み具合のバー・X/5・次にやること・期限が出る', cards.length >= 4 && cards.every((c) => c.tag && c.bar && /^\d\/5$/.test(c.n) && (c.nx.startsWith('次：') || c.nx.includes('完了')) && /^(あと\d+日|今日まで|\d+日超過|完了)$/.test(c.due) && (c.due === '完了' || c.dd === '面談 12/17(木)')));
     ok('左のカードの差（未算出を含む）は折り返さない', cards.every((c) => c.gp === 'nowrap' && c.gph < 24));
     await pg.fill('#srchq', '河村'); await H.w(200);
     const vis = await pg.locator('.plist .pp:not([hidden])').count();
@@ -1562,27 +1562,29 @@ async function ops(b, width) {
   await addBtn.click(); await H.w();
   const f = pg.locator('.modal form.af');
   const labs = (await f.locator('label > span:first-child, .afl > .afk').allInnerTexts()).map((x) => x.replace('必須', '').trim());
-  ok('押すと登録フォームが開く（氏名・配属・ラベル・入社日・主担当。12月の月間目標の欄はない）', (await f.locator('h2').innerText()) === '人を追加' && labs.join(',') === '氏名,配属・ラベル,入社日,主担当' && (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('12月の月間目標'));
+  ok('押すと登録フォームが開く（氏名・所属の箱・区分ラベル・入社日・主担当。12月の月間目標の欄はない）', (await f.locator('h2').innerText()) === '人を追加' && labs.join(',') === '氏名,所属の箱（課・部署）,区分ラベル,入社日,主担当' && (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('12月の月間目標'));
   ok('月間目標は初期値15件で登録される旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標は初期値15件で登録されます（登録後に数値を編集や基本情報から変更できます）');
   ok('入社日はカレンダーで年月日を選ぶ欄（type=date）', (await f.locator('[name="join"]').getAttribute('type')) === 'date');
   ok('主担当の初期値はログイン中の管理者（片桐）で、共通の選択肢に原・河村が出る', (await f.locator('[name="main"]').inputValue()) === '片桐' && (await f.locator('[name="main"] option').allInnerTexts()).join(',').startsWith('未設定,原,河村'));
-  ok('配属・ラベルの選択肢にインハウス・協力店・協力会社がある', (await f.locator('[name="dept"] option').allInnerTexts()).slice(0, 4).join(',') === '未設定,インハウス,協力店,協力会社');
+  ok('区分ラベルの選択肢は未設定・インハウス・協力店・協力会社で、箱の選択肢には混ざらない', (await f.locator('[name="label"] option').allInnerTexts()).join(',') === '未設定,インハウス,協力店,協力会社' && !(await f.locator('[name="dept"] option').allInnerTexts()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
   await scan('人を追加のフォーム');
   await f.locator('button[type="submit"]').click(); await H.w();
   ok('氏名が空なら追加しない（「氏名を入れてください」）', (await f.locator('.merr').innerText()) === '氏名を入れてください' && (await pg.locator('.modal').count()) === 1);
   await f.locator('[name="name"]').fill('試験 太郎');
-  // 配属・ラベルに新人Iを追加して選ぶ（フォームの中の「選択肢を編集」）
+  // 所属の箱に新人Iを追加して選ぶ（フォームの中の「箱を管理」）
+  ok('所属の箱の横は「箱を管理」、区分ラベルの横は「選択肢を編集」', (await f.locator('[data-m="opt"]').allInnerTexts()).join() === '箱を管理,選択肢を編集,選択肢を編集');
   await f.locator('[data-m="opt"][data-k="dept"]').click(); await H.w(150);
   await f.locator('.afed[data-k="dept"] .opin').fill('新人I'); await f.locator('.afed[data-k="dept"] [data-a="optAdd"]').click(); await H.w(400);
-  ok('フォームの中で配属・ラベルの選択肢を追加すると、そのまま選ばれる', (await f.locator('[name="dept"]').inputValue()) === '新人I' && (await st()).master.opts.dept.includes('新人I'));
+  ok('フォームの中で箱を追加すると、そのまま選ばれる', (await f.locator('[name="dept"]').inputValue()) === '新人I' && (await st()).master.opts.dept.includes('新人I'));
+  await f.locator('[name="label"]').selectOption('協力店');
   await f.locator('[name="join"]').fill('2026-12-01');
   await f.locator('[name="main"]').selectOption('河村');
   await f.locator('button[type="submit"]').click(); await H.w(450);
   const s1 = await st(), nid = Object.keys(s1.master.added)[0], nt = s1.master.added[nid] || {};
   ok('追加するとフォームが閉じ、その人の箱の「今週の面談」がそのまま開く', (await pg.locator('.modal').count()) === 0 && (await H.boxName()) === '試験 太郎' && (await H.nav()) === `${nid}/now` && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
-  ok('配属・入社日（年月日）・主担当が見出しに出て、月間目標は初期値15件', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '新人I 入社 2026/12/1(火) 主担当 河村' && (await H.text()).includes('目標 15件'));
+  ok('区分ラベル・所属の箱・入社日（年月日）・主担当が見出しに出て、月間目標は初期値15件', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '協力店新人I 入社 2026/12/1(火) 主担当 河村' && (await H.text()).includes('目標 15件'));
   ok('左の一覧に現れる（9名になる）', (await names()).includes('試験 太郎') && (await names()).length === 9);
-  ok('すぐ保存される（氏名・配属・入社日・主担当、月間目標は整数の15）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] === 15);
+  ok('すぐ保存される（氏名・箱・区分ラベル・入社日・主担当、月間目標は整数の15）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.label === '協力店' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] === 15);
   await H.tab('基本情報');
   ok('基本情報に月間目標15件と、変更の記録「片桐が新人として登録」', (await pg.locator(`[data-b="master.targets.${nid}|2026-12"]`).inputValue()) === '15' && (await pg.locator('.log').innerText()).includes('片桐が新人として登録'));
   // 月間目標を空にした人は全員共通の月間目標を使う
@@ -1684,6 +1686,87 @@ async function ops(b, width) {
   ok('「試作データに戻す」で架空の8名に戻る', (await names()).length === 8 && !(await st()).master.blank);
   ok('新しい画面（フォーム・問題なしの完了・来週の重点・空の状態・確認）も「＋」・禁止記号・時間表記・件数の小数なし', bads.length === 0);
   bads.forEach((x) => console.log('  ', x));
+  await H.ctx.close();
+}
+
+/* ---------- 所属の箱と区分ラベルの分離・区分での絞り込み・以前のデータの引き継ぎ ---------- */
+async function boxLabel(b, width) {
+  const BAD = /[★☆→■□▶▷※⇒◆◇●＋]/;
+  const H = await open(b, width, `箱と区分${width}`), { pg, ok } = H, mobile = width < 500, KEY = 'merveille-weekly-mtg:v2';
+  const st = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  const people = () => pg.evaluate(() => Object.fromEntries(window.MV.DataSource.trainees().map((t) => [t.id, [t.dept, t.label || '']])));
+  const labels = async () => JSON.stringify(Object.values(await people()).map((x) => x[1]));
+  const boot = async (f, a) => { await pg.evaluate(([k, src, arg]) => { const s = JSON.parse(localStorage.getItem(k)); new Function('s', 'a', src)(s, arg); addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, [KEY, f, a]); await pg.reload(); await H.w(350); };
+  const all = () => pg.evaluate(() => [...document.querySelectorAll('.plist .pp')].map((a) => a.dataset.tid).sort().join());
+  await H.reset(); await H.go('#id=t21&tab=now');
+  if (mobile) {
+    const sel = pg.locator('.lsel select');
+    ok('スマホは「人を選ぶ」の横で区分を選べ、重ならない', (await sel.locator('option').allInnerTexts()).join() === '区分：すべて,インハウス,協力店,協力会社,未設定' && await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return r('.psel select').right <= r('.lsel').left && r('.lsel').right <= innerWidth && document.querySelector('.side').offsetHeight <= 200; }));
+    await sel.selectOption('協力店'); await H.w(250);
+    ok('選ぶと「人を選ぶ」がその区分の人だけになり、先頭の人へ移る', (await pg.locator('.psel option').evaluateAll((o) => o.map((x) => x.value).sort().join())) === 't04,t22' && ['t04/now', 't22/now'].includes(await H.nav()));
+    ok('横スクロールなし', await H.noHScroll());
+    await H.ctx.close(); return;
+  }
+  // 見た目
+  ok('左の一覧に、氏名の左の丸枠（イニシャル）が1つもない', (await pg.locator('.side .av').count()) === 0 && (await pg.locator('.plist .pp').count()) === 8);
+  ok('氏名はカードの左端から始まる', await pg.evaluate(() => { document.querySelectorAll('.plist .pgx').forEach((x) => x.classList.add('open')); const r = [...document.querySelectorAll('.plist .pp')].every((a) => { const p = a.getBoundingClientRect(), c = getComputedStyle(a); return Math.abs(a.querySelector('.nm').getBoundingClientRect().left - p.left - parseFloat(c.paddingLeft) - parseFloat(c.borderLeftWidth)) < 1; }); return r; }));
+  const col = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.plist .pp .lbl')].map((e) => [e.textContent, getComputedStyle(e).backgroundColor])));
+  ok(`区分ラベルのバッジが全員に出て、区分ごとに色が違う（${Object.keys(col).join('・')}）`, (await pg.locator('.plist .pp .lbl').count()) === 8 && Object.keys(col).sort().join() === ['インハウス', '協力店', '協力会社', '未設定'].sort().join() && new Set(Object.values(col)).size === 4);
+  ok('カードの中身と絞り込みが左の一覧からはみ出さない', await pg.evaluate(() => { const R = document.querySelector('.side').getBoundingClientRect().right; return [...document.querySelectorAll('.plist .pp, .plist .pp *, .lfil button')].every((e) => e.getBoundingClientRect().right <= R) && [...document.querySelectorAll('.plist .pl2')].every((e) => e.scrollWidth <= e.clientWidth + 1); }) && await H.noHScroll());
+  // 箱の操作で区分ラベルは変わらない
+  const l0 = await labels();
+  await pg.click('.side .boxorg'); await H.w(200);
+  const ren = async (from, to) => { await pg.fill(`#boxorgm [data-bxn="${from}"]`, to); await pg.click(`#boxorgm [data-bx="ren"][data-v="${from}"]`); await H.w(250); };
+  await ren('新人A', 'インハウス営業1課');
+  let p = await people();
+  ok('箱を区分と同じ言葉を含む名前に変えても、区分ラベルは変わらない', p.t21.join() === 'インハウス営業1課,インハウス' && (await labels()) === l0);
+  await ren('新人D', 'インハウス営業2課'); p = await people();
+  ok('協力店の人の箱を「インハウス営業2課」に変えても、区分ラベルは協力店のまま', p.t04.join() === 'インハウス営業2課,協力店');
+  await pg.click('#boxorgm [data-bx="dn"][data-v="インハウス営業1課"]'); await H.w(200);
+  await pg.fill('#boxorgm #bxnew', '試験の箱'); await pg.click('#boxorgm [data-bx="add"]'); await H.w(250);
+  ok('並び替えと追加をしても、区分ラベルは変わらない', (await labels()) === l0);
+  const del = (v) => pg.locator(`#boxorgm [data-bx="del"][data-v="${v}"]`);
+  ok('人がいる箱は削除できず、空の箱だけ削除できる', (await del('新人B').isDisabled()) && (await del('試験の箱').isEnabled()));
+  await del('試験の箱').click(); await H.w(250);
+  ok('空の箱を削除でき、区分ラベルは変わらない', !(await st()).master.opts.dept.includes('試験の箱') && (await labels()) === l0);
+  // 同じ箱に違う区分を混ぜる
+  for (const v of ['インハウス営業1課', '新人B', '新人F', '新人H']) { await pg.check(`#boxorgm [data-bx="sel"][data-v="${v}"]`); await H.w(100); }
+  await pg.fill('#boxorgm #bxton', '新人'); await pg.click('#boxorgm [data-bx="merge"]'); await H.w(300); await pg.keyboard.press('Escape'); await H.w(200);
+  const mix = await pg.locator('.plist .pgx[data-g="dept:新人"] .pp .lbl').evaluateAll((a) => a.map((e) => e.textContent).sort());
+  ok(`同じ箱にインハウスと協力店などを混在できる（${mix.join('・')}）`, mix.join() === ['インハウス', '協力店', '協力会社', '未設定'].sort().join() && (await labels()) === l0);
+  await pg.reload(); await H.w(300); ok('再読み込みしても区分ラベルは同じ', (await labels()) === l0);
+  // 箱をまたいだ区分の絞り込み
+  const chip = (t) => pg.locator('.lfil button').getByText(t, { exact: true });
+  ok('「区分で絞り込み」に、すべてと各区分が並ぶ', (await pg.locator('.lfil button').allInnerTexts()).join() === 'すべて,インハウス,協力店,協力会社,未設定' && (await chip('すべて').getAttribute('aria-pressed')) === 'true');
+  await chip('協力店').click(); await H.w(250);
+  ok('協力店を選ぶと、別々の箱の協力店の人だけが出る', (await all()) === 't04,t22' && (await pg.locator('.plist .pgx[data-drop]').count()) === 2 && (await pg.locator('.plist .pp:visible').count()) === 2 && ['t04/now', 't22/now'].includes(await H.nav()));
+  await pg.click('.mfil [data-v=":nx"]'); await H.w(200); ok('重点のみと組み合わせて0人になっても画面が止まらない', (await all()) === '' && (await pg.locator('.progtxt, #progtxt').innerText()) === '今の絞り込みに入っていない人です'); await pg.click('.mfil [data-v=""]'); await H.w(200);
+  await chip('未設定').click(); await H.w(250); ok('未設定の人だけも出せる', (await all()) === 't15');
+  await chip('すべて').click(); await H.w(250); ok('「すべて」で全員に戻る', (await all()).split(',').length === 8);
+  // 基本情報
+  await H.go('#id=t22&tab=info');
+  await pg.selectOption('select[aria-label="区分ラベル"]', 'インハウス'); await H.w(300); p = await people();
+  ok('基本情報で区分ラベルだけを変えられ、箱は変わらない。見出しと変更の記録にも出る', p.t22.join() === '新人,インハウス' && (await pg.locator('.bh .lbl').innerText()) === 'インハウス' && (await pg.locator('.log').innerText()).includes('区分ラベル'));
+  await pg.click('.osel [data-a="optOpen"][data-k="label"]'); await H.w(200);
+  await pg.fill('.info .oped[data-k="label"] .opin', '業務委託'); await pg.click('.info .oped[data-k="label"] [data-a="optAdd"]'); await H.w(300);
+  ok('区分ラベルの選択肢を追加すると、選ぶ欄と絞り込みに出て、箱には出ない', (await pg.locator('.lfil button').allInnerTexts()).includes('業務委託') && (await pg.locator('select[aria-label="区分ラベル"] option').allInnerTexts()).includes('業務委託') && !(await st()).master.opts.dept.includes('業務委託'));
+  await chip('業務委託').click(); await H.w(250); ok('誰もいない区分では、いないことを知らせる', (await all()) === '' && (await pg.locator('.plist').innerText()).includes('いません')); await chip('すべて').click(); await H.w(200);
+  await pg.click('.osel [data-a="boxOrg"]'); await H.w(200); ok('基本情報の「箱を管理」で「箱を整理」が開く', (await pg.locator('#boxorgm h2').innerText()) === '箱を整理'); await pg.keyboard.press('Escape'); await H.w(200);
+  ok('画面に禁止記号がない', !BAD.test(await H.text()));
+  // 以前のデータ（箱と区分が1項目）の引き継ぎ
+  const old = `const M = s.master; delete M.opts.label; M.opts.dept = ['インハウス', '協力店', '協力会社', '新人A', '外部研修'];
+    M.added = { n1: { id: 'n1', name: '試験 一', dept: 'インハウス', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '協力店2課', join: '', start: '', main: '' }, n3: { id: 'n3', name: '試験 三', dept: '外部研修', join: '', start: '', main: '' }, n4: { id: 'n4', name: '試験 四', dept: '新人A', join: '', start: '', main: '' } };
+    M.edits = { t21: { dept: '協力会社A班' }, n4: { dept: '外部研修' } };`;
+  await H.reset(); await boot(old); p = await people();
+  ok('以前の値はすべて箱に残り、区分の名前が入っていた人は区分ラベルにも引き継ぐ', p.n1.join() === 'インハウス,インハウス' && p.n2.join() === '協力店2課,協力店' && p.n3.join() === '外部研修,' && p.t21.join() === '協力会社A班,協力会社');
+  ok('ドラッグで移した記録が別に残っていた人も、見えていた箱のまま引き継ぐ', p.n4.join() === '外部研修,');
+  await pg.click('.side .boxorg'); await H.w(200);
+  const bx = await pg.locator('#boxorgm [data-bxn]').evaluateAll((a) => a.map((e) => e.dataset.bxn));
+  ok(`使っている箱は残り、誰もいない「協力店」「協力会社」だけ箱の一覧から外れる（${bx.join('・')}）`, ['インハウス', '協力店2課', '外部研修', '新人A', '協力会社A班'].every((x) => bx.includes(x)) && !bx.includes('協力店') && !bx.includes('協力会社'));
+  await ren('インハウス', '営業1課'); await pg.keyboard.press('Escape'); await pg.reload(); await H.w(300); p = await people();
+  ok('引き継いだあとに箱の名前を変えて再読み込みしても、区分ラベルは残る', p.n1.join() === '営業1課,インハウス');
+  await H.go('#id=n4&tab=info'); await pg.selectOption('select[aria-label="所属の箱（課・部署）"]', '営業1課'); await H.w(300);
+  ok('追加した人の箱も、基本情報から変えられる', (await people()).n4[0] === '営業1課');
   await H.ctx.close();
 }
 
@@ -2246,14 +2329,14 @@ async function t22(b, width) {
   await H.reset(); await go('#p/t24/now');
   ok(`試作の新人の入社日は年月日で出る（${await meta()}）`, (await meta()).includes('入社 2026/8/3'));
 
-  // 2) 配属・ラベルと主担当の共通の選択肢（月間目標と基準の画面にいつも出る）
+  // 2) 所属の箱・区分ラベル・主担当の共通の選択肢（月間目標と基準の画面にいつも出る）
   await go('#targets');
   const dl = async () => (await pg.locator('.opsec .oped[data-k="dept"] .opv').allInnerTexts());
   const ml = async () => (await pg.locator('.opsec .oped[data-k="main"] .opv').allInnerTexts());
-  ok(`配属・ラベルの選択肢にインハウス・協力店・協力会社と、試作の配属がある（${(await dl()).join(',')}）`, (await dl()).slice(0, 3).join(',') === 'インハウス,協力店,協力会社' && (await dl()).includes('新人A'));
+  ok(`箱と区分ラベルの選択肢が別々に並ぶ（${(await dl()).join(',')}）`, (await pg.locator('.opsec .oped[data-k="label"] .opv').allInnerTexts()).join(',') === 'インハウス,協力店,協力会社' && (await dl()).includes('新人A') && !(await dl()).includes('インハウス'));
   ok(`主担当の選択肢は原・河村・片桐（${(await ml()).join(',')}）`, (await ml()).join(',') === '原,河村,片桐');
   await pg.locator('.opsec .oped[data-k="dept"] .opin').fill('外部研修'); await pg.locator('.opsec .oped[data-k="dept"] [data-a="optAdd"]').click(); await wt(400);
-  ok('配属・ラベルの選択肢を追加でき、保存される', (await dl()).includes('外部研修') && (await st()).master.opts.dept.includes('外部研修'));
+  ok('箱の選択肢を追加でき、保存される', (await dl()).includes('外部研修') && (await st()).master.opts.dept.includes('外部研修'));
   await pg.locator('.opsec .oped[data-k="dept"] .opin').fill('外部研修'); await pg.locator('.opsec .oped[data-k="dept"] .opin').press('Enter'); await wt(300);
   ok('同じ名前は2つ入らない（知らせが出る）', (await dl()).filter((x) => x === '外部研修').length === 1 && (await pg.locator('#toast', { hasText: 'すでに選択肢にあります' }).count()) === 1);
   const od = pg.locator('.opsec .oped[data-k="dept"]');
@@ -2266,7 +2349,7 @@ async function t22(b, width) {
   ok('キャンセルなら消えない', (await dl()).includes('外部研修') && (await od.locator('.opcf').count()) === 0);
   await od.locator('.opbar [data-a="opAsk"]').click(); await wt(250);
   await od.locator('.opcf [data-a="opDo"]').click(); await wt(400);
-  ok('配属・ラベルの選択肢を削除できる', !(await dl()).includes('外部研修') && !(await st()).master.opts.dept.includes('外部研修'));
+  ok('箱の選択肢を削除できる', !(await dl()).includes('外部研修') && !(await st()).master.opts.dept.includes('外部研修'));
   ok('使われている選択肢には「2名が使用中」と出る（河村）', (await txt('.opsec .oped[data-k="main"] li:nth-child(2)')).includes('2名が使用中'));
   const om = pg.locator('.opsec .oped[data-k="main"]');
   await om.locator('[data-a="opSel"][data-v="河村"]').click(); await wt(250);
@@ -2282,7 +2365,7 @@ async function t22(b, width) {
   ok('基本情報の主担当の横に「選択肢を編集」があり、押すと一覧と追加の欄が開く', (await pg.locator('.info .oped[data-k="main"] .opin').count()) === 1 && (await pg.locator('.info .oped[data-k="main"] [data-a="optAdd"]').innerText()) === '追加');
   await pg.locator('.info .oped[data-k="main"] .opin').fill('河村'); await pg.locator('.info .oped[data-k="main"] [data-a="optAdd"]').click(); await wt(400);
   ok(`戻すと絞り込みにも河村が戻る（${await filt()}）`, (await filt()) === '全員,原,河村,重点のみ' && (await pg.locator('select[aria-label="主担当"]').inputValue()) === '河村');
-  ok('配属・ラベルも選択肢から選ぶ欄で、横に「選択肢を編集」', (await pg.locator('select[aria-label="配属・ラベル"]').inputValue()) === '新人E' && (await pg.locator('.osel [data-a="optOpen"][data-k="dept"]').innerText()) === '選択肢を編集');
+  ok('所属の箱の横に「箱を管理」、区分ラベルの横に「選択肢を編集」', (await pg.locator('select[aria-label="所属の箱（課・部署）"]').inputValue()) === '新人E' && (await pg.locator('.osel [data-a="boxOrg"]').innerText()) === '箱を管理' && (await pg.locator('select[aria-label="区分ラベル"]').inputValue()) === 'インハウス' && (await pg.locator('.osel [data-a="optOpen"][data-k="label"]').innerText()) === '選択肢を編集');
   ok('選択肢の画面に禁止記号と「＋」がない', !BAD.test(await pg.locator('body').innerText()));
 
   // 3) 人を追加：12月の月間目標の欄はなく、初期値15件で登録。入社日は年月日
@@ -2290,18 +2373,17 @@ async function t22(b, width) {
   const f = pg.locator('.modal form.af');
   ok('人を追加に「12月の月間目標」の欄がない', (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('月の月間目標'));
   ok('人を追加の案内は1つだけ（初期値15件）', (await f.locator('.aftg').count()) === 1 && (await f.locator('.aftg').innerText()).includes('初期値15件'));
-  ok('人を追加の配属・ラベルと主担当の横に「選択肢を編集」', (await f.locator('[data-m="opt"]').count()) === 2);
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
   ok('フォームの中で主担当の選択肢が開く（原・河村・片桐）', (await f.locator('.afed[data-k="main"] .opv').allInnerTexts()).sort().join(',') === ['原', '河村', '片桐'].sort().join(','));
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
   await f.locator('[name="name"]').fill('テスト太郎');
-  await f.locator('[name="dept"]').selectOption('インハウス');
+  await f.locator('[name="dept"]').selectOption('新人A'); await f.locator('[name="label"]').selectOption('インハウス');
   await f.locator('[name="join"]').fill('2027-01-05');
   await f.locator('[name="main"]').selectOption('片桐');
   ok('人を追加のフォームに禁止記号と「＋」がない', !BAD.test(await f.innerText()));
   await f.locator('button[type="submit"]').click(); await wt(450);
   const s3 = await st(), nid = Object.keys(s3.master.added).find((k) => s3.master.added[k].name === 'テスト太郎');
-  ok(`追加した人の見出しは「インハウス 入社 2027/1/5(火) 主担当 片桐」（${await meta()}）`, (await meta()) === 'インハウス 入社 2027/1/5(火) 主担当 片桐');
+  ok(`追加した人の見出しは「インハウス、新人A 入社 2027/1/5(火) 主担当 片桐」（${await meta()}）`, (await meta()) === 'インハウス新人A 入社 2027/1/5(火) 主担当 片桐');
   ok('月間目標は初期値15件（今月と入社した月に入る）', (await txt('.cards3')).includes('目標 15件') && s3.master.targets[`${nid}|2026-12`] === 15 && s3.master.targets[`${nid}|2027-01`] === 15);
   ok('試作の新人の月間目標は変えない（岡 美月は11件）', s3.master.targets['t24|2026-12'] === undefined || s3.master.targets['t24|2026-12'] === 11);
 
@@ -2771,6 +2853,7 @@ async function t30(b, width) {
     await shareNote(b, w);
     await weekReport(b, w);
     await cleanUrl(b, w);
+    await boxLabel(b, w);
     await prodBreak(b, w);
     await t18(b, w);
     await t19(b, w);
@@ -2784,6 +2867,7 @@ async function t30(b, width) {
     await t28(b, w);
   }
   await weekReport(b, 1440);
+  await boxLabel(b, 1440);
   await t22(b, 1440);
   await t24(b, 1440);
   await t25(b, 1440);

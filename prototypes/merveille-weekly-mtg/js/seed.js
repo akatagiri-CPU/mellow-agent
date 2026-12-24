@@ -33,9 +33,11 @@
   // 主担当（担当者名で持つ）。試作では複数の担当者に分けて、担当者ごとの見分けを確かめられるようにする
   const MAIN = { t23: '河村', t25: '河村' };
   const mainOf = (id) => MAIN[id] || '原';
+  // 区分ラベル（所属の箱とは別。Hは未設定の見本）
+  const LABEL = { A: 'インハウス', B: '協力店', C: 'インハウス', D: '協力店', E: 'インハウス', F: '協力会社', G: 'インハウス' };
   const trainees = [], targets = {}, metrics = {};
   T.forEach(([id, code, name, join, start, tg, prod, wins, fc, face, inHome]) => {
-    trainees.push({ id, code, name, dept: '新人' + code, join, start, main: mainOf(id), subId: '' });
+    trainees.push({ id, code, name, dept: '新人' + code, label: LABEL[code] || '', join, start, main: mainOf(id), subId: '' });
     Object.entries(tg).forEach(([m, v]) => (targets[`${id}|${m}`] = v));
     let cum = 0, month = '', fm = 0, im = 0;
     WEEKS.forEach((w, i) => {
@@ -74,7 +76,6 @@
   // 岡（t24）の12月の数字は完成イメージに合わせる
   Object.assign(metrics['t24|2026-12-14'], { cum: 7, face: 142, inHome: 9 });
 
-  // 配属・ラベルと主担当の選択肢の初期値（全員で共有し、画面から追加と削除ができる）。いま登録されている新人の配属と主担当は画面側で足す
   /* MV日報の見本（すべて架空）。月の稼働日数と獲得件数は、上の週の数値にそろえる */
   const mv = {}, OFF = { '2026-11': [1, 3, 8, 11, 15, 18, 22, 23, 25, 29, 30], '2026-12': [2, 3, 6, 9, 10, 13] };
   T.forEach(([id, , , , start], ti) => ['2026-11', '2026-12'].forEach((mo) => {
@@ -92,7 +93,8 @@
     const rest = Math.max(0, m.planned - work.length);
     mv[`${id}|${mo}`] = { asOf: `${mo}-${last}`, days, sum: { rest, fcWd: Math.round(m.cum + (work.length ? m.cum / work.length : 0) * rest) } };
   }));
-  MV.seedOptions = { dept: ['インハウス', '協力店', '協力会社'], main: ['原', '河村', '片桐'] };
+  // 所属の箱・区分ラベル・主担当の選択肢の初期値（全員で共有し、画面から追加と削除ができる）。いま登録されている新人の箱と主担当は画面側で足す
+  MV.seedOptions = { dept: [], label: ['インハウス', '協力店', '協力会社'], main: ['原', '河村', '片桐'] };
 
   MV.seedExternal = {
     users: [
