@@ -915,8 +915,8 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none!impor
 .mvtag{font-style:normal;font-size:11.5px;color:var(--navy);background:var(--navy2);border-radius:999px;padding:1px 10px}
 .now .sec.mv{margin-top:0}
 /* 率を2つ並べる「商談」「契約」と、文字の長い「月間生産性」は幅を広めに取る */
-.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,69fr)) minmax(0,88fr) repeat(3,minmax(0,69fr)) minmax(0,126fr) minmax(0,120fr);gap:8px;margin-top:10px}
-.kp{border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:#fff;display:flex;flex-direction:column;line-height:1.4;overflow:hidden}
+.kpis{display:grid;grid-template-columns:minmax(0,81fr) minmax(0,66fr) minmax(0,86fr) minmax(0,66fr) repeat(2,minmax(0,69fr)) minmax(0,124fr) minmax(0,118fr);gap:8px;margin-top:10px}
+.kp{border:1px solid var(--line);border-radius:9px;padding:7px;background:#fff;display:flex;flex-direction:column;line-height:1.4;overflow:hidden}
 .kp>span{letter-spacing:-.02em;font-size:11.5px;color:#4a5768;white-space:nowrap}.kp b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}.kp small{font-size:11.5px;color:var(--mut);white-space:nowrap}
 .kp b .na{font-size:13px}.kp.hi{border-color:#a9c6ea;background:#eef6ff}.kp.hi b{color:var(--navy)}
 .spr{display:flex;align-items:center;gap:4px 14px;margin-top:8px;padding:5px 12px;border:1px solid #c4e2d1;background:#f1faf5;border-radius:9px;font-size:12.5px;white-space:nowrap}
@@ -980,7 +980,7 @@ html.noscroll{overflow:hidden}
   .lbox,.t-now #promsec .pl{max-height:380px}
   .mvpl{margin-left:0;font-size:11.5px;order:3}.bh .bti{flex:1 1 60%}
   .mvp{height:262px}.mvgoal{position:sticky;left:0;width:calc(100vw - 84px)}.spr>.spa{flex:1 1 100%}
-  .kpis{gap:6px;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:104px 104px 104px 104px 104px 104px 138px 134px;overflow-x:auto;padding-bottom:4px}
+  .kpis{gap:6px;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:112px 104px 104px 104px 104px 104px 138px 134px;overflow-x:auto;padding-bottom:4px}
   .spr{flex-wrap:wrap;white-space:normal}.spi{gap:8px}.spi input{height:40px;width:42px;font-size:16px}
   .mvtabs{flex-wrap:wrap}.mvtabs [role="tablist"]{max-width:100%}.mvtabs [role="tab"]{min-height:40px;padding:5px 10px}.mvbig{min-height:40px;margin-left:auto}
   .mvt.day th:first-child,.mvmb .mvt th:first-child,.mvt tbody th{position:sticky;left:0;background:#f7f9fc;z-index:1}.mvt thead th:first-child{z-index:2;left:0}
@@ -1047,7 +1047,16 @@ html.noscroll{overflow:hidden}
   .sacc,.sacb{display:contents}.side .boxrow,.side .bxinl,.side .rst{display:none}
   .tr2{grid-template-columns:1fr 1fr;gap:10px 12px}.tr2 [data-l]::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--mut);line-height:1.5}
 }
-.mvneed{margin:8px 0 0;font-size:12.5px;color:var(--r)}.mvneed a{font-weight:700}
+.mvneed{margin:8px 0 0;font-size:12.5px;color:var(--r)}
+/* 稼働日数の予定（その場で入力）と、生産性の基準 */
+.kpx{display:flex;align-items:center;gap:3px;margin:2px 0 0;min-height:24px;font-size:11.5px;line-height:1.4;color:#4a5768;white-space:nowrap}.kpx strong{color:var(--ink);font-variant-numeric:tabular-nums}.kpx.ng{color:var(--r);font-weight:700}
+.kpx .ie.kpl{flex:0 1 36px;width:36px;min-width:0;min-height:24px;height:24px;padding:0 1px;border:1px solid #b9c9dc;border-radius:5px;background:#fff;text-align:center;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpx .ie.kpl.need{flex-basis:50px;width:50px;background:#fff9db;border:2px solid #e3a600!important}.kpx .ie.kpl.need::placeholder{color:var(--r);opacity:1;font-size:11px;letter-spacing:-.02em}.kpx .ie.kpl.bad{border-color:var(--r)!important;background:var(--r2)}.kpx .ie.kpl:focus{outline:2px solid #9dbfe8;outline-offset:0}
+/* 左枠の「月間目標と基準」：管理メニューの上にいつも出す */
+.needb{font-style:normal;font-size:11px;font-weight:700;line-height:1.5;color:#b91c1c;background:#fdecec;border:1px solid #f3b9b9;border-radius:999px;padding:0 7px;white-space:nowrap}
+@media (min-width:821px){.navs{flex:none;border-top:1px solid var(--line);padding-top:6px}.side .tgnav{margin:0 0 4px}.side .tgnav a{align-items:center;gap:6px;min-height:32px;padding:3px 8px;border:1px solid #cfdcec;background:#f7faff;color:var(--navy);font-weight:700;white-space:nowrap}.side .tgnav a:hover,.side .tgnav a.on{background:#e6effb}.navs .sacc[data-k="admin"]{border-top:0;padding-top:0}}
+@media (max-width:820px){.navs{grid-column:1/-1;grid-row:1;display:flex;justify-content:flex-end;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}.navs .snav{flex:none;overflow:visible;max-width:none}
+  .side:has(.needb) .sfoot .em{display:none}.kpx .ie.kpl{min-height:32px;height:32px;font-size:16px}.kpx .ie.kpl.need{flex-basis:58px;width:58px}.kpx{min-height:32px}}
 </style>
 </head>
 <body>

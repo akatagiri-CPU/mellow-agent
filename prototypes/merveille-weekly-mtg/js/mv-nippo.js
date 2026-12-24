@@ -101,9 +101,13 @@
 
   /** 週報ページの一番上の欄。x = { o, sup, tid, tab, tag, note, ro } */
   function section(x) {
-    const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+    const { o } = x, k = (l, v, s, hi, more) => `<div class="kp${hi ? ' hi' : ''}${more ? ' pl' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small>${more || ''}</div>`;
     const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : n0(null)), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`);
-    const kpi = [k('稼働日数', n0(o.work, '日'), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件'), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
+    // 予定稼働日数は、このカードで直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
+    const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '未入力' : `<strong>${x.planned}</strong>日`}</p>`
+      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="未入力" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
+    const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
+    const kpi = [k('稼働日数', n0(o.work, '日'), sub('残', o.rest, '日'), 0, plan), k('獲得合計', n0(o.wins, '件'), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1, std), k('訪問', n0(o.visits), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
       k('総対面', n0(o.face), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.main)} / ${pct(o.outTalk, o.main)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';

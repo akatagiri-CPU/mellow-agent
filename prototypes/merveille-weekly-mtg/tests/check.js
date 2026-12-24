@@ -1609,13 +1609,13 @@ async function sideUi(b, width) {
   await H.reset(); await H.go('#id=t24&tab=now');
   if (!mobile) {
     ok('左枠の初期幅は272px', (await W()) === 272);
-    const top = await pg.evaluate(() => ['#mvst', '.sfind', '.sgrp', '.sach[data-k="filter"]', '.sach[data-k="add"]', '.plist', '.sach[data-k="admin"]', '.sfoot'].map((q) => document.querySelector(q).getBoundingClientRect().top));
-    ok('上から、連携状態・検索・課ごとの切り替え・折りたたみ2つ・一覧・管理メニュー・保存とログアウトの順', top.every((y, i) => !i || y > top[i - 1]));
-    const shut = () => pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.snav'].every((q) => !document.querySelector(q).getClientRects().length));
+    const top = await pg.evaluate(() => ['#mvst', '.sfind', '.sgrp', '.sach[data-k="filter"]', '.sach[data-k="add"]', '.plist', '.tgnav a', '.sach[data-k="admin"]', '.sfoot'].map((q) => document.querySelector(q).getBoundingClientRect().top));
+    ok('上から、連携状態・検索・課ごとの切り替え・折りたたみ2つ・一覧・月間目標と基準・管理メニュー・保存とログアウトの順', top.every((y, i) => !i || y > top[i - 1]));
+    const shut = () => pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.sacc .snav'].every((q) => !document.querySelector(q).getClientRects().length));
     ok('折りたたみ3つは、最初はすべて閉じている', await shut());
     ok('4名が、送らずに押せる位置に出る', await pg.evaluate(() => { const p = document.querySelector('.plist').getBoundingClientRect(); return [...document.querySelectorAll('.plist .pp')].slice(0, 4).filter((a) => a.getBoundingClientRect().bottom <= p.bottom).length >= 3; }));
     for (const k of ['filter', 'add', 'admin']) await H.click(`.sach[data-k="${k}"]`);
-    ok('押すと中身が出る', await pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.snav'].every((q) => document.querySelector(q).getClientRects().length)));
+    ok('押すと中身が出る', await pg.evaluate(() => ['.lfil', '.mfil', '.addrow', '.boxrow', '.sacc .snav'].every((q) => document.querySelector(q).getClientRects().length)));
     await pg.reload(); await H.w(300);
     ok('開閉は再読み込みしても残る', (await pg.locator('.sacc.open').count()) === 3);
     await pg.locator('.lfil button').getByText('協力店', { exact: true }).click(); await H.w(200); await H.click('.sach[data-k="filter"]');
@@ -2165,6 +2165,43 @@ async function trendBack(b, width) {
   await H.ctx.close();
 }
 
+/* 稼働日数のカードで予定稼働日数を直接入れる・生産性の基準の併記・左枠の「月間目標と基準」 */
+async function planCard(b, width) {
+  const H = await open(b, width, `稼働日数カード${width}`, '', { sideClosed: 1 }), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2';
+  await H.reset(); await H.go('#id=t24&tab=now');
+  const inp = pg.locator('.kp [data-num="planned"]'), lines = () => pg.locator('.kpx').evaluateAll((a) => a.map((e) => [e.textContent, getComputedStyle(e).color].join('|'))), badge = pg.locator('.tgnav .needb');
+  const st = () => pg.evaluate(() => window.MV.app.state()), wks = async () => { const m = (await st()).master.metrics; return Object.keys(m).filter((k) => k.startsWith('t24|2026-12')).map((k) => [k.slice(4), m[k].planned]); };
+  const cut = () => pg.evaluate(() => [...document.querySelectorAll('.kp')].filter((e) => { const r = e.getBoundingClientRect(); return e.scrollWidth > e.clientWidth + 1 || [...e.children].some((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect().right > r.right; }); }).map((e) => e.textContent));
+  const RED = await pg.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--r)'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; });
+  ok('カードに予定17日と、基準 0.65（11件 ÷ 17日）が出る', (await inp.count()) === 1 && (await inp.inputValue()) === '17' && (await lines())[1].startsWith('基準 0.65|') && (await pg.locator('.mvneed').count()) === 0);
+  ok('全員入力済みならバッジを出さない', (await badge.count()) === 0);
+  ok('「月間目標と基準」は折りたたみの外に1つだけ', (await pg.locator('.side a[href="#targets"]').count()) === 1 && (await pg.locator('.side a[href="#targets"]').isVisible()) && (await pg.locator('.sacc a[href="#targets"]').count()) === 0 && (await pg.locator('.sach[data-k="admin"]').textContent()) === '管理メニュー（終了・招待）');
+  await inp.fill('20'); await inp.press('Enter'); await H.w(300);
+  ok('Enterで保存し、基準 0.55・着地予測 13件に変わる', (await inp.inputValue()) === '20' && (await lines())[1].startsWith('基準 0.55|') && (await st()).master.metrics['t24|2026-12-14'].planned === 20 && (await st()).master.metrics['t24|2026-12-14'].fc === 13);
+  await inp.fill('18'); await inp.press('Tab'); await H.w(300);
+  ok('欄を離れても保存し、次の欄（サポートあり）へ移る', (await st()).master.metrics['t24|2026-12-14'].planned === 18 && (await pg.evaluate(() => document.activeElement.dataset.sup)) === 'wins');
+  for (const x of ['0', '32', '1.5', 'あ']) { await inp.fill(x); await inp.press('Enter'); await H.w(120); ok(`「${x}」は保存しない`, (await inp.evaluate((e) => e.classList.contains('bad'))) && (await st()).master.metrics['t24|2026-12-14'].planned === 18); }
+  await inp.fill(''); await inp.press('Enter'); await H.w(300);
+  const c = await inp.evaluate((e) => { const x = getComputedStyle(e), p = getComputedStyle(e, '::placeholder'), cv = document.createElement('canvas').getContext('2d'); cv.font = `${p.fontWeight} ${p.fontSize} ${p.fontFamily}`; return { bg: x.backgroundColor, bd: x.borderTopColor, ph: p.color, t: e.placeholder, fit: cv.measureText(e.placeholder).width <= e.clientWidth + 1 }; });
+  ok(`空にすると黄色の枠と赤い「予定 未入力」が出て、文字が切れない（${JSON.stringify(c)}）`, c.bg === 'rgb(255, 249, 219)' && c.bd === 'rgb(227, 166, 0)' && c.ph === RED && c.t === '未入力' && c.fit && (await lines())[0] === `予定|${RED}`);
+  ok('基準は赤で「基準 未算出」。固定の0.50は出ない', (await lines())[1] === `基準 未算出|${RED}` && !(await pg.locator('.kpis').innerText()).includes('0.50'));
+  ok('空にすると、その月のどの週も空になる', (await wks()).length > 0 && (await wks()).every(([, v]) => v == null));
+  ok('左枠に赤いバッジ「未入力 1名」が出て、文字が切れない', (await badge.innerText()) === '未入力 1名' && (await badge.evaluate((e) => { const r = e.getBoundingClientRect(), n = document.querySelector('.navs').getBoundingClientRect(); return r.left >= n.left && r.right <= n.right && getComputedStyle(e).color === 'rgb(185, 28, 28)'; })) && (width > 500 || (await pg.evaluate(() => { const n = document.querySelector('.navs'); return n.scrollWidth <= n.clientWidth + 1 && document.querySelector('.side').offsetHeight <= 200; }))));
+  ok(`カードの中身が切れない（${(await cut()).join('・')}）`, (await cut()).length === 0);
+  if (width > 500) for (const n of [232, 420]) { await pg.evaluate((v) => document.documentElement.style.setProperty('--sw', v + 'px'), n); await H.w(100); ok(`左枠${n}pxでもカードとバッジが切れない`, (await cut()).length === 0 && (await inp.evaluate((e) => e.offsetWidth)) >= 36 && (await pg.locator('.tgnav a').evaluate((e) => e.scrollWidth <= e.clientWidth))); }
+  await pg.locator('.tgnav a').click(); await H.w(200); ok('押すと「月間目標と基準」が開く', (await H.nav()) === 'targets');
+  await pg.locator('.tr2', { hasText: '岡 美月' }).locator('.pld').fill('17'); await pg.keyboard.press('Tab'); await H.w(300); ok('一覧で入れてもバッジが消える', (await badge.count()) === 0);
+  // この人だけの基準値と、管理終了
+  await H.w(900);
+  await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.master.pstd = { def: 0.5, per: { t24: 0.7 } }; s.master.ended = { t25: { end: '2026-12-10', start: '', reason: 'indep', memo: '', final: '' } }; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, KEY); await pg.reload(); await H.w(400);
+  await H.go('#id=t24&tab=now'); ok('この人だけの基準値があればその値を出す', (await lines())[1].startsWith('基準 0.70|'));
+  const ro = await pg.evaluate(() => { const d = document.createElement('div'); d.innerHTML = [17, null].map((planned) => window.MV.nippo.section({ o: window.MV.nippo.calc({ month: '2026-12', week: '2026-12-14', rows: [] }), sup: {}, tid: 'x', ro: true, planned, std: null, tag: '' })).join(''); return [d.querySelectorAll('[data-num]').length, ...[...d.querySelectorAll('.kp:first-child .kpx')].map((e) => e.textContent)]; });
+  ok(`閲覧専用では入力欄を出さず、表示だけ（${ro.join('・')}）`, ro.join() === '0,予定 17日,予定 未入力');
+  await H.go('#id=t25&tab=now'); ok('管理終了の人の画面に、予定稼働日数の入力欄がない', (await pg.locator('[data-num="planned"]').count()) === 0);
+  ok('横スクロールなし・禁止記号なし', (await H.noHScroll()) && !/[★☆→■□▶▷※⇒◆◇●＋]/.test(await H.text()));
+  await H.ctx.close();
+}
+
 /* 旧い数値欄を外したあとの、確認リストの「月間・週次の実績」と予定稼働日数の案内 */
 async function noOldNums(b, width) {
   const KEY = 'merveille-weekly-mtg:v2';
@@ -2176,7 +2213,7 @@ async function noOldNums(b, width) {
   const left = [];
   for (const id of ['t21', 't04', 't22', 't23', 't24', 't25', 't26', 't15']) {
     await H.go(`#id=${id}&tab=now`);
-    if (OLD.test(await txt('.bh ~ *, .box')) || OLD.test(await txt('.now')) || (await pg.locator('.now input[data-num], .now .gauge, .now .cards3, .now #mcal').count())) left.push(id);
+    if (OLD.test(await txt('.bh ~ *, .box')) || OLD.test(await txt('.now')) || (await pg.locator('.now input[data-num]:not(.kp [data-num="planned"]), .now .gauge, .now .cards3, .now #mcal').count()) || (await pg.locator('.now input[data-num]').count()) !== 1) left.push(id);
   }
   ok(`8名とも、今週の面談に旧い数値欄がない${left.length ? '（' + left.join() + '）' : ''}`, left.length === 0);
   await H.go('#id=t22&tab=now');
@@ -2203,9 +2240,8 @@ async function noOldNums(b, width) {
   await edit("Object.keys(s.master.metrics).concat(Object.keys(window.MV.seedExternal.metrics)).filter((k) => k.startsWith('t24|2026-12')).forEach((k) => { s.master.metrics[k] = Object.assign({}, window.MV.seedExternal.metrics[k], s.master.metrics[k], { planned: null, fc: null }); });");
   await H.go('#id=t24&tab=now');
   const box = await pg.evaluate(() => { const e = document.querySelector('.mvneed'); if (!e) return null; const r = e.getBoundingClientRect(), k = document.querySelector('.kpis').getBoundingClientRect(); return { t: e.textContent, one: r.height < 30, under: r.top >= k.bottom - 1 }; });
-  ok(`予定稼働日数が空なら、実績のカードの下に1行の案内が出る（${JSON.stringify(box)}）`, !!box && box.t === '予定稼働日数が未入力：月間目標と基準から入力' && box.one && box.under);
-  await pg.locator('.mvneed a').click(); await H.w(300);
-  ok('案内を押すと「月間目標と基準」が開き、その人の欄が黄色', (await pg.locator('#app :is(h1,h2,h3)', { hasText: '月間目標と基準' }).count()) === 1 && (await pg.locator('.tr2.need', { hasText: '岡 美月' }).count()) === 1);
+  ok(`予定稼働日数が空なら、実績のカードの下に1行の案内が出る（${JSON.stringify(box)}）`, !!box && box.t === '予定稼働日数が未入力です（上の黄色い欄に入力）' && box.one && box.under);
+  await H.go('#targets'); ok('「月間目標と基準」でも、その人の欄が黄色', (await pg.locator('.tr2.need', { hasText: '岡 美月' }).count()) === 1);
   const pl = pg.locator('.tr2', { hasText: '岡 美月' }).locator('.pld'); await pl.fill('17'); await pl.press('Tab'); await H.w(300);
   await H.go('#id=t24&tab=now');
   ok('入れると案内が消える', (await pg.locator('.mvneed').count()) === 0);
@@ -2655,6 +2691,7 @@ async function t30(b, width) {
     await t19b(b, w);
     await noOldNums(b, w);
     await trendBack(b, w);
+    await planCard(b, w);
     await t22(b, w);
     await t24(b, w);
     await t25(b, w);
