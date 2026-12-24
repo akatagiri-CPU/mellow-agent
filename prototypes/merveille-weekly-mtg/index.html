@@ -337,7 +337,7 @@ body.auth{background:var(--navy)}
 /* PCでは左サイドバーを画面の高さに固定し、人物リストだけを送る */
 @media (min-width:821px){
   .side{position:sticky;top:0;height:100vh;align-self:start;overflow:hidden}
-  .plist{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -6px;padding:0 6px;scrollbar-width:thin}
+  .plist{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -6px;padding:0 6px 14px;scrollbar-width:thin}
   .snav{margin-top:0}
 }
 .pp .mn{font-size:11px;color:var(--mut);background:#efefeb;border-radius:4px;padding:0 5px;line-height:18px;flex:none;white-space:nowrap}
@@ -878,6 +878,9 @@ a{color:var(--navy)}
 /* メモ：欄ごとのメモ、右に固定 */
 .mbk{font-size:12px;margin-left:10px;font-weight:500;white-space:nowrap}.mbn{display:inline-block;min-width:16px;padding:0 4px;border-radius:8px;background:var(--navy2);color:var(--navy);font-size:11px;line-height:16px;text-align:center;text-decoration:none}
 .cbk{font-size:10.5px;color:var(--navy);background:var(--navy2);border:1px solid #d3e1f3;border-radius:4px;padding:0 5px;line-height:16px;white-space:nowrap;margin-left:auto}
+button.cbk.cbkl{font-family:inherit;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+button.cbk.cbkl:hover,button.cbk.cbkl:focus-visible{background:#d7e7fb;border-color:#7ea8dc;text-decoration:underline;text-underline-offset:2px;outline:none}
+button.cbk.cbkl:active{transform:translateY(1px)}
 .cn{flex-wrap:wrap}
 .cmfr{margin:0 0 8px}.cmf{width:100%;min-height:30px;font-size:12.5px}
 .cwk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:6px 0 0}.cwk select{flex:1 1 auto;width:auto;min-height:30px;font-size:12.5px}
@@ -995,16 +998,23 @@ span.ce.note{white-space:normal}
 /* T-30 左の一覧：箱の名前をその場で変える・人をドラッグして別の箱へ移す */
 .plist h6.gh{display:flex;align-items:center}
 .plist h6.gh .gbt{flex:1 1 auto;min-width:0;width:auto}
-.gren{flex:none;border:0;background:none;font:inherit;font-size:11.5px;font-weight:500;color:var(--mut);padding:4px 8px 4px 4px;cursor:pointer;border-radius:6px;opacity:.75}
-.pgx:hover .gren,.gren:focus-visible{opacity:1;color:var(--navy)}
-.gren:hover{background:#eef3fa;color:var(--navy)}
+.plist h6.gh .gbt.gedit{display:flex;align-items:center;gap:0;padding:0;cursor:default}
+.plist h6.gh .gbt.gedit:hover{background:none}
+.plist .gtog{flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;padding:9px 4px 9px 9px;cursor:pointer;color:inherit;border-radius:8px 0 0 8px}
+.plist .gtog:hover{background:#f3f6fb}
+.plist .glbtn{flex:0 1 auto;min-width:0;border:0;background:none;font:inherit;font-size:13px;font-weight:700;color:var(--ink);padding:7px 4px;cursor:text;text-align:left;border-radius:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist .glbtn:hover,.plist .glbtn:focus-visible{background:#eef3fa;color:var(--navy);text-decoration:underline;text-underline-offset:2px;outline:none}
+.plist .gcbtn{flex:1 1 auto;display:flex;align-items:center;justify-content:flex-end;border:0;background:none;font:inherit;font-size:11.5px;font-weight:500;color:var(--mut);padding:9px 10px 9px 6px;cursor:pointer;border-radius:0 8px 8px 0;white-space:nowrap}
+.plist .gcbtn:hover{background:#f3f6fb;color:var(--ink)}
 .gbt.grinw{cursor:default;padding-top:5px;padding-bottom:5px}
 .gbt.grinw:hover{background:none}
 .grin{flex:1 1 auto;min-width:0;height:28px;border:1px solid #7d8fb3;border-radius:6px;padding:0 6px;font:inherit;font-size:13px;font-weight:700;color:var(--ink);background:#fff;box-shadow:0 0 0 3px #eef1f7;outline:none}
-.plist .pp[draggable="true"]{cursor:grab}
+.plist .pp[draggable="true"]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-user-drag:element}
+.plist .pp[draggable="true"]:active{cursor:grabbing}
 .plist .pp.dragging{opacity:.45}
 .plist .pgx.droph{border-color:#3b6fd8;border-style:dashed;background:#eef4ff;box-shadow:0 0 0 2px #c9dbfb}
-.plist .pgx.droph .gbt{background:#eef4ff}
+.plist .pgx.droph .gbt,.plist .pgx.droph .gtog,.plist .pgx.droph .gcbtn,.plist .pgx.droph .glbtn{background:#eef4ff}
+.plist .pgx.droph .gbempty{color:#234ea3;font-weight:600}
 .plist .pgx .gbempty{margin:0;padding:4px 8px 8px;font-size:12px;color:var(--mut)}
 .dhint{margin:-2px 4px 6px;font-size:11px;color:var(--mut);line-height:1.5;white-space:nowrap}
 .dhint .boxadd{display:block;font-size:11.5px;margin:1px 0 0;white-space:nowrap}

@@ -526,8 +526,13 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     const ren = bx && GREN && GREN.key === key;
     const head = ren
       ? '<span class="gbt grinw">' + CARET + '<input class="grin" data-gren="' + esc(key) + '" value="' + esc(GREN.value != null ? GREN.value : label) + '" maxlength="20" aria-label="' + esc(label) + 'の新しい名前"></span>'
-      : '<button type="button" class="gbt" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '">' + CARET + '<span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></button>'
-        + (bx && bx.name ? '<button type="button" class="gren" data-a="gRen" data-g="' + esc(key) + '" title="箱の名前を変える" aria-label="' + esc(label) + 'の名前を変える">編集</button>' : '');
+      : (bx && bx.name
+        ? '<div class="gbt gedit">'
+          + '<button type="button" class="gtog" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '" aria-label="' + esc(label) + 'を開閉">' + CARET + '</button>'
+          + '<button type="button" class="gl glbtn" data-a="gRen" data-g="' + esc(key) + '" title="押して名前を変える" aria-label="' + esc(label) + 'の名前を変える">' + esc(label) + '</button>'
+          + '<button type="button" class="gc gcbtn" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '" aria-label="' + esc(label) + 'を開閉">' + n + '名</button>'
+          + '</div>'
+        : '<button type="button" class="gbt" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '">' + CARET + '<span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></button>');
     const drop = bx ? ' data-drop="' + esc(bx.name) + '" data-bk="' + bx.md + '"' : '';
     const body = inner || (bx ? '<p class="gbempty">まだ誰もいません。人をここへドラッグすると入ります</p>' : '');
     return '<section class="pgx' + (open ? ' open' : '') + (o.cur ? ' hascur' : '') + (o.cls ? ' ' + o.cls : '') + (n ? '' : ' empty') + '" data-g="' + esc(key) + '"' + drop + '><h6 class="gh' + (o.cls === 'nxg' ? ' nxh' : '') + '">' + head + '</h6><div class="gb">' + body + '</div></section>';
@@ -598,40 +603,86 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     toast(t.name + 'さんを' + (v ? '「' + v + '」' : '未設定') + 'へ移動しました');
   }
   let GDRAG = null, GJUST = 0;
-  root.addEventListener('dragstart', (e) => {
-    const a = e.target.closest && e.target.closest('.plist .pp[data-tid]');
-    if (!a || GREN) return;
-    GDRAG = a.dataset.tid; GJUST = 0;
-    a.classList.add('dragging');
-    try { e.dataTransfer.setData('text/plain', 'trainee:' + GDRAG); e.dataTransfer.effectAllowed = 'move'; } catch (x) { /* setData が使えない環境 */ }
-  });
-  const dropBox = (e) => { const x = e.target.closest && e.target.closest('.plist .pgx[data-drop]'); return x && !x.hidden ? x : null; };
-  root.addEventListener('dragover', (e) => {
-    if (!GDRAG) return;
+  const elOf = (n) => (n && (n.nodeType === 1 ? n : n.parentElement)) || null;
+  const hasDragTid = (e) => {
+    if (GDRAG) return true;
+    const ts = e.dataTransfer && e.dataTransfer.types;
+    if (!ts) return false;
+    return Array.from(ts).some((t) => t === 'application/x-merveille-trainee' || t === 'text/plain');
+  };
+  const readDragTid = (e) => {
+    if (GDRAG) return GDRAG;
+    try {
+      const c = e.dataTransfer && e.dataTransfer.getData('application/x-merveille-trainee');
+      if (c) return String(c).trim();
+      const p = e.dataTransfer && e.dataTransfer.getData('text/plain');
+      if (p && String(p).startsWith('trainee:')) return String(p).slice(8).trim();
+    } catch (x) { /* getData が使えない環境 */ }
+    return '';
+  };
+  const dropBox = (e) => {
+    const t = elOf(e.target);
+    let x = t && t.closest ? t.closest('.plist .pgx[data-drop]') : null;
+    if (!x && typeof document.elementFromPoint === 'function' && (e.clientX || e.clientY)) {
+      const p = elOf(document.elementFromPoint(e.clientX, e.clientY));
+      x = p && p.closest ? p.closest('.plist .pgx[data-drop]') : null;
+    }
+    return x && !x.hidden ? x : null;
+  };
+  const autoScrollList = (e) => {
+    const pl = root.querySelector('.plist');
+    if (!pl || !e.clientY) return;
+    const r = pl.getBoundingClientRect();
+    if (e.clientX < r.left - 24 || e.clientX > r.right + 24) return;
+    const edge = 44;
+    if (e.clientY >= r.top && e.clientY < r.top + edge) pl.scrollTop -= 14;
+    else if (e.clientY <= r.bottom && e.clientY > r.bottom - edge) pl.scrollTop += 14;
+  };
+  const markDrop = (e) => {
+    if (!hasDragTid(e)) return;
+    autoScrollList(e);
     const x = dropBox(e);
     root.querySelectorAll('.plist .pgx.droph').forEach((y) => { if (y !== x) y.classList.remove('droph'); });
     if (!x) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch (y) { /* dropEffect が使えない環境 */ }
     x.classList.add('droph');
+  };
+  root.addEventListener('dragstart', (e) => {
+    const t = elOf(e.target);
+    const a = t && t.closest ? t.closest('.plist .pp[data-tid]') : null;
+    if (!a || GREN) return;
+    GDRAG = a.dataset.tid; GJUST = 0;
+    a.classList.add('dragging');
+    try {
+      e.dataTransfer.setData('application/x-merveille-trainee', GDRAG);
+      e.dataTransfer.setData('text/plain', 'trainee:' + GDRAG);
+      e.dataTransfer.effectAllowed = 'move';
+    } catch (x) { /* setData が使えない環境 */ }
   });
+  root.addEventListener('dragenter', markDrop);
+  root.addEventListener('dragover', markDrop);
   root.addEventListener('dragleave', (e) => {
-    const x = e.target.closest && e.target.closest('.plist .pgx.droph');
-    if (x && !(e.relatedTarget && x.contains(e.relatedTarget))) x.classList.remove('droph');
+    const t = elOf(e.target);
+    const x = t && t.closest ? t.closest('.plist .pgx.droph') : null;
+    if (x && !(e.relatedTarget && x.contains(elOf(e.relatedTarget)))) x.classList.remove('droph');
   });
   root.addEventListener('drop', (e) => {
-    if (!GDRAG) return;
+    const tid = readDragTid(e);
     const x = dropBox(e);
     root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph'));
-    if (!x) return;
+    root.querySelectorAll('.plist .pp.dragging').forEach((y) => y.classList.remove('dragging'));
+    if (!tid || !x) return;
     e.preventDefault();
-    const tid = GDRAG, k = x.dataset.bk === 'main' ? 'main' : 'dept', v = x.dataset.drop || '';
+    e.stopPropagation();
+    const k = x.dataset.bk === 'main' ? 'main' : 'dept', v = x.dataset.drop || '';
     GDRAG = null; GJUST = Date.now();
-    gMovePerson(tid, k, v);
+    // ブラウザのドロップ終了処理を邪魔しないよう次のタイミングで再描画する
+    setTimeout(() => gMovePerson(tid, k, v), 0);
   });
   root.addEventListener('dragend', () => { setTimeout(() => { GDRAG = null; }, 0); GJUST = Date.now(); root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph')); root.querySelectorAll('.plist .pp.dragging').forEach((y) => y.classList.remove('dragging')); });
   // ドラッグのあとに続くクリックで、その人が開いたり箱が開閉したりしないようにする
-  root.addEventListener('click', (e) => { if (GJUST && Date.now() - GJUST < 300 && e.target.closest && e.target.closest('.plist')) { e.preventDefault(); e.stopPropagation(); GJUST = 0; } }, true);
+  root.addEventListener('click', (e) => { const t = elOf(e.target); if (GJUST && Date.now() - GJUST < 300 && t && t.closest && t.closest('.plist .pp, .plist .pgx .gh')) { e.preventDefault(); e.stopPropagation(); GJUST = 0; } }, true);
   root.addEventListener('keydown', (e) => {
     const i = e.target.closest && e.target.closest('.grin');
     if (i) {
@@ -1457,7 +1508,7 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>管理者・片桐の途中メモ</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
-  const comItem = (c) => `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span><span class="cbk">${cblkName(c.block)}</span></p><p class="ct">${esc(c.text)}</p></div></div>`;
+  const comItem = (c) => { const blk = c.block || '', lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
   function comForm(t) {
     const k = `ui.draft.aside_${t.id}`;
     const by = `<span class="asme">${esc(ME)}として書き込み</span>`;
@@ -1620,7 +1671,7 @@ ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必�
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
 <div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) || num(m.solo) || num(m.assist) ? `<div><span>今週の出勤日数</span><b>${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</b><small class="mut">今週ベース</small></div>` : ''}${num(m.winDays) ? `<div><span>獲得日率（今週）</span><b>${num(m.wkWorked) && m.wkWorked ? (int(m.winDays) / int(m.wkWorked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</small></div>` : ''}${soloOf(m) != null || assistOver(m) ? `<div><span>単独</span><b>${soloOf(m) != null ? `${soloOf(m)}件` : '未算出'}</b>${assistOver(m) ? '<small class="mut">上司サポートが超過</small>' : soloOf(m) != null && num(m.wkWorked) && m.wkWorked ? `<small class="mut">単独生産性 ${(soloOf(m) / int(m.wkWorked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>上司サポートあり</span><b>${int(m.assist)}件</b>${num(m.wkWorked) && m.wkWorked ? `<small class="mut">サポートあり生産性 ${(int(m.assist) / int(m.wkWorked)).toFixed(2)}</small>` : ''}${(soloOf(m) != null && (int(m.assist) > soloOf(m) || (soloOf(m) === 0 && int(m.assist) > 0))) ? '<small class="dep">サポート依存に注意</small>' : ''}</div>` : ''}</div>
 <section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
-${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策とMTGメモ</span></div>') : ''}
+${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策</span></div>') : ''}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
 <section class="sec"><div class="sh"><h3>この週の約束と振り返り</h3><span class="mut sm">実行状況と効果検証は翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週の約束はありません。</p>'}</div></section>
 ${r.refl && Object.values(r.refl).some(Boolean) ? reflSec(t, sel, { ro: 1 }) : ''}
@@ -2181,9 +2232,27 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
       GADD = false;
       (S.ui.openGroups = S.ui.openGroups || {})[k + ':' + nm] = 1;
-      boxSaveSide(); toast('「' + nm + '」の箱を追加しました');
+      boxSaveSide(); const nb = root.querySelector('.plist .pgx[data-drop="' + CSS.escape(nm) + '"]'); if (nb && nb.scrollIntoView) nb.scrollIntoView({ block: 'nearest' }); toast('「' + nm + '」の箱を追加しました');
     },
     gTog(el) { const k = el.dataset.g, o = (S.ui.openGroups = S.ui.openGroups || {}); if (o[k]) delete o[k]; else o[k] = 1; save(); render(); },
+    memoJump(el) {
+      const k = el.dataset.k || '';
+      if (!k) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      const map = { num: 'numedp', last: 'lastsec', ana: 'anasec', share: 'sharesec', refl: 'reflsec', prom: 'promsec', rec: 'recsec' };
+      const go = () => {
+        const sid = map[k] || '';
+        let t = sid ? document.getElementById(sid) : null;
+        if (!t && k === 'num') t = document.querySelector('.numh, .numsec');
+        if (!t) { toast('この欄はいま表示されていません'); return; }
+        let d = t.closest && t.closest('details');
+        while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); }
+        t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+        setTimeout(() => t.classList.remove('flash'), 2500);
+      };
+      if (tab !== 'now' && vtid) { location.hash = hp(vtid, 'now'); setTimeout(go, 80); }
+      else go();
+    },
     recJump() { const e = document.getElementById('recsec'); if (e) e.scrollIntoView({ block: 'start' }); },
     recIv(el) { S.ui.recIv = el.dataset.v || ''; save(); refreshRec(); },
     recAdd(el) {
