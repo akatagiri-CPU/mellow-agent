@@ -1136,7 +1136,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   /** 契約できた日の日別の件数。hitCounts が無い以前の記録は、選んだ日を各1件として扱う */
   const hitCnt = (m) => { const o = {}, hc = (m && m.hitCounts) || {}; ((m && Array.isArray(m.hitDays)) ? m.hitDays : []).forEach((d) => { const n = int(hc[d]); o[d] = n >= 1 ? n : 1; }); return o; };
   const hitSum = (c) => Object.values(c).reduce((a, n) => a + n, 0);
-  // 月間目標と基準の一覧と、実績のカード：保存で描き直したあとも、次に選んだ欄へ移る
+  // 月間目標と基準の一覧と、実績の見出し：保存で描き直したあとも、次に選んだ欄へ移る
   let TLN = null;
   const tlNext = (i) => { TLN = i && i.matches && i.matches('.tl input,#mvsec input') ? { at: Date.now(), l: i.getAttribute('aria-label') } : null; };
   root.addEventListener('pointerdown', (e) => tlNext(e.target), true);
@@ -1906,7 +1906,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (!e) return `<span class="mvpl off">${(S.master.mvQueue || []).some((x) => x.tid === t.id) ? 'MV日報から取得待ち' : 'MV日報の実績は未取得'}</span>`;
     return !at ? '<span class="mvpl off">MV日報の見本データ</span>' : `<span class="mvpl"><b>MV日報から自動取得済み</b>${fmtTs(at)} 時点</span>`;
   }
-  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, w)), std: stdOf(t.id, w), note: !endOf(t.id) && planOf(metP(t.id, w)) == null ? '<p class="mvneed">予定稼働日数が未入力です（上の黄色い欄に入力）</p>' : '', tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
+  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, w)), std: stdOf(t.id, w), tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);
