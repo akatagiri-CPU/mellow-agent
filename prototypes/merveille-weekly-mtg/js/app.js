@@ -2018,10 +2018,10 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     return !at ? '<span class="mvpl off">MV日報の見本データ</span>' : `<span class="mvpl"><b>MV日報から自動取得済み</b>${fmtTs(at)} 時点</span>`;
   }
   const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
-  /** サポートありの手入力（稼働・商談・獲得。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
+  /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);
-    if (!t || endOf(tid) || !['work', 'talk', 'wins'].includes(k)) return;
+    if (!t || endOf(tid) || !['wins'].includes(k)) return;
     const raw = nfkc(el.value).trim(), n = raw === '' ? null : Number(raw);
     if (n != null && (!Number.isInteger(n) || n < 0 || n > LIM.num)) { el.classList.add('bad'); toast('サポートありは0以上の整数で入れてください（例：3）'); return; }
     el.classList.remove('bad'); el.value = n == null ? '' : String(n);

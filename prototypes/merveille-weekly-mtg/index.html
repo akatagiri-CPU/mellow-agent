@@ -1103,8 +1103,9 @@ html.noscroll{overflow:hidden}
 .mph,.mpr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) 84px;gap:8px;align-items:center;padding:4px 0}.mph{font-size:12px;color:var(--mut)}.mpr{border-top:1px solid var(--line)}
 /* サポートあり：欄の幅が足りるときは1行、足りないときは入力と自動計算の2行に分ける */
 .sec.mv{container-type:inline-size}
-@container (max-width:779px){.spr{flex-wrap:wrap;gap:5px 16px}.spr>.spa{flex:1 1 100%;border-left:0;border-top:1px dashed #c4e2d1;padding:5px 0 0;gap:0 16px}}
-@container (min-width:780px) and (max-width:879px){.spr{gap:5px;padding:5px 7px;font-size:11.5px;letter-spacing:-.03em}.spi{gap:5px}.spi label{gap:2px}.spi input{width:26px}.spa{flex-wrap:nowrap;gap:0 6px;padding-left:6px}}
+@container (max-width:699px){.spr{flex-wrap:wrap;gap:5px 16px}.spr>.spa{flex:1 1 100%;border-left:0;border-top:1px dashed #c4e2d1;padding:5px 0 0;gap:0 16px}}
+@container (min-width:700px) and (max-width:779px){.spr{gap:10px;padding:5px 9px;font-size:11.5px}.spi input{width:36px}.spa{flex-wrap:nowrap;gap:0 9px;padding-left:10px}}
+@container (min-width:780px) and (max-width:879px){.spr{gap:12px;font-size:12px}.spa{flex-wrap:nowrap;gap:0 11px;padding-left:12px}}
 /* 次の一手は1行。閉じておく欄 */
 .gtop{margin-bottom:10px}.gtop .guide{margin:0}.gtop .wst{margin:6px 0 0}.gline{display:flex;align-items:center;gap:10px}.gline .gl1{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gline .btn{margin:0}
 .guide{position:relative}.cmp>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;min-height:34px;padding:3px 10px;font-size:13px}.cmp>summary::-webkit-details-marker{display:none}
@@ -1147,7 +1148,6 @@ html.noscroll{overflow:hidden}
   .modal.mvbigm{padding:0}.mvm{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:8px}.mvmh{flex-wrap:wrap}.mvmh h2{flex-basis:100%}
   .mph{display:none}.mpr{grid-template-columns:minmax(0,1fr) auto}.mpr input{grid-column:1/-1;min-height:44px;font-size:16px}.mpr b{grid-row:1}.mpr span{grid-row:1;grid-column:2}
 }
-@media (max-width:380px){.spi{gap:4px}.spi label{gap:3px}.spi input{width:34px}}
 </style>
 </head>
 <body>

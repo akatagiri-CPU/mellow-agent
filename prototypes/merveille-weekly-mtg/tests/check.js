@@ -1696,9 +1696,13 @@ async function weekReport(b, width) {
     const d = document.createElement('div'); d.innerHTML = N.section({ o, sup: { work: 4, talk: 12, wins: 3 }, tid: 'x', tag: '' });
     const past = N.calc({ month: '2026-12', week: '2026-12-07', entry: { asOf: '2026-12-23', days, sum }, rows: N.rowsOf({ days }, '2026-12'), target: 20 });
     const none = N.calc({ month: '2026-12', week: '2026-12-21', entry: null, rows: [], target: null });
-    return { s: N.support(o, { work: 4, wins: 3 }), t: d.textContent.replace(/\s+/g, ' '), past: [past.work, past.wins, past.visits], none: [none.work, none.wins, none.prod], over: N.support(o, { wins: 11 }).err };
+    const o17 = N.calc({ month: '2026-12', week: '2026-12-21', entry: { asOf: '2026-12-23', days: [], sum: { work: 17, wins: 10 } }, rows: [], target: 20 });
+    return { s: N.support(o17, { wins: 3 }), old: N.support(o17, { work: 30, talk: 99, wins: 3 }), zero: N.support(Object.assign({}, o17, { work: 0 }), { wins: 3 }), blank: N.support(Object.assign({}, o17, { work: null }), { wins: 3 }), t: d.textContent.replace(/\s+/g, ' '), past: [past.work, past.wins, past.visits], none: [none.work, none.wins, none.prod], over: N.support(o, { wins: 11 }).err };
   });
-  ok('サポートありの自動計算（単独獲得7件・単独率70%・単独生産性0.41・サポート生産性0.75）', calc.s.solo === 7 && calc.s.ratio === 70 && calc.s.sp === 0.41 && calc.s.ap === 0.75);
+  ok('サポートありの自動計算は全体の稼働日数で割る（17日・10件・サポート3件：単独獲得7件・単独率70%・単独生産性0.41・サポート生産性0.18）', calc.s.solo === 7 && calc.s.ratio === 70 && calc.s.sp === 0.41 && calc.s.ap === 0.18);
+  ok('以前の稼働・商談が残っていてもエラーにせず、同じ結果になる', JSON.stringify(calc.old) === JSON.stringify(calc.s));
+  ok('全体の稼働日数が0か未取得なら、生産性だけ未算出', [calc.zero, calc.blank].every((x) => x.solo === 7 && x.ratio === 70 && x.sp === null && x.ap === null));
+  ok('サポートありの入力欄は獲得の1つだけ', (await pg.locator('.spr input').count()) === 1 && (await pg.locator('.spr [data-sup="wins"]').count()) === 1);
   ok('転換率・合算予実・1日目標目安がイメージの数字と合う', ['25.13%', '34.98%', '15.49%', '9.15%', '20.45%', '3.85%', '合算予実 14件', '残獲得 10件', '訪問 404回 / 総対面 102回 / 主権対面 36回 / 商談 9件 / 契約 2件'].every((x) => calc.t.includes(x)));
   ok('前の週を見るときは、その週までの日別だけで計算する。無い数字は0にしない', calc.past.join() === '13,10,' && calc.none.every((x) => x === null) && calc.over.includes('超えています'));
   // 廃止した取り込みと、左上の表示
@@ -1708,15 +1712,15 @@ async function weekReport(b, width) {
   ok('主要数値が8枚、1段の横並び', await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp')]; return a.length === 8 && a.every((e) => e.offsetTop === a[0].offsetTop); }) && (await pg.locator('.kp span').allInnerTexts()).join() === '稼働日数,獲得合計,月間生産性,訪問,総対面,主権対面,商談（内/外）,契約（内/外）');
   ok('主要数値と入力欄が枠からはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.kp b, .kp small, .kp span')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') && document.querySelector('.spr').scrollWidth <= document.querySelector('.spr').clientWidth + 1));
   const put = async (k, v) => { await pg.fill(`[data-sup="${k}"]`, v); await H.blur(); };
-  await put('work', '2'); await put('talk', '5'); await put('wins', '1');
+  await put('wins', '1');
   const auto = one(await pg.locator('#supauto').innerText());
-  ok(`入力すると横に自動計算が出る（${auto}）`, /単独獲得 \d+件 単独率 \d+% 単独生産性 \d\.\d\d サポート生産性 0\.50/.test(auto));
+  ok(`入力すると横に自動計算が出る（${auto}）`, /単独獲得 \d+件 単独率 \d+% 単独生産性 \d\.\d\d サポート生産性 \d\.\d\d/.test(auto));
   const row = await pg.evaluate(() => { const r = (e) => e.getBoundingClientRect(), p = document.querySelector('.spr'), l = r(p.querySelector('.spl')), i = r(p.querySelector('.spi')), a = [...p.querySelectorAll('.spa > span')].map(r); return { w: l.width, one: Math.abs((l.top + l.bottom) / 2 - (i.top + i.bottom) / 2) < 3, line: a.every((x) => Math.abs(x.top - a[0].top) < 2), in: a.every((x) => x.right <= r(p).right) }; });
-  ok(`「自動計算」が見え、${width === 1440 ? '入力欄と同じ1行' : '入力欄の下'}に枠内で並ぶ`, row.w > 30 && row.in && row.one === (width === 1440) && (mobile || row.line));
-  await put('talk', '1.5');
-  ok('小数は保存せず、直し方を出す', (await pg.locator('#toast').innerText()).includes('整数') && (await pg.locator('[data-sup="talk"]').getAttribute('class')) === 'bad');
+  ok(`「自動計算」が見え、${mobile ? '入力欄の下' : '入力欄と同じ1行'}に枠内で並ぶ`, row.w > 30 && row.in && row.one === !mobile && (mobile || row.line));
+  await put('wins', '1.5');
+  ok('小数は保存せず、直し方を出す', (await pg.locator('#toast').innerText()).includes('整数') && (await pg.locator('[data-sup="wins"]').getAttribute('class')) === 'bad');
   await pg.reload(); await H.w(300);
-  ok('入力は再読み込み後も残る', (await pg.inputValue('[data-sup="work"]')) === '2' && (await pg.inputValue('[data-sup="talk"]')) === '5');
+  ok('入力は再読み込み後も残る', (await pg.inputValue('[data-sup="wins"]')) === '1' && one(await pg.locator('#supauto').innerText()) === auto);
   await put('wins', '99');
   ok('獲得合計を超える数は計算せずに知らせる', (await pg.locator('#supauto').innerText()).includes('超えています'));
   await put('wins', '1');

@@ -58,16 +58,15 @@
     return o;
   }
 
-  /** サポートあり（手入力）からの自動計算。食い違う数のときは計算せずに理由を出す */
+  /** サポートありの獲得（手入力）からの自動計算。生産性はどちらも全体の稼働日数で割る。食い違う数のときは計算せずに理由を出す */
   function support(o, sup) {
-    const s = sup || {}, work = val(s.work), wins = val(s.wins);
+    const wins = val((sup || {}).wins);
     if (num(wins) && num(o.wins) && wins > o.wins) return { err: `獲得${wins}件が、獲得合計${o.wins}件を超えています` };
-    if (num(work) && num(o.work) && work > o.work) return { err: `稼働${work}日が、稼働日数${o.work}日を超えています` };
     const solo = num(wins) && num(o.wins) ? o.wins - wins : null;
-    return { solo, ratio: num(solo) && o.wins > 0 ? Math.round((solo / o.wins) * 100) : null, sp: num(solo) && num(work) && num(o.work) ? rate(solo, o.work - work) : null, ap: num(wins) ? rate(wins, work) : null };
+    return { solo, ratio: num(solo) && o.wins > 0 ? Math.round((solo / o.wins) * 100) : null, sp: num(solo) && num(o.work) ? rate(solo, o.work) : null, ap: num(wins) && num(o.work) ? rate(wins, o.work) : null };
   }
   function supportHtml(o, sup) {
-    const x = support(o, sup), na = '<span class="na" title="サポートありの数字を入れると計算します">-</span>';
+    const x = support(o, sup), na = '<span class="na" title="サポートありの獲得を入れると計算します">-</span>';
     if (x.err) return `<span class="sperr">${esc(x.err)}</span>`;
     return `<span class="spl">自動計算</span><span>単独獲得 <b>${num(x.solo) ? x.solo + '件' : na}</b></span><span>単独率 <b>${num(x.ratio) ? x.ratio + '%' : na}</b></span><span>単独生産性 <b>${num(x.sp) ? x.sp.toFixed(2) : na}</b></span><span>サポート生産性 <b>${num(x.ap) ? x.ap.toFixed(2) : na}</b></span>`;
   }
@@ -110,7 +109,7 @@
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
     return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3>${x.tag}</div><div class="kpis">${kpi}</div>
-<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('work', '稼働', '日')}${inp('talk', '商談', '件')}${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>
+<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>
 <div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
 ${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}</section>`;
   }
