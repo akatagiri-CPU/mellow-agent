@@ -492,7 +492,7 @@
     // 1人ずつのカード：氏名・配属・差、5項目の進み具合、次にやること、主担当と期限
     const row = (x) => {
       const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), dp = String(x.t.dept || '').trim();
-      return `<a draggable="true" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" data-q="${esc((x.t.name + ' ' + mainOf(x.t)).toLowerCase())}"><span class="pl1">${av(x.t.name, 'sm')}<span class="nb"><span class="nm">${esc(x.t.name)}</span>${st ? `<span class="fk ${st[0]}" title="今週の状態">${st[1]}</span>` : ''}</span>${dp ? `<span class="dtag">${esc(dp)}</span>` : ''}<i class="dot ${x.c}" title="${CLS[x.c]}"></i><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2"><span class="pbar5" aria-hidden="true"><i style="width:${g5.done * 20}%"></i></span><span class="pn5">${g5.done}/5</span></span><span class="pl3">${esc(g5.side)}</span><span class="pl4"><span class="po">主担当 ${mainOf(x.t) ? `<span class="mn" title="主担当">${esc(mainOf(x.t))}</span>` : '未設定'}</span><span class="pdue ${du.cls}" title="面談日 ${du.txt}">${du.cls === 'ok' ? '' : `<span class="pdd">面談 ${du.txt}</span>`}<span class="pdl">${esc(du.side)}</span></span></span></a>`;
+      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" data-q="${esc((x.t.name + ' ' + mainOf(x.t)).toLowerCase())}"><span class="pl1">${av(x.t.name, 'sm')}<span class="nb"><span class="nm">${esc(x.t.name)}</span>${st ? `<span class="fk ${st[0]}" title="今週の状態">${st[1]}</span>` : ''}</span>${dp ? `<span class="dtag">${esc(dp)}</span>` : ''}<i class="dot ${x.c}" title="${CLS[x.c]}"></i><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2"><span class="pbar5" aria-hidden="true"><i style="width:${g5.done * 20}%"></i></span><span class="pn5">${g5.done}/5</span></span><span class="pl3">${esc(g5.side)}</span><span class="pl4"><span class="po">主担当 ${mainOf(x.t) ? `<span class="mn" title="主担当">${esc(mainOf(x.t))}</span>` : '未設定'}</span><span class="pdue ${du.cls}" title="面談日 ${du.txt}">${du.cls === 'ok' ? '' : `<span class="pdd">面談 ${du.txt}</span>`}<span class="pdl">${esc(du.side)}</span></span></span></a>`;
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nEnd = Object.keys(S.master.ended).length;
@@ -604,85 +604,116 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
   }
   let GDRAG = null, GJUST = 0;
   const elOf = (n) => (n && (n.nodeType === 1 ? n : n.parentElement)) || null;
-  const hasDragTid = (e) => {
-    if (GDRAG) return true;
-    const ts = e.dataTransfer && e.dataTransfer.types;
-    if (!ts) return false;
-    return Array.from(ts).some((t) => t === 'application/x-merveille-trainee' || t === 'text/plain');
-  };
-  const readDragTid = (e) => {
-    if (GDRAG) return GDRAG;
-    try {
-      const c = e.dataTransfer && e.dataTransfer.getData('application/x-merveille-trainee');
-      if (c) return String(c).trim();
-      const p = e.dataTransfer && e.dataTransfer.getData('text/plain');
-      if (p && String(p).startsWith('trainee:')) return String(p).slice(8).trim();
-    } catch (x) { /* getData が使えない環境 */ }
-    return '';
-  };
-  const dropBox = (e) => {
-    const t = elOf(e.target);
-    let x = t && t.closest ? t.closest('.plist .pgx[data-drop]') : null;
-    if (!x && typeof document.elementFromPoint === 'function' && (e.clientX || e.clientY)) {
-      const p = elOf(document.elementFromPoint(e.clientX, e.clientY));
-      x = p && p.closest ? p.closest('.plist .pgx[data-drop]') : null;
-    }
-    return x && !x.hidden ? x : null;
-  };
-  const autoScrollList = (e) => {
+  let GP = null; // { tid, name, x0, y0, cx, cy, active, ghost, over, timer, pointerId, el }
+  const clearDropH = () => root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph'));
+  const findDropAt = (x, y) => {
     const pl = root.querySelector('.plist');
-    if (!pl || !e.clientY) return;
+    if (!pl) return null;
+    const pr = pl.getBoundingClientRect();
+    // 1. カーソル直下の要素から探す（左リストの中にあるとき）
+    if (x >= pr.left - 12 && x <= pr.right + 12 && y >= pr.top - 4 && y <= pr.bottom + 4 && typeof document.elementFromPoint === 'function') {
+      const hit = elOf(document.elementFromPoint(x, y));
+      const bx = hit && hit.closest ? hit.closest('.plist .pgx[data-drop]') : null;
+      if (bx && !bx.hidden && pl.contains(bx)) return bx;
+    }
+    // 2. 箱と箱のわずかな隙間や見出しテキスト上でも確実に拾う
+    if (x >= pr.left - 20 && x <= pr.right + 20 && y >= pr.top && y <= pr.bottom) {
+      let best = null, bestDist = 9999;
+      pl.querySelectorAll('.pgx[data-drop]').forEach((bx) => {
+        if (bx.hidden) return;
+        const r = bx.getBoundingClientRect();
+        if (r.height <= 0 || r.bottom < pr.top || r.top > pr.bottom) return;
+        if (y >= r.top && y <= r.bottom) { best = bx; bestDist = 0; }
+        else { const d = Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom)); if (d < 8 && d < bestDist) { best = bx; bestDist = d; } }
+      });
+      if (best) return best;
+    }
+    return null;
+  };
+  const updateGpScroll = () => {
+    if (!GP || !GP.active) return;
+    const pl = root.querySelector('.plist');
+    if (!pl) return;
     const r = pl.getBoundingClientRect();
-    if (e.clientX < r.left - 24 || e.clientX > r.right + 24) return;
-    const edge = 44;
-    if (e.clientY >= r.top && e.clientY < r.top + edge) pl.scrollTop -= 14;
-    else if (e.clientY <= r.bottom && e.clientY > r.bottom - edge) pl.scrollTop += 14;
+    if (GP.cx < r.left - 48 || GP.cx > r.right + 48) return;
+    const edge = 56;
+    let dy = 0;
+    if (GP.cy < r.top + edge) dy = GP.cy < r.top ? -22 : -Math.max(6, Math.round((r.top + edge - GP.cy) / 3));
+    else if (GP.cy > r.bottom - edge) dy = GP.cy > r.bottom ? 22 : Math.max(6, Math.round((GP.cy - (r.bottom - edge)) / 3));
+    if (dy) {
+      const prev = pl.scrollTop;
+      pl.scrollTop += dy;
+      if (pl.scrollTop !== prev) updateGpOver();
+    }
   };
-  const markDrop = (e) => {
-    if (!hasDragTid(e)) return;
-    autoScrollList(e);
-    const x = dropBox(e);
-    root.querySelectorAll('.plist .pgx.droph').forEach((y) => { if (y !== x) y.classList.remove('droph'); });
-    if (!x) return;
-    e.preventDefault();
-    try { e.dataTransfer.dropEffect = 'move'; } catch (y) { /* dropEffect が使えない環境 */ }
-    x.classList.add('droph');
+  const updateGpOver = () => {
+    if (!GP || !GP.active) return;
+    const x = findDropAt(GP.cx, GP.cy);
+    if (x !== GP.over) {
+      clearDropH();
+      GP.over = x;
+      if (x) x.classList.add('droph');
+    }
   };
-  root.addEventListener('dragstart', (e) => {
+  const endGp = (commit) => {
+    if (!GP) return;
+    const g = GP; GP = null; GDRAG = null;
+    if (g.timer) clearInterval(g.timer);
+    if (g.ghost) g.ghost.remove();
+    if (g.el) g.el.classList.remove('dragging');
+    document.body.classList.remove('pdragging');
+    clearDropH();
+    if (g.active) {
+      GJUST = Date.now();
+      if (commit && g.over) {
+        const k = g.over.dataset.bk === 'main' ? 'main' : 'dept';
+        const v = g.over.dataset.drop || '';
+        setTimeout(() => gMovePerson(g.tid, k, v), 0);
+      }
+    }
+  };
+  root.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || GREN) return;
     const t = elOf(e.target);
     const a = t && t.closest ? t.closest('.plist .pp[data-tid]') : null;
-    if (!a || GREN) return;
-    GDRAG = a.dataset.tid; GJUST = 0;
-    a.classList.add('dragging');
-    try {
-      e.dataTransfer.setData('application/x-merveille-trainee', GDRAG);
-      e.dataTransfer.setData('text/plain', 'trainee:' + GDRAG);
-      e.dataTransfer.effectAllowed = 'move';
-    } catch (x) { /* setData が使えない環境 */ }
+    if (!a) return;
+    // すでに別ドラッグがあれば片付ける
+    if (GP) endGp(false);
+    const nm = ((a.querySelector('.nm') && a.querySelector('.nm').textContent) || '').trim() || 'この人';
+    GP = { tid: a.dataset.tid, name: nm, x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, active: false, ghost: null, over: null, timer: null, pointerId: e.pointerId, el: a };
   });
-  root.addEventListener('dragenter', markDrop);
-  root.addEventListener('dragover', markDrop);
-  root.addEventListener('dragleave', (e) => {
-    const t = elOf(e.target);
-    const x = t && t.closest ? t.closest('.plist .pgx.droph') : null;
-    if (x && !(e.relatedTarget && x.contains(elOf(e.relatedTarget)))) x.classList.remove('droph');
-  });
-  root.addEventListener('drop', (e) => {
-    const tid = readDragTid(e);
-    const x = dropBox(e);
-    root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph'));
-    root.querySelectorAll('.plist .pp.dragging').forEach((y) => y.classList.remove('dragging'));
-    if (!tid || !x) return;
+  window.addEventListener('pointermove', (e) => {
+    if (!GP || e.pointerId !== GP.pointerId) return;
+    GP.cx = e.clientX; GP.cy = e.clientY;
+    if (!GP.active) {
+      if (Math.hypot(e.clientX - GP.x0, e.clientY - GP.y0) < 6) return;
+      GP.active = true; GDRAG = GP.tid;
+      GP.el.classList.add('dragging');
+      document.body.classList.add('pdragging');
+      const gh = document.createElement('div');
+      gh.className = 'pghost';
+      gh.textContent = GP.name + ' を移動中';
+      document.body.appendChild(gh);
+      GP.ghost = gh;
+      GP.timer = setInterval(updateGpScroll, 30);
+    }
     e.preventDefault();
-    e.stopPropagation();
-    const k = x.dataset.bk === 'main' ? 'main' : 'dept', v = x.dataset.drop || '';
-    GDRAG = null; GJUST = Date.now();
-    // ブラウザのドロップ終了処理を邪魔しないよう次のタイミングで再描画する
-    setTimeout(() => gMovePerson(tid, k, v), 0);
+    if (GP.ghost) { GP.ghost.style.left = (GP.cx + 12) + 'px'; GP.ghost.style.top = (GP.cy - 14) + 'px'; }
+    updateGpScroll();
+    updateGpOver();
+  }, { passive: false });
+  window.addEventListener('pointerup', (e) => {
+    if (!GP || e.pointerId !== GP.pointerId) return;
+    GP.cx = e.clientX; GP.cy = e.clientY;
+    if (GP.active) updateGpOver();
+    endGp(true);
   });
-  root.addEventListener('dragend', () => { setTimeout(() => { GDRAG = null; }, 0); GJUST = Date.now(); root.querySelectorAll('.plist .pgx.droph').forEach((y) => y.classList.remove('droph')); root.querySelectorAll('.plist .pp.dragging').forEach((y) => y.classList.remove('dragging')); });
+  window.addEventListener('pointercancel', (e) => { if (GP && e.pointerId === GP.pointerId) endGp(false); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && GP && GP.active) endGp(false); });
+  // ブラウザ標準のリンクドラッグで邪魔されないようにする
+  root.addEventListener('dragstart', (e) => { const t = elOf(e.target); if (t && t.closest && t.closest('.plist .pp[data-tid]')) e.preventDefault(); });
   // ドラッグのあとに続くクリックで、その人が開いたり箱が開閉したりしないようにする
-  root.addEventListener('click', (e) => { const t = elOf(e.target); if (GJUST && Date.now() - GJUST < 300 && t && t.closest && t.closest('.plist .pp, .plist .pgx .gh')) { e.preventDefault(); e.stopPropagation(); GJUST = 0; } }, true);
+  root.addEventListener('click', (e) => { const t = elOf(e.target); if (GJUST && Date.now() - GJUST < 400 && t && t.closest && t.closest('.plist .pp, .plist .pgx .gh')) { e.preventDefault(); e.stopPropagation(); GJUST = 0; } }, true);
   root.addEventListener('keydown', (e) => {
     const i = e.target.closest && e.target.closest('.grin');
     if (i) {

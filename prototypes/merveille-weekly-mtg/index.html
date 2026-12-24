@@ -1047,9 +1047,11 @@ span.ce.note{white-space:normal}
 .gbt.grinw{cursor:default;padding-top:5px;padding-bottom:5px}
 .gbt.grinw:hover{background:none}
 .grin{flex:1 1 auto;min-width:0;height:28px;border:1px solid #7d8fb3;border-radius:6px;padding:0 6px;font:inherit;font-size:13px;font-weight:700;color:var(--ink);background:#fff;box-shadow:0 0 0 3px #eef1f7;outline:none}
-.plist .pp[draggable="true"]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-user-drag:element}
-.plist .pp[draggable="true"]:active{cursor:grabbing}
-.plist .pp.dragging{opacity:.45}
+.plist .pp[data-tid]{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;touch-action:pan-y}
+.plist .pp[data-tid]:active{cursor:grabbing}
+.plist .pp.dragging{opacity:.4;outline:2px dashed #7aa2e3;outline-offset:-2px}
+body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+.pghost{position:fixed;z-index:9999;pointer-events:none;background:#1d4e89;color:#fff;font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;box-shadow:0 8px 24px rgba(15,35,65,.28);white-space:nowrap;transform:translateZ(0)}
 .plist .pgx.droph{border-color:#3b6fd8;border-style:dashed;background:#eef4ff;box-shadow:0 0 0 2px #c9dbfb}
 .plist .pgx.droph .gbt,.plist .pgx.droph .gtog,.plist .pgx.droph .gcbtn,.plist .pgx.droph .glbtn{background:#eef4ff}
 .plist .pgx.droph .gbempty{color:#234ea3;font-weight:600}
