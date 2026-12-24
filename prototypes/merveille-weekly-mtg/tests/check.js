@@ -1711,6 +1711,8 @@ async function weekReport(b, width) {
   await put('work', '2'); await put('talk', '5'); await put('wins', '1');
   const auto = one(await pg.locator('#supauto').innerText());
   ok(`入力すると横に自動計算が出る（${auto}）`, /単独獲得 \d+件 単独率 \d+% 単独生産性 \d\.\d\d サポート生産性 0\.50/.test(auto));
+  const row = await pg.evaluate(() => { const r = (e) => e.getBoundingClientRect(), p = document.querySelector('.spr'), l = r(p.querySelector('.spl')), i = r(p.querySelector('.spi')), a = [...p.querySelectorAll('.spa > span')].map(r); return { w: l.width, one: Math.abs((l.top + l.bottom) / 2 - (i.top + i.bottom) / 2) < 3, line: a.every((x) => Math.abs(x.top - a[0].top) < 2), in: a.every((x) => x.right <= r(p).right) }; });
+  ok(`「自動計算」が見え、${width === 1440 ? '入力欄と同じ1行' : '入力欄の下'}に枠内で並ぶ`, row.w > 30 && row.in && row.one === (width === 1440) && (mobile || row.line));
   await put('talk', '1.5');
   ok('小数は保存せず、直し方を出す', (await pg.locator('#toast').innerText()).includes('整数') && (await pg.locator('[data-sup="talk"]').getAttribute('class')) === 'bad');
   await pg.reload(); await H.w(300);
@@ -1746,7 +1748,10 @@ async function weekReport(b, width) {
   if (!mobile) {
     const box = await pg.evaluate(() => ({ last: document.querySelector('#lastsec').getBoundingClientRect().top + scrollY, a: document.querySelector('#anasec').getBoundingClientRect().top, r: document.querySelector('#reflsec').getBoundingClientRect().top, all: document.documentElement.scrollHeight }));
     ok(`課題・解決策と振り返りが横に並び、週報が短く収まる（全体 ${box.all}px、先週の約束まで ${Math.round(box.last)}px）`, Math.abs(box.a - box.r) < 2 && box.all <= 2100 && box.last <= 860);
-  } else ok(`スマホの上部が200px以下（${await pg.evaluate(() => Math.round(document.querySelector('.side').offsetHeight))}px）、ログアウトと重ならない`, await pg.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), a = r('.sfoot .lo'), c = r('.sfoot .rst'); return document.querySelector('.side').offsetHeight <= 200 && c.right <= a.left + 1; }));
+  } else ok(`スマホの上部が200px以下（${await pg.evaluate(() => Math.round(document.querySelector('.side').offsetHeight))}px）、絞り込み・保存の状態・ログアウト・メールアドレスが切れず重ならない`, await pg.evaluate(() => {
+    const q = (s) => document.querySelector('.side ' + s), r = (s) => q(s).getBoundingClientRect(), f = q('.mfil'), y = q('.sync');
+    return q('.addrow').parentElement.offsetHeight <= 200 && f.scrollWidth <= f.clientWidth + 1 && y.scrollWidth <= y.clientWidth + 1 && y.textContent.includes('保存済み') && r('.mfil').right <= r('.sync').left && r('.sync').right <= r('.lo').left && r('.lo').right <= innerWidth && r('.em').right + 8 <= r('.snav a').left;
+  }));
   // 氏名紐付け
   const mp = async () => { await pg.click('.side [data-a="mvMap"]'); await H.w(); };
   await mp();
