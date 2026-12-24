@@ -337,3 +337,80 @@ test('氏名だけで自動照合：氏名紐付けにも対応表にも無い�
   assert.deepEqual(r3.results.map((x) => [x.tid, x.personId]), [['b1', 'q2']]);
   assert.deepEqual(mergePeople([], s).map((p) => [p.tid, p.auto]), [['b1', true], ['b2', true]]);
 });
+
+/* ---------- 月間目標の自動反映・即時取得・最終更新 ---------- */
+const TK = 'a1|2026-12';
+const QENV = { ...env, QUEUE_ONLY: '1' };
+const queued = (...tids) => { const s = state(); s.master.mvQueue = tids.map((tid) => ({ tid, at: '2026-12-17T06:58' })); return s; };
+const months = (a) => a.calls.filter((c) => c.url.pathname.endsWith('monthly')).map((c) => c.url.searchParams.get('personId'));
+test('月間目標：sales_target が空なら日別の計画の合計を使う。どちらも無ければ入れない', () => {
+  const p = periodOf('2026-12-17'), t = (m, f = fields) => buildValues({ '2026-12': m }, f, p).target;
+  const days = [{ ...day('2026-12-14', 1, 2), plan: 1.5 }, { ...day('2026-12-15', 1, 0), plan: null }, { ...day('2026-12-16', 1, 1), plan: 2 }, { ...day('2026-12-28', 0, 0), plan: 9 }];
+  assert.equal(t(monthly({ days, sales_target: null })), 13); // 月末までの計画を足して四捨五入
+  assert.equal(t(monthly({ days, sales_target: 20 })), 20);
+  assert.equal(t(monthly({ sales_target: '' })), null);
+  const f = structuredClone(fields); f.day.plan = 'm_p';
+  assert.equal(t(monthly({ days: days.map((d) => ({ ...d, m_p: 3 })), sales_target: null }), f), 12);
+});
+test('月間目標：初期値15件は上書きし、手で直した印・15以外の値・前回の値を守り分ける', async () => {
+  const at = async (cur, { man, last } = {}) => {
+    const s = state(); if (cur !== undefined) s.master.targets[TK] = cur;
+    if (man) s.master.targetManual = { [TK]: true }; if (last != null) s.master.mvSync = { targets: { [TK]: last } };
+    const db = mockStore(s), m = monthly({ sales_target: 24 }); await go({ store: db, fetchImpl: mockApi((u) => (u.pathname.endsWith('monthly') ? reply(m) : null)).f });
+    return db.doc.master.targets[TK];
+  };
+  assert.deepEqual([await at(undefined), await at(null), await at(15), await at(12, { last: 12 })], [24, 24, 24, 24]);
+  assert.deepEqual([await at(15, { man: true }), await at(18), await at(18, { last: 12 }), await at(12, { last: 12, man: true })], [15, 18, 18, 12]);
+});
+test('最終更新：数値だけが変わり日別明細が同じでも、集計した日時を今にする', () => {
+  const s = state(), p = periodOf('2026-12-17'), later = new Date(NOW.getTime() + 36e5);
+  s.master.mvSync = { at: '2026-12-17T07:00' };
+  assert.ok(applyValues(s, 'a1', p, { values: { cum: 7 }, target: 20 }, later).changed.length); assert.equal(s.master.mvSync.at, '2026-12-17T08:00');
+  applyValues(s, 'a1', p, { values: { cum: 7 }, target: 20 }, new Date(NOW.getTime() + 72e5)); assert.equal(s.master.mvSync.at, '2026-12-17T08:00');
+});
+test('即時取得：依頼が無ければ MV日報に接続せず、書き込まずに正常終了する。認証情報が無くてもよい', async () => {
+  for (const s of [state(), queued()]) {
+    const a = mockApi(), db = mockStore(s), r = await go({ env: { QUEUE_ONLY: '1' }, fetchImpl: a.f, store: db });
+    assert.deepEqual([r.code, a.calls.length, db.writes], [EXIT.ok, 0, 0]);
+  }
+  await assert.rejects(go({ env: QENV }), kind('config'));
+});
+test('即時取得：依頼の人だけを取得して反映し、その依頼だけを消す', async () => {
+  const s = queued('a2'); s.master.mvSync = { allAt: '2026-12-16T07:00' };
+  const a = mockApi(), db = mockStore(s), r = await go({ env: { ...QENV, MV_NIPPO_QUIET_LOGS: '1' }, fetchImpl: a.f, store: db }), M = db.doc.master;
+  assert.deepEqual([r.code, months(a), M.mvQueue], [EXIT.ok, ['p2'], []]);
+  assert.ok(M.metrics['a2|2026-12-14'] && M.mv['a2|2026-12'] && !M.metrics[week]); assert.equal(M.targets['a2|2026-12'], 15);
+  assert.deepEqual([M.mvSync.at, M.mvSync.allAt], ['2026-12-17T07:00', '2026-12-16T07:00']); // 全員分の集計の日時は変えない
+  assert.ok(!r.lines.join().includes('花子'));
+  // 途中で入った依頼は残す
+  const db2 = mockStore(queued('a1')), w = db2.write; let once = true;
+  db2.write = async (n, v) => { if (once) { once = false; db2.doc.master.mvQueue.push({ tid: 'a2', at: '2026-12-17T07:01' }); db2.ver++; return false; } return w(n, v); };
+  await go({ env: QENV, store: db2 }); assert.deepEqual(db2.doc.master.mvQueue, [{ tid: 'a2', at: '2026-12-17T07:01' }]);
+  // 書き込まない確認では依頼を消さない
+  const d = mockStore(queued('a1')); await go({ env: { ...QENV, DRY_RUN: '1' }, store: d }); assert.deepEqual([d.writes, d.doc.master.mvQueue.length], [0, 1]);
+});
+test('即時取得：MV日報に見つからない人と、登録から外れた人の依頼は片付ける', async () => {
+  const s = queued('a2'); s.master.added.a2.name = '架空 未登録'; s.master.mvMap = { a2: { name: '架空 未登録', id: '' } };
+  const a = mockApi(), db = mockStore(s); const r = await go({ env: QENV, fetchImpl: a.f, store: db });
+  assert.deepEqual([r.code, r.skipped.length, months(a), db.doc.master.mvQueue], [EXIT.ok, 1, [], []]);
+  const e = queued('a1', 'zz'); e.master.ended.a1 = { reason: 'quit' }; const b = mockApi(), db2 = mockStore(e);
+  await go({ env: QENV, fetchImpl: b.f, store: db2 }); assert.deepEqual([b.calls.length, db2.doc.master.mvQueue], [0, []]);
+});
+test('即時取得：失敗の知らせは最初の1回だけ。3回で依頼を消し、毎朝の集計に任せる', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mvq-'));
+  try {
+    for (const [st, code] of [[401, EXIT.auth], [500, EXIT.network]]) {
+      const db = mockStore(queued('a1')), msgs = [];
+      const m = () => main({ ...QENV, MV_NIPPO_STATE_FILE: path.join(dir, `${st}-${Math.random()}.json`) }, { config: config(), now: NOW, wait: async () => {}, log: () => {}, error: (x) => msgs.push(x), store: db, fetchImpl: async () => reply({}, st) });
+      assert.equal(await m(), code); assert.equal(db.doc.master.mvQueue[0].tries, 1);
+      assert.equal(await m(), EXIT.ok); assert.equal(await m(), EXIT.ok);
+      assert.deepEqual(db.doc.master.mvQueue, []); assert.ok(!msgs.join().includes('見本'));
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+  const db = mockStore(queued('a1', 'a2')), f = mockApi((u) => (u.searchParams.get('personId') === 'p2' ? reply({}, 500) : null)).f;
+  assert.equal((await go({ env: QENV, store: db, fetchImpl: f })).code, EXIT.partial);
+  assert.deepEqual(db.doc.master.mvQueue.map((x) => [x.tid, x.tries]), [['a2', 1]]); assert.ok(db.doc.master.metrics[week]);
+});
+test('毎朝の集計：全員分の集計の日時も残す', async () => {
+  const db = mockStore(); await go({ store: db }); assert.deepEqual([db.doc.master.mvSync.at, db.doc.master.mvSync.allAt], ['2026-12-17T07:00', '2026-12-17T07:00']);
+});

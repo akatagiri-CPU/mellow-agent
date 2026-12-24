@@ -24,12 +24,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: コードを取得
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Node.js を用意
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
+          package-manager-cache: false
 
       - name: 対応表を一時ファイルに置く
         env:
@@ -45,7 +46,7 @@ jobs:
 
       - name: Google Cloud へ鍵なしで認証（WIF）
         id: gcp_auth
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SA_EMAIL }}

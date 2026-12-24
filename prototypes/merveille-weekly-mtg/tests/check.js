@@ -1563,7 +1563,7 @@ async function ops(b, width) {
   const f = pg.locator('.modal form.af');
   const labs = (await f.locator('label > span:first-child, .afl > .afk').allInnerTexts()).map((x) => x.replace('必須', '').trim());
   ok('押すと登録フォームが開く（氏名・所属の箱・区分ラベル・入社日・主担当。12月の月間目標の欄はない）', (await f.locator('h2').innerText()) === '人を追加' && labs.join(',') === '氏名,所属の箱（課・部署）,区分ラベル,入社日,主担当' && (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('12月の月間目標'));
-  ok('月間目標は初期値15件で登録される旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標は初期値15件で登録されます（登録後に数値を編集や基本情報から変更できます）');
+  ok('月間目標はMV日報から入る旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標はMV日報の計画から自動で入ります（登録後に数値を編集や基本情報から変更できます）');
   ok('入社日はカレンダーで年月日を選ぶ欄（type=date）', (await f.locator('[name="join"]').getAttribute('type')) === 'date');
   ok('主担当の初期値はログイン中の管理者（片桐）で、共通の選択肢に原・河村が出る', (await f.locator('[name="main"]').inputValue()) === '片桐' && (await f.locator('[name="main"] option').allInnerTexts()).join(',').startsWith('未設定,原,河村'));
   ok('区分ラベルの選択肢は未設定・インハウス・協力店・協力会社で、箱の選択肢には混ざらない', (await f.locator('[name="label"] option').allInnerTexts()).join(',') === '未設定,インハウス,協力店,協力会社' && !(await f.locator('[name="dept"] option').allInnerTexts()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
@@ -1582,18 +1582,19 @@ async function ops(b, width) {
   await f.locator('button[type="submit"]').click(); await H.w(450);
   const s1 = await st(), nid = Object.keys(s1.master.added)[0], nt = s1.master.added[nid] || {};
   ok('追加するとフォームが閉じ、その人の箱の「今週の面談」がそのまま開く', (await pg.locator('.modal').count()) === 0 && (await H.boxName()) === '試験 太郎' && (await H.nav()) === `${nid}/now` && (await pg.locator('.tabs a.on').innerText()) === '今週の面談');
-  ok('区分ラベル・所属の箱・入社日（年月日）・主担当が見出しに出て、月間目標は初期値15件', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '協力店新人I 入社 2026/12/1(火) 主担当 河村' && (await H.text()).includes('目標 15件'));
+  ok('区分ラベル・所属の箱・入社日（年月日）・主担当が見出しに出て、月間目標は未入力のまま', (await pg.locator('.bh .meta').innerText()).replace(/\s+/g, ' ') === '協力店新人I 入社 2026/12/1(火) 主担当 河村' && !(await H.text()).includes('目標 15件'));
   ok('左の一覧に現れる（9名になる）', (await names()).includes('試験 太郎') && (await names()).length === 9);
-  ok('すぐ保存される（氏名・箱・区分ラベル・入社日・主担当、月間目標は整数の15）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.label === '協力店' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] === 15);
+  ok('すぐ保存される（氏名・箱・区分ラベル・入社日・主担当。月間目標は入れず、MV日報の即時取得を依頼する）', nt.name === '試験 太郎' && nt.dept === '新人I' && nt.label === '協力店' && nt.join === '2026-12-01' && nt.main === '河村' && s1.master.targets[`${nid}|2026-12`] == null && s1.master.mvQueue.length === 1 && s1.master.mvQueue[0].tid === nid && /^\d{4}-\d{2}-\d{2}T/.test(s1.master.mvQueue[0].at));
+  ok('取り込みを待っていることが見出しに出る', (await pg.locator('.mvpl').innerText()) === 'MV日報から取得待ち');
   await H.tab('基本情報');
-  ok('基本情報に月間目標15件と、変更の記録「片桐が新人として登録」', (await pg.locator(`[data-b="master.targets.${nid}|2026-12"]`).inputValue()) === '15' && (await pg.locator('.log').innerText()).includes('片桐が新人として登録'));
+  ok('基本情報の月間目標は空で、変更の記録「片桐が新人として登録」', (await pg.locator(`[data-b="master.targets.${nid}|2026-12"]`).inputValue()) === '' && (await pg.locator('.log').innerText()).includes('片桐が新人として登録'));
   // 月間目標を空にした人は全員共通の月間目標を使う
   await H.go('#targets');
   const cg = pg.locator('[data-b="master.tgdef.2026-12"]'); await cg.fill('9'); await cg.press('Enter'); await H.w(250);
   await addBtn.click(); await H.w();
   await pg.locator('.modal [name="name"]').fill('試験 花子'); await pg.locator('.modal button[type="submit"]').click(); await H.w(450);
   const nid2 = Object.keys((await st()).master.added).find((k) => k !== nid);
-  ok('氏名だけで追加でき、月間目標は初期値の15件', (await H.boxName()) === '試験 花子' && (await H.text()).includes('目標 15件'));
+  ok('氏名だけで追加でき、月間目標が空の間は全員共通の9件を使う', (await H.boxName()) === '試験 花子' && (await H.text()).includes('目標 9件') && (await st()).master.mvQueue.length === 2);
   await H.tab('基本情報');
   const tg2 = pg.locator(`[data-b="master.targets.${nid2}|2026-12"]`); await tg2.fill(''); await tg2.press('Enter'); await H.w(300);
   ok('基本情報で月間目標を空にすると「全員共通の月間目標（9件）を使っています」と出る', (await H.text()).includes('全員共通の月間目標（9件）を使っています') && (await pg.locator('.bh .meta').innerText()).includes('主担当 片桐'));
@@ -1767,6 +1768,64 @@ async function boxLabel(b, width) {
   ok('引き継いだあとに箱の名前を変えて再読み込みしても、区分ラベルは残る', p.n1.join() === '営業1課,インハウス');
   await H.go('#id=n4&tab=info'); await pg.selectOption('select[aria-label="所属の箱（課・部署）"]', '営業1課'); await H.w(300);
   ok('追加した人の箱も、基本情報から変えられる', (await people()).n4[0] === '営業1課');
+  await H.ctx.close();
+}
+
+/* ---------- 箱の合計・丸枠・箱を追加・選択肢の見出し・月間目標の手入力の印 ---------- */
+async function teamTotals(b, width) {
+  const H = await open(b, width, `箱の合計${width}`), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2', K = 't21|2026-12';
+  const st = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+  const boot = async (src) => { await H.w(900); await pg.evaluate(([k, f]) => { const s = JSON.parse(localStorage.getItem(k)); new Function('s', f)(s); addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, [KEY, src]); await pg.reload(); await H.w(350); };
+  const box = (g) => pg.locator(`.plist .pgx[data-g="${g}"]`), sum = async (g) => (await box(g).locator('.gsum').innerText()).replace(/\n+/g, '|');
+  const kpi = () => pg.evaluate(() => { const t = document.querySelectorAll('.kpis .kp')[1], n = (s) => +t.querySelector(s).textContent.replace(/[^\d]/g, ''); return [n('small'), n('b')]; });
+  await H.reset(); await H.go('#id=t21&tab=now');
+  ok('氏名の大見出しの左に丸枠がない', (await pg.locator('.bh .av').count()) === 0 && (await pg.locator('.bh h1').innerText()).includes('藤井 蓮'));
+  if (width > 500) {
+    await H.go('#id=t04&tab=now'); const a = await kpi(); await H.go('#id=t21&tab=now'); const c = await kpi();
+    ok(`1人の箱の合計は、その人の計画と獲得に一致する（${await sum('dept:新人A')}）`, (await sum('dept:新人A')) === `計画 ${c[0]}件 / 獲得 ${c[1]}件 / 不足 ${Math.max(0, c[0] - c[1])}件`);
+    ok('合計は箱の名前の下で、閉じた箱の枠の中に出る', await pg.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-drop]')].every((x) => { const s = x.querySelector('.gsum').getBoundingClientRect(), h = x.querySelector('.gh').getBoundingClientRect(), r = x.getBoundingClientRect(); return s.top >= h.bottom - 1 && s.bottom <= r.bottom && s.height > 0; })));
+    await boot(`s.master.edits = { t21: { dept: '合同' }, t04: { dept: '合同' } }; s.master.opts.dept.push('合同');`);
+    const P = a[0] + c[0], W = a[1] + c[1];
+    ok(`複数人の箱は合算する（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件`);
+    await pg.click('.sgrp button:has-text("担当ごと")'); await H.w(250);
+    ok('担当ごとの箱にも合計が出る', (await pg.locator('.plist .pgx[data-drop] .gsum').count()) === (await pg.locator('.plist .pgx[data-drop]').count()) && /^計画 \d+件 \/ 獲得 \d+件 \/ 不足 \d+件$/.test(await sum('main:河村')));
+    await pg.click('.sgrp button:has-text("課ごと")'); await H.w(200);
+    // 未取得の人が混ざる・全員未取得・来週の重点・計画を超えた箱
+    await boot(`s.master.added = { n1: { id: 'n1', name: '試験 一', dept: '合同', label: '', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '未取得の箱', label: '', join: '', start: '', main: '' } }; s.master.opts.dept.push('未取得の箱'); s.master.targets['t22|2026-12'] = 1;`);
+    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件|集計済み2名分（未取得1名）`);
+    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 不足 未取得');
+    ok('計画を超えた箱の不足は0件（負にしない）', (await sum('dept:新人B')).endsWith('不足 0件'));
+    await H.go('#id=t04&tab=now'); await pg.locator('[data-a="nx"], button:has-text("来週の重点にする")').first().click(); await H.w(300);
+    ok(`上の「来週の重点」に出している人も合計に含める（${await sum('dept:合同')}）`, (await sum('dept:合同')).startsWith(`計画 ${P}件 / 獲得 ${W}件`) && (await sum('dept:合同')).endsWith('来週の重点1名を含む'));
+    // 箱を追加の入力行
+    await pg.click('.plist .boxadd'); await H.w(200);
+    ok('「箱を追加」の入力行が右端で切れない', await pg.evaluate(() => { const R = document.querySelector('.plist').getBoundingClientRect(); return ['#gaddn', '[data-a="gAddOk"]', '[data-a="gAddNo"]'].every((q) => { const r = document.querySelector(q).getBoundingClientRect(); return r.width > 20 && r.right <= R.left + document.querySelector('.plist').clientWidth && r.left >= R.left; }); }));
+    await pg.click('[data-a="gAddNo"]'); await H.w(150);
+    ok('合計の文字が枠からはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.gsum')].every((x) => [...x.children].every((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect().right <= x.getBoundingClientRect().right; }))));
+  }
+  // 一覧表の丸枠と、選択肢の見出し
+  await H.go('#targets');
+  ok('月間目標と基準の一覧に丸枠がない', (await pg.locator('.tl .av').count()) === 0 && (await pg.locator('.tl .tr2').count()) >= 8);
+  ok('選択肢の見出しと注記は縦に並ぶ', await pg.evaluate(() => [...document.querySelectorAll('.opsec .opth')].every((p) => { const r = document.createRange(); r.selectNodeContents(p.firstChild); return p.querySelector('span').getBoundingClientRect().top >= r.getBoundingClientRect().bottom - 2; })));
+  // 月間目標を画面で直したときだけ印を付け、空にすると外す
+  const tg = pg.locator(`[data-b="master.targets.${K}"]`), man = async () => (await st()).master.targetManual;
+  ok('画面を開いただけでは、手入力の印は付かない', Object.keys(await man()).length === 0);
+  await tg.fill('15'); await tg.press('Enter'); await H.w(250);
+  ok('一覧で直すと印が付く（15件でも手入力として残す）', (await man())[K] === true && (await st()).master.targets[K] === 15);
+  await H.go('#id=t21&tab=info'); ok('基本情報に、画面で入れた値だと出る', (await H.text()).includes('画面で入れた月間目標を使っています'));
+  await tg.fill(''); await tg.press('Enter'); await H.w(250);
+  ok('空にすると印が外れる（次の集計でMV日報の計画に戻る）', !(K in (await man())));
+  await tg.fill('12'); await tg.press('Enter'); await H.w(250); ok('基本情報で直しても印が付く', (await man())[K] === true);
+  // 管理終了の一覧
+  await boot(`s.master.ended = { t25: { end: '2026-12-10', start: '', reason: 'indep', memo: '', final: '' } };`); await H.go('#ended');
+  ok('管理終了の一覧に丸枠がない', (await pg.locator('.elist .er2').count()) >= 1 && (await pg.locator('.elist .av').count()) === 0);
+  ok('右上のログイン中の人の丸枠は残る', (await pg.locator('.uchip .av').count()) === 1);
+  // 即時取得で最終更新が新しくても、全員分の集計が止まっていれば知らせる
+  await boot(`const d = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 16); s.master.mvSync = { at: d, allAt: '2026-12-01T07:00' };`);
+  ok('毎朝の集計が止まっていれば、即時取得のあとでも知らせる', (await pg.locator('#mvst').innerText()).includes('更新が止まっています'));
+  await boot(`const d = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 16); s.master.mvSync = { at: d, allAt: d };`);
+  ok('毎朝の集計が動いていれば「自動連携中」', (await pg.locator('#mvst').innerText()).includes('自動連携中'));
+  ok('横スクロールなし・禁止記号なし', (await H.noHScroll()) && !/[★☆→■□▶▷※⇒◆◇●＋]/.test(await H.text()));
   await H.ctx.close();
 }
 
@@ -2300,7 +2359,7 @@ async function t21(b, width) {
 }
 
 /* T-22 人を追加と数値を編集の分かりやすさ：入社日の年月日、配属・ラベルと主担当の共通の選択肢（追加・削除）、
- * 新人の月間目標は初期値15件、数値を編集の月間目標、予定稼働日数（月間）の引き継ぎ、今週と月間の言葉、注意をすぐ出す */
+ * 新人の月間目標はMV日報から入れる（手で直した値を優先）、数値を編集の月間目標、予定稼働日数（月間）の引き継ぎ、今週と月間の言葉、注意をすぐ出す */
 async function t22(b, width) {
   const H = await open(b, width, `新人追加と数値編集${width}`);
   const { pg, ok } = H;
@@ -2368,11 +2427,11 @@ async function t22(b, width) {
   ok('所属の箱の横に「箱を管理」、区分ラベルの横に「選択肢を編集」', (await pg.locator('select[aria-label="所属の箱（課・部署）"]').inputValue()) === '新人E' && (await pg.locator('.osel [data-a="boxOrg"]').innerText()) === '箱を管理' && (await pg.locator('select[aria-label="区分ラベル"]').inputValue()) === 'インハウス' && (await pg.locator('.osel [data-a="optOpen"][data-k="label"]').innerText()) === '選択肢を編集');
   ok('選択肢の画面に禁止記号と「＋」がない', !BAD.test(await pg.locator('body').innerText()));
 
-  // 3) 人を追加：12月の月間目標の欄はなく、初期値15件で登録。入社日は年月日
+  // 3) 人を追加：12月の月間目標の欄はなく、空のまま登録。入社日は年月日
   await pg.locator('.side [data-a="addT"]').click(); await wt();
   const f = pg.locator('.modal form.af');
   ok('人を追加に「12月の月間目標」の欄がない', (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('月の月間目標'));
-  ok('人を追加の案内は1つだけ（初期値15件）', (await f.locator('.aftg').count()) === 1 && (await f.locator('.aftg').innerText()).includes('初期値15件'));
+  ok('人を追加の案内は1つだけ（MV日報の計画）', (await f.locator('.aftg').count()) === 1 && (await f.locator('.aftg').innerText()).includes('MV日報の計画から自動で入ります'));
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
   ok('フォームの中で主担当の選択肢が開く（原・河村・片桐）', (await f.locator('.afed[data-k="main"] .opv').allInnerTexts()).sort().join(',') === ['原', '河村', '片桐'].sort().join(','));
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
@@ -2384,7 +2443,7 @@ async function t22(b, width) {
   await f.locator('button[type="submit"]').click(); await wt(450);
   const s3 = await st(), nid = Object.keys(s3.master.added).find((k) => s3.master.added[k].name === 'テスト太郎');
   ok(`追加した人の見出しは「インハウス、新人A 入社 2027/1/5(火) 主担当 片桐」（${await meta()}）`, (await meta()) === 'インハウス新人A 入社 2027/1/5(火) 主担当 片桐');
-  ok('月間目標は初期値15件（今月と入社した月に入る）', (await txt('.cards3')).includes('目標 15件') && s3.master.targets[`${nid}|2026-12`] === 15 && s3.master.targets[`${nid}|2027-01`] === 15);
+  ok('月間目標は今月も入社した月も空のまま', s3.master.targets[`${nid}|2026-12`] == null && s3.master.targets[`${nid}|2027-01`] == null);
   ok('試作の新人の月間目標は変えない（岡 美月は11件）', s3.master.targets['t24|2026-12'] === undefined || s3.master.targets['t24|2026-12'] === 11);
 
   // 4) 数値を編集：見出し、月間目標の欄、今週と月間の区別
@@ -2398,7 +2457,7 @@ async function t22(b, width) {
   ok('数値を編集に「獲得できた日数」「12月の」がない', !(await txt('#numedp')).includes('獲得できた日数') && !(await txt('#numedp')).includes('12月の'));
   ok('予定稼働日数（月間）は月初に1回で引き継がれる旨の案内', (await txt('#numedp')).includes('予定稼働日数（月間）は月初に1回入れれば他の週にも引き継がれます'));
   const tgi = pg.locator('#numedp input[data-tg]');
-  ok('月間目標（件数）の欄に今の目標15が入っている', (await tgi.inputValue()) === '15');
+  ok('月間目標（件数）の欄は、MV日報の計画が入るまで空', (await tgi.inputValue()) === '');
   // 今週の出勤日数に21と入れると、保存の前からすぐ注意が出て、画面を動かさずに見える
   const wki = pg.locator('input[data-num="wkWorked"]');
   await wki.scrollIntoViewIfNeeded(); await wki.fill('21'); await wt(200);
@@ -2416,7 +2475,7 @@ async function t22(b, width) {
   ok('直すと注意が消える', await pg.locator('#newarn').isHidden());
   await tgi.fill('18'); await tgi.press('Tab'); await wt(400);
   ok('月間目標（件数）を18にすると今月の着地予測の「/ 目標 18件」がすぐ変わる', (await txt('.cards3')).includes('目標 18件') && (await st()).master.targets[`${nid}|2026-12`] === 18);
-  ok('月間目標の変更は編集履歴に残る', (await pg.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).wk))).includes('月間目標 15件から18件'));
+  ok('月間目標の変更は編集履歴に残る', (await pg.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).wk))).includes('月間目標 未入力から18件') && await pg.evaluate(() => Object.values(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).master.targetManual).includes(true)));
   // 目標との差：岡 美月（着地予測11件）
   await openEd('t24');
   const tgo = pg.locator('#numedp input[data-tg]');
@@ -2854,6 +2913,7 @@ async function t30(b, width) {
     await weekReport(b, w);
     await cleanUrl(b, w);
     await boxLabel(b, w);
+    await teamTotals(b, w);
     await prodBreak(b, w);
     await t18(b, w);
     await t19(b, w);
@@ -2868,6 +2928,7 @@ async function t30(b, width) {
   }
   await weekReport(b, 1440);
   await boxLabel(b, 1440);
+  await teamTotals(b, 1440);
   await t22(b, 1440);
   await t24(b, 1440);
   await t25(b, 1440);

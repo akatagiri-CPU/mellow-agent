@@ -654,7 +654,7 @@ body.auth{background:var(--navy)}
 .osel{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.osel select{min-width:200px;width:auto;height:34px;font-size:14px}
 .opbtn{font-size:12.5px;white-space:nowrap}
 .oped{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fafaf7;max-width:420px}
-.oped .opth{font-size:12.5px;font-weight:600;color:#3f3f3b;margin-bottom:8px;display:flex;gap:8px;align-items:baseline}.oped .opth .mut{font-weight:400}
+.oped .opth{font-size:12.5px;font-weight:600;color:#3f3f3b;margin-bottom:8px;display:flex;flex-direction:column;gap:2px}.oped .opth .mut{font-weight:400}
 .opl{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .opl li{display:inline-flex;align-items:center;gap:6px;font-size:13px;height:26px;line-height:18px;padding:0 4px 0 9px;border:1px solid #d6d6d1;border-radius:6px;background:#fff;max-width:100%}
 .opl li.mut{border:0;background:none;padding-left:0}.opl .opv{min-width:0;overflow-wrap:anywhere;color:var(--ink)}.opl small{font-size:11px;white-space:nowrap}
@@ -1071,8 +1071,10 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none!impor
 .plist .pgx .gbempty{margin:0;padding:4px 8px 8px;font-size:12px;color:var(--mut)}
 .dhint{margin:-2px 4px 6px;font-size:11px;color:var(--mut);line-height:1.5;white-space:nowrap}
 .dhint .boxadd{display:block;font-size:11.5px;margin:1px 0 0;white-space:nowrap}
-.dhint .bxinl{display:flex;gap:4px;align-items:center;margin-top:4px}
-.dhint .bxinl input{flex:1 1 auto;min-width:0;height:28px;border:1px solid #d5d5cf;border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px}
+.dhint .bxinl{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px}
+.pgx:has(>.gsum) .gbt{min-height:28px;padding-top:4px;padding-bottom:2px}.pgx:has(>.gsum) .gedit{padding:0}.plist .pgx:has(>.gsum) :is(.glbtn,.gcbtn){padding-top:4px;padding-bottom:2px}
+.gsum{padding:0 8px 5px 10px;font-size:10.5px;line-height:1.45;color:#4a5a70;font-variant-numeric:tabular-nums}.gsum p{margin:0;white-space:nowrap}.gsum b{color:var(--ink);font-weight:700}.gsum small{display:block;font-size:10px;color:var(--mut)}
+.dhint .bxinl input{flex:1 1 100%;width:100%;min-width:0;height:28px;border:1px solid #d5d5cf;border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px}
 /* ---------- 週報ページ（MV日報の実績・縦に伸ばさない配置） ---------- */
 .mvst{border:1px solid #bcd3ee;background:#eef6ff;border-radius:8px;padding:6px 10px;font-size:12px;line-height:1.5}
 .mvst b{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--navy)}.mvst b i{width:8px;height:8px;border-radius:50%;background:var(--g);flex:none}
