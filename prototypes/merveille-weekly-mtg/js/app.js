@@ -504,7 +504,7 @@
     return `<aside class="side">
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${g.top.length ? `<optgroup label="来週の重点 ${g.top.length}名">${g.top.map(opt).join('')}</optgroup>` : ''}<optgroup label="面談する人 ${g.meet.length}名">${g.meet.map(opt).join('')}</optgroup><optgroup label="通常 ${g.norm.length}名">${g.norm.map(opt).join('')}</optgroup></select></label>
 <div class="addrow"><button type="button" class="addt" data-a="addT">新人を追加</button><button type="button" class="addt" data-a="impD">日報を取り込む</button></div>
-${activeAt(w).length ? `<div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>` : ''}
+${activeAt(w).length ? `<div class="sgrow"><div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div><button type="button" class="lnk boxorg" data-a="boxOrg">箱を整理</button></div>` : ''}
 ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
 <nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>
 <p class="savest" id="savest">${saveMsg()}</p>
@@ -539,6 +539,130 @@ ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
     if (ended.length) out += gBox('ended', '管理終了', ended.length, ended.map((t) => '<a class="pe' + (t.id === cur ? ' on' : '') + '" href="' + hp(t.id, 'now') + '">' + av(t.name, 'sm') + '<span class="pen">' + esc(t.name) + '</span><span class="mut sm">' + ymd(endOf(t.id).end) + '</span></a>').join(''), { cls: 'endg', cur: ended.some((t) => t.id === cur) });
     return out;
   }
+  /* ---------- 左の一覧の箱を整理（課・チーム／主担当）：名前の変更・並び順・まとめる・人ごとに移す ---------- */
+  const BOXL = { dept: '課・チーム', main: '主担当' };
+  let BX = null; // { k, sel: [], msg }
+  const boxVal = (t, k) => (k === 'main' ? mainOf(t) : String(t.dept || '').trim());
+  const boxNames = (k) => [...new Set([...optsOf(k), ...DS.trainees().map((t) => boxVal(t, k))].filter(Boolean))];
+  const boxCount = (k, v) => DS.trainees().filter((t) => !endOf(t.id) && boxVal(t, k) === v).length;
+  function boxSetPerson(tid, k, v) {
+    if (S.master.added && S.master.added[tid]) S.master.added[tid][k] = v;
+    S.master.edits = S.master.edits || {};
+    S.master.edits[tid] = Object.assign({}, S.master.edits[tid] || {});
+    S.master.edits[tid][k] = v;
+    if (k === 'main') delete S.master.edits[tid].mainId;
+  }
+  function boxDone() { DS.useLocal(S.master); save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render(); boxDraw(); }
+  const boxClean = (v) => String(v || '').trim().replace(/\s+/g, ' ');
+  function boxHtml() {
+    const k = BX.k, names = boxNames(k), sel = BX.sel.filter((v) => names.includes(v));
+    BX.sel = sel;
+    const rows = names.map((v, i) => '<li class="bxr' + (sel.includes(v) ? ' on' : '') + '"><label class="pck"><input type="checkbox" data-bx="sel" data-v="' + esc(v) + '"' + (sel.includes(v) ? ' checked' : '') + ' aria-label="' + esc(v) + 'をまとめる対象に選ぶ"></label>'
+      + '<input class="ie boxed bxn" data-bxn="' + esc(v) + '" value="' + esc(v) + '" maxlength="20" aria-label="' + esc(v) + 'の名前">'
+      + '<button type="button" class="btn sec sm" data-bx="ren" data-v="' + esc(v) + '">名前を変更</button>'
+      + '<span class="bxc">' + boxCount(k, v) + '名</span>'
+      + '<span class="bxmv"><button type="button" class="btn sec sm" data-bx="up" data-v="' + esc(v) + '"' + (i === 0 ? ' disabled' : '') + '>上へ</button><button type="button" class="btn sec sm" data-bx="dn" data-v="' + esc(v) + '"' + (i === names.length - 1 ? ' disabled' : '') + '>下へ</button></span></li>').join('');
+    const ppl = DS.trainees().filter((t) => !endOf(t.id));
+    const psel = (t) => { const cur = boxVal(t, k); return '<select class="ie boxed bxp" data-bxp="' + esc(t.id) + '" aria-label="' + esc(t.name) + 'の箱"><option value=""' + (cur ? '' : ' selected') + '>未設定</option>' + names.map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + (cur && !names.includes(cur) ? '<option selected>' + esc(cur) + '</option>' : '') + '</select>'; };
+    return '<div class="mdl bxm" role="dialog" aria-modal="true" aria-labelledby="bxt"><div class="bxhd"><h2 id="bxt">箱を整理</h2><button type="button" class="lnk" data-bx="close">閉じる</button></div>'
+      + '<div class="sgrp bxtabs" role="tablist" aria-label="整理する箱の種類">' + [['dept', '課・チーム'], ['main', '主担当']].map(([x, l]) => '<button type="button" role="tab" data-bx="tab" data-v="' + x + '"' + (k === x ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + '>' + l + '</button>').join('') + '</div>'
+      + '<p class="mut sm bxlead">' + BOXL[k] + 'の箱を、名前の変更・並び替え・まとめ・人ごとの移動で自由に組み替えられます。変えた内容は左の一覧と基本情報にすぐ反映されます。</p>'
+      + '<div class="bxadd"><label for="bxnew">新しい箱を作る</label><input class="ie boxed" id="bxnew" maxlength="20" placeholder="箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sm" data-bx="add">箱を追加</button></div>'
+      + '<ul class="bxl" aria-label="' + BOXL[k] + 'の箱">' + (rows || '<li class="mut sm">まだ箱はありません</li>') + '</ul>'
+      + '<div class="bxmerge"><p class="bxmt"><b>選択した箱を1つにまとめる</b><span class="mut sm">' + (sel.length ? sel.length + '件を選択中（' + sel.map(esc).join('、') + '）' : '上の一覧でまとめる箱にチェックを入れてください') + '</span></p>'
+      + '<div class="bxmr"><select class="ie boxed" id="bxto" aria-label="まとめ先の箱"><option value="">まとめ先の箱を選ぶ</option>' + names.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('') + '</select><span class="mut sm">または</span><input class="ie boxed" id="bxton" maxlength="20" placeholder="新しい箱の名前" aria-label="まとめ先の新しい箱の名前"><button type="button" class="btn sm" data-bx="merge"' + (sel.length >= 2 ? '' : ' disabled') + '>選択した箱をまとめる</button></div></div>'
+      + '<div class="bxppl"><p class="bxmt"><b>人ごとに箱を変える</b><span class="mut sm">まとめたあとも、いつでも別の箱や未設定へ移せます</span></p><ul>' + ppl.map((t) => '<li><span class="bxpn">' + esc(t.name) + '</span>' + psel(t) + '</li>').join('') + '</ul></div>'
+      + '<p class="bxmsg" role="status">' + esc(BX.msg || '') + '</p></div>';
+  }
+  function boxDraw() {
+    const m = document.getElementById('boxorgm'); if (!m || !BX) return;
+    const a = document.activeElement, id = a && m.contains(a) ? a.id : '';
+    m.innerHTML = boxHtml();
+    if (id) { const e = document.getElementById(id); if (e) e.focus(); }
+  }
+  function openBoxOrg() {
+    if (document.querySelector('.modal')) return;
+    BX = { k: sgOf(), sel: [], msg: '' };
+    const m = document.createElement('div');
+    m.className = 'modal'; m.id = 'boxorgm';
+    m.innerHTML = boxHtml();
+    document.body.appendChild(m);
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => { document.removeEventListener('keydown', onKey); m.remove(); BX = null; setTimeout(tryRemote, 0); };
+    document.addEventListener('keydown', onKey);
+    m.addEventListener('change', (e) => {
+      const el = e.target;
+      if (el.dataset.bx === 'sel') { const v = el.dataset.v, i = BX.sel.indexOf(v); if (el.checked && i < 0) BX.sel.push(v); if (!el.checked && i >= 0) BX.sel.splice(i, 1); BX.msg = ''; boxDraw(); return; }
+      if (el.dataset.bxp) {
+        const k = BX.k, tid = el.dataset.bxp, t = DS.trainee(tid), v = el.value, prev = boxVal(t, k);
+        if (v === prev) return;
+        boxSetPerson(tid, k, v);
+        addLog(tid, BOXL[k] + 'の箱を' + (prev || '未設定') + 'から' + (v || '未設定') + 'へ移動');
+        BX.msg = t.name + 'さんを' + (v ? '「' + v + '」' : '未設定') + 'へ移しました';
+        boxDone();
+      }
+    });
+    m.addEventListener('click', (e) => {
+      if (e.target === m) return close();
+      const b = e.target.closest('[data-bx]'); if (!b || b.tagName !== 'BUTTON') return;
+      const a = b.dataset.bx, k = BX.k, v = b.dataset.v;
+      if (a === 'close') return close();
+      if (a === 'tab') { BX.k = v === 'main' ? 'main' : 'dept'; BX.sel = []; BX.msg = ''; boxDraw(); return; }
+      if (a === 'add') {
+        const inp = m.querySelector('#bxnew'), nm = boxClean(inp.value);
+        if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
+        if (nm.length > 20) { BX.msg = '20文字以内で入れてください'; boxDraw(); return; }
+        if (boxNames(k).includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です'; boxDraw(); return; }
+        S.master.opts[k] = optsOf(k).concat(nm);
+        if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
+        BX.msg = '「' + nm + '」の箱を追加しました';
+        boxDone(); return;
+      }
+      if (a === 'ren') {
+        const inp = [...m.querySelectorAll('[data-bxn]')].find((x) => x.dataset.bxn === v), nm = boxClean(inp && inp.value);
+        if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
+        if (nm === v) { BX.msg = '名前は変わっていません'; boxDraw(); return; }
+        const names = boxNames(k);
+        if (names.includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です。1つにするときはチェックを入れてまとめてください'; boxDraw(); return; }
+        const list = optsOf(k);
+        S.master.opts[k] = list.includes(v) ? list.map((x) => (x === v ? nm : x)) : list.concat(nm);
+        if (k === 'main') S.master.people = (S.master.people || []).map((x) => (x === v ? nm : x));
+        let n = 0;
+        DS.trainees().forEach((t) => { if (boxVal(t, k) === v) { boxSetPerson(t.id, k, nm); addLog(t.id, BOXL[k] + 'の箱の名前を' + v + 'から' + nm + 'に変更'); n++; } });
+        BX.sel = BX.sel.map((x) => (x === v ? nm : x));
+        BX.msg = '「' + v + '」を「' + nm + '」に変えました' + (n ? '（' + n + '名）' : '');
+        boxDone(); return;
+      }
+      if (a === 'up' || a === 'dn') {
+        const names = boxNames(k), i = names.indexOf(v), j = a === 'up' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= names.length) return;
+        [names[i], names[j]] = [names[j], names[i]];
+        S.master.opts[k] = names;
+        BX.msg = '';
+        boxDone(); return;
+      }
+      if (a === 'merge') {
+        const sel = BX.sel.filter((x) => boxNames(k).includes(x));
+        if (sel.length < 2) { BX.msg = 'まとめる箱を2つ以上選んでください'; boxDraw(); return; }
+        const typed = boxClean(m.querySelector('#bxton').value), to = typed || m.querySelector('#bxto').value;
+        if (!to) { BX.msg = 'まとめ先の箱を選ぶか、新しい箱の名前を入れてください'; boxDraw(); return; }
+        let list = boxNames(k);
+        if (!list.includes(to)) list = list.concat(to);
+        let n = 0;
+        DS.trainees().forEach((t) => { const cur = boxVal(t, k); if (sel.includes(cur) && cur !== to) { boxSetPerson(t.id, k, to); addLog(t.id, BOXL[k] + 'の箱を' + cur + 'から' + to + 'へまとめ'); n++; } });
+        const gone = sel.filter((x) => x !== to);
+        const at = Math.min(...sel.map((x) => list.indexOf(x)).filter((x) => x >= 0));
+        list = list.filter((x) => !gone.includes(x));
+        if (!list.includes(to)) list.splice(Math.max(0, at), 0, to);
+        S.master.opts[k] = list;
+        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => !gone.includes(x)); if (!S.master.people.includes(to)) S.master.people.push(to); if (gone.includes(S.ui.mf)) S.ui.mf = ''; }
+        BX.sel = [];
+        BX.msg = sel.map((x) => '「' + x + '」').join('') + 'を「' + to + '」にまとめました（' + n + '名を移動）';
+        boxDone(); return;
+      }
+    });
+  }
+
   function topbar(tid, w) {
     if (endOf(tid)) return `<div class="top"><p class="prog">管理終了した人の箱です。記録はそのまま見られます。</p><div class="tnav"><a class="btn sec" href="#ended">${CHEV(-1)}管理終了の一覧へ</a></div></div>`;
     const g = groups(w), i = g.order.findIndex((x) => x.t.id === tid);
@@ -782,17 +906,19 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     return ['man', '手入力中（カレンダーで選び直すと上書き）'];
   }
   function calBlock(t, w, m) {
-    const ws = weekDays(w), mt = mtgOf(w), wsel = calSel(m, 'work', w);
+    const ws = weekDays(w), wsel = calSel(m, 'work', w), hc = hitCnt(m);
     const row = (kind) => {
       const [, nk, title, target] = CALK[kind], sel = calSel(m, kind, w), a = CAL[t.id + '|' + w + '|' + kind], [nc, nt] = calNote(t.id, w, kind, m, m[nk]);
       const cell = (x) => {
         const on = sel.includes(x), st = a === x, nw = kind === 'hit' && wsel.length && !wsel.includes(x);
-        return '<button type="button" class="cdy' + (on ? ' on' : '') + (st ? ' st' : '') + (x === mt ? ' mtg' : '') + (nw ? ' nw' : '') + '" data-a="calDay" data-kind="' + kind + '" data-day="' + x + '" data-tid="' + t.id + '" aria-pressed="' + on + '" aria-label="' + mdw(x) + (x === mt ? '（面談日）' : '') + '"><b>' + (pd(x).getDate() === 1 ? md(x) : '<span class="cdmo">' + (pd(x).getMonth() + 1) + '/</span>' + pd(x).getDate()) + '</b><span>(' + wdOf(x) + ')</span>' + (st ? '<em class="cdg s">開始</em>' : x === mt ? '<em class="cdg">面談</em>' : '') + '</button>';
+        const badge = kind === 'hit' && on ? '<em class="cdn">' + hc[x] + '件</em>' : '';
+        return '<button type="button" class="cdy' + (on ? ' on' : '') + (st ? ' st' : '') + (nw ? ' nw' : '') + '" data-a="calDay" data-kind="' + kind + '" data-day="' + x + '" data-tid="' + t.id + '" aria-pressed="' + on + '" aria-label="' + mdw(x) + (kind === 'hit' && on ? '　' + hc[x] + '件' : '') + '"><span class="cdd"><b>' + (pd(x).getDate() === 1 ? md(x) : '<span class="cdmo">' + (pd(x).getMonth() + 1) + '/</span>' + pd(x).getDate()) + '</b><span>(' + wdOf(x) + ')</span></span>' + (st ? '<em class="cdg s">開始</em>' : '') + badge + '</button>';
       };
+      const cnts = kind === 'hit' && sel.length ? '<div class="calc" role="group" aria-label="日別の件数">' + ws.map((x) => (sel.includes(x) ? '<label class="chc"><input type="text" inputmode="numeric" data-hc="' + x + '" data-hitc="' + x + '" data-tid="' + t.id + '" value="' + hc[x] + '" aria-label="' + mdw(x) + 'の件数"><i>件</i></label>' : '<span></span>')).join('') + '</div>' : '';
       const pre = kind === 'work' ? '<button type="button" class="lnk calpre" data-a="calPre" data-p="wd" data-kind="work" data-tid="' + t.id + '">月〜金</button>' : '';
-      return '<div class="calr" data-kind="' + kind + '"><div class="calrh"><span class="calt">' + title + '</span><span class="calto">' + target + 'に入ります</span><span class="calacts">' + pre + '<button type="button" class="lnk calpre" data-a="calPre" data-p="clr" data-kind="' + kind + '" data-tid="' + t.id + '"' + (sel.length || a ? '' : ' disabled') + '>選択を外す</button></span></div><div class="cald" role="group" aria-label="' + title + 'を選ぶ">' + ws.map(cell).join('') + '</div>' + (kind === 'hit' && sel.length ? (() => { const hc = hitCnt(m); return '<div class="calc" role="group" aria-label="日別の件数">' + ws.map((x) => (sel.includes(x) ? '<label class="chc"><input type="text" inputmode="numeric" data-hitc="' + x + '" data-tid="' + t.id + '" value="' + hc[x] + '" aria-label="' + mdw(x) + 'の件数"><i>件</i></label>' : '<span></span>')).join('') + '</div><p class="calcn">同じ日に2件以上取れたときは、日付の下の件数を直してください</p>'; })() : '') + '<p class="calst ' + nc + '" role="status">' + esc(nt) + '</p></div>';
+      return '<div class="calr" data-kind="' + kind + '"><div class="calrh"><span class="calt"><i class="cdot ' + kind + '" aria-hidden="true"></i>' + title + '</span><span class="calto">' + target + 'に入ります</span><span class="calacts">' + pre + '<button type="button" class="lnk calpre" data-a="calPre" data-p="clr" data-kind="' + kind + '" data-tid="' + t.id + '"' + (sel.length || a ? '' : ' disabled') + '>選択を外す</button></span></div><div class="cald" role="group" aria-label="' + title + 'を選ぶ">' + ws.map(cell).join('') + '</div>' + cnts + '<p class="calst ' + nc + '" role="status">' + esc(nt) + '</p>' + (kind === 'hit' ? '<p class="calcn">契約できた日は押すたびに件数が増えます（1回で1件、2回で2件）。件数欄を直接直すか0にすると減らせます</p>' : '') + '</div>';
     };
-    return '<div class="calp" id="calp"><p class="calh"><b>カレンダーから選ぶ（ここからココ）</b><span>最初の日と最後の日を押すと、その間をまとめて選べます。選んだ日をもう1回押すと1日だけ外れます</span></p>' + row('work') + row('hit') + '</div>';
+    return '<div class="calp" id="calp"><div class="calh"><p><b>カレンダーから選ぶ</b><span>出勤した日は最初の日と最後の日を押すと、その間をまとめて選べます。選んだ日をもう1回押すと1日だけ外れます</span></p><span class="calleg" aria-label="色の意味"><span><i class="cdot work" aria-hidden="true"></i>出勤</span><span><i class="cdot hit" aria-hidden="true"></i>契約</span></span></div><div class="calgrid">' + row('work') + row('hit') + '</div></div>';
   }
   /** カレンダーで選んだ日を保存し、日数を欄に入れる（欄を直したときと同じ自動計算・編集履歴・注意が動く） */
   function calSet(tid, kind, sel, counts) {
@@ -1260,7 +1386,7 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     return `<div class="now"${mwStyle()}><div class="nm">${guideCard(t, w)}${stateBar(t, w)}${numCards(t, w)}<p class="qnote mut sm">${n ? `この週に書いた内容（${n}項目）は残っています。` : ''}課題・約束を書き込むときは「取り消して編集する」を押してください。共有事項はこのまま書けます。</p>${shareSec(t, w)}</div>${comAside(t, w)}</div>`;
   }
 
-  /* ---------- 録音データ：面談実施者ごとの箱（表題・課・メモ）に、音声ファイルかURLを入れる ----------
+  /* ---------- 録音データ：表題とメモを付けた箱に、音声ファイルかURLをそのまま入れる ----------
    * 箱の情報は共有データ（S.recBoxes）、音声は録音の保管先（recordings.js）に置く。削除はチェックして「選択したN件を削除」から */
   const RSEL = new Set(), PLAY = {}, PROG = {}, RHIST = {};
   let recOn = false;
@@ -1276,14 +1402,10 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
   }
   function recBox(b) {
     const k = 'b:' + b.id, rs = recsOf(b.id), lg = b.log || [];
-    const ivs = [...new Set([...optsOf('main'), ME, b.interviewer].map((x) => String(x || '').trim()).filter(Boolean))];
-    const depts = [...new Set([...optsOf('dept'), b.dept].map((x) => String(x || '').trim()).filter(Boolean))];
     const hist = lg.length ? '<button type="button" class="lnk" data-a="recHist" data-id="' + esc(b.id) + '" aria-expanded="' + !!RHIST[b.id] + '">編集履歴 ' + lg.length + '件</button>' : '';
     const hl = RHIST[b.id] && lg.length ? '<ul class="rhl">' + lg.slice().reverse().map((e) => '<li>' + esc(e.name || '') + ' ' + fmtTs(e.ts) + '　' + (RF[e.f] || '') + '：' + esc(e.prev || '未記入') + ' から ' + esc(e.next || '未記入') + '</li>').join('') + '</ul>' : '';
     return '<div class="rbx' + (RSEL.has(k) ? ' sel' : '') + '" id="rb_' + esc(b.id) + '" data-bid="' + esc(b.id) + '">'
       + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" value="' + esc(b.title || '') + '" placeholder="表題（例：12/17 ロープレ振り返り）" aria-label="表題"></div>'
-      + '<div class="rbm"><label><span>面談実施者</span><input class="ie boxed" list="rivl_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="interviewer" value="' + esc(b.interviewer || '') + '" aria-label="面談実施者"><datalist id="rivl_' + esc(b.id) + '">' + ivs.map((x) => '<option value="' + esc(x) + '"></option>').join('') + '</datalist></label>'
-      + '<label><span>課</span><select class="ie boxed" data-rb="' + esc(b.id) + '" data-f="dept" aria-label="課"><option value="">未設定</option>' + depts.map((x) => '<option' + (x === b.dept ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label></div>'
       + '<textarea class="ie boxed rme" data-rb="' + esc(b.id) + '" data-f="memo" rows="2" placeholder="切り抜いた箇所や次回確認したい要点" aria-label="メモ">' + esc(b.memo || '') + '</textarea>'
       + '<p class="rcs mut sm">作成 ' + esc(b.createdBy || '') + ' ' + fmtTs(b.createdAt) + (b.updatedAt ? '　最終編集 ' + esc(b.updatedBy || '') + ' ' + fmtTs(b.updatedAt) : '') + ' ' + hist + '</p>' + hl
       + '<div class="rdz" data-rdz="' + esc(b.id) + '"><label class="btn sec sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="' + MV.REC_ACCEPT + '" data-recf="' + esc(b.id) + '" multiple></label><span class="mut sm">ここへドラッグしても保存できます（1ファイル25MBまで）</span>' + (PROG[b.id] ? '<b class="rprog" role="status">保存中 ' + PROG[b.id] + '</b>' : '') + '</div>'
@@ -1297,17 +1419,15 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     const boxes = recBoxesOf(t.id);
     const ivs = [...new Set([...optsOf('main'), ...boxes.map((b) => b.interviewer)].map((x) => String(x || '').trim()).filter(Boolean))];
     const fIv = ivs.includes(S.ui.recIv) ? S.ui.recIv : '', fD = S.ui.recDept || '';
-    const shown = boxes.filter((b) => (!fIv || b.interviewer === fIv) && (!fD || b.dept === fD));
+    const shown = boxes;
     const ids = new Set(boxes.map((b) => 'b:' + b.id)); boxes.forEach((b) => recsOf(b.id).forEach((r) => ids.add('r:' + r.id)));
     const sel = [...RSEL].filter((k) => ids.has(k)).length;
     const err = REC.error() ? '<p class="rerr" role="alert">' + esc(REC.error()) + '</p>' : '';
-    return '<section class="sec recs" id="recsec"><div class="sh"><h3>録音データ</h3><span class="mut sm">面談実施者ごとの箱に、トリミングした音声かURLを保管します</span></div>'
+    return '<section class="sec recs" id="recsec"><div class="sh"><h3>録音データ</h3><span class="mut sm">トリミングした音声ファイルやURLをそのまま保管できます</span></div>'
       + '<div class="rcap"><span>保存容量の目安：' + mb1(used) + ' MB / 1,024 MB（無料枠）</span><span class="rbar" aria-hidden="true"><i style="width:' + Math.max(used ? 1 : 0, Math.min(100, (used / cap) * 100)).toFixed(1) + '%"></i></span></div>' + err
-      + '<div class="rtool"><div class="rchips" role="group" aria-label="面談実施者で絞り込む">' + [['', '全員'], ...ivs.map((x) => [x, x])].map(([k, l]) => '<button type="button" data-a="recIv" data-v="' + esc(k) + '"' + (fIv === k ? ' class="on"' : '') + ' aria-pressed="' + (fIv === k) + '">' + esc(l) + '</button>').join('') + '</div>'
-      + '<select class="ie boxed rdf" data-a2="recDept" aria-label="課で絞り込む"><option value="">課：すべて</option>' + optsOf('dept').map((x) => '<option' + (x === fD ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>'
-      + '<button type="button" class="btn sm" data-a="recAdd" data-tid="' + t.id + '">箱を追加</button></div>'
+      + '<div class="rtool"><button type="button" class="btn sm" data-a="recAdd" data-tid="' + t.id + '">箱を追加</button></div>'
       + (sel ? '<div class="selbar" id="recselbar" role="group" aria-label="選んだ録音"><span>' + sel + '件を選択中</span><button type="button" class="btn danger sm" data-a="recDel" data-tid="' + t.id + '">選択した' + sel + '件を削除</button><button type="button" class="lnk" data-a="recClr">選択を外す</button></div>' : '')
-      + (shown.length ? '<div class="rbxs">' + shown.map(recBox).join('') + '</div>' : '<p class="mut sm rnone">' + (boxes.length ? '絞り込みに当てはまる箱はありません' : 'まだ箱はありません。「箱を追加」から、面談実施者ごとに作れます') + '</p>')
+      + (shown.length ? '<div class="rbxs">' + shown.map(recBox).join('') + '</div>' : '<p class="mut sm rnone">' + 'まだ箱はありません。「箱を追加」から作れます' + '</p>')
       + '</section>';
   }
   function refreshRec() {
@@ -1335,10 +1455,11 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     const lt = light(t.id, w);
     if (rec(t.id, w).quiet) return quietView(t, w);
     const guide = '<p class="eguide" id="eguide">枠のある欄を押すとそのまま編集でき、外を押すと自動保存されます</p>';
-    if (!lt) return `<div class="now"${mwStyle()}><div class="nm">${guideCard(t, w)}${stateBar(t, w)}${guide}${numCards(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${reflSec(t, w)}${promSec(t, w)}${recSec(t)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
+    if (!lt) return `<div class="now"${mwStyle()}><div class="nm">${guideCard(t, w)}${stateBar(t, w)}${guide}${numCards(t, w)}${monthCal(t, w)}${lastSec(t, w)}${anaSec(t, w)}${shareSec(t, w)}${reflSec(t, w)}${promSec(t, w)}${recSec(t)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
     const ps = promsOf(t.id, add(w, -7)), c = counts(ps), tw = promsOf(t.id, w), iss = rec(t.id, w).issue;
     const acc = (k, title, sum, body) => `<details class="acc" data-k="${k}_${t.id}"${S.ui.open[`${k}_${t.id}`] ? ' open' : ''}><summary><b>${title}</b><span class="mut sm">${sum}</span>${DOWN}</summary><div class="accb">${body}</div></details>`;
     return `<div class="now"${mwStyle()}><div class="nm">${guideCard(t, w)}${stateBar(t, w)}${guide}${numCards(t, w)}${monthNums(t, w)}
+${monthCal(t, w)}
 <section class="sec"><div class="sh"><h3>約束と課題<em class="opt">任意</em></h3><span class="mut sm">押すと開きます</span></div><div class="accs">
 ${acc('last', '先週の約束', ps.length ? `${ps.length}件　○ ${c.done}　× ${c.partial + c.no}${c.none ? `　未入力 ${c.none}` : ''}` : '約束はありません', lastSec(t, w, { noHead: 1, light: 1 }))}
 ${acc('issue', '今週の一番の課題', iss ? esc(iss) : '未記入', issueSec(t, w, { noHead: 1 }))}
@@ -1346,6 +1467,45 @@ ${acc('share', '共有事項', shareSum(t, w), shareSec(t, w, { noHead: 1 }))}
 ${acc('ana', '分析と教育担当者の振り返り', anaCount(t, w) ? `${anaCount(t, w)}項目記入` : '未記入。必要なときだけ開いて書けます', anaSec(t, w, { noHead: 1, noIssue: 1 }) + reflSec(t, w))}
 ${acc('prom', '今週の約束', tw.length ? `${tw.length}件` : 'なし。必要なら開いて書けます', promSec(t, w, { noHead: 1 }))}
 </div></section>${recSec(t)}${footer(t, w)}</div>${comAside(t, w)}</div>`;
+  }
+
+  /* ---------- 月間カレンダー（出勤・契約）：各週のカレンダーで選んだ日を、その月のひと月分にまとめて見せる ---------- */
+  function monthCalData(tid, mo) {
+    const work = new Set(), hit = {};
+    let nodate = 0;
+    Object.keys(S.master.metrics || {}).forEach((key) => {
+      const i = key.lastIndexOf('|'); if (i < 0 || key.slice(0, i) !== tid) return;
+      const wk = key.slice(i + 1), m = S.master.metrics[key] || {};
+      const wd = Array.isArray(m.workDays) ? m.workDays : null, hd = Array.isArray(m.hitDays) ? m.hitDays : null;
+      (wd || []).forEach((d) => { if (String(d).slice(0, 7) === mo) work.add(d); });
+      const hc = hitCnt(m);
+      (hd || []).forEach((d) => { if (String(d).slice(0, 7) === mo) hit[d] = (hit[d] || 0) + hc[d]; });
+      if (monthOf(wk) !== mo) return;
+      const missW = !wd && num(m.wkWorked) && int(m.wkWorked) > 0;
+      const missH = !hd && ((num(m.winDays) && int(m.winDays) > 0) || (num(m.wins) && int(m.wins) > 0));
+      if (missW || missH) nodate++;
+    });
+    return { work, hit, nodate };
+  }
+  function monthCal(t, w, always) {
+    const mo = monthOf(w), { work, hit, nodate } = monthCalData(t.id, mo);
+    const [yy, mm] = mo.split('-').map(Number);
+    const first = new Date(yy, mm - 1, 1), nd = new Date(yy, mm, 0).getDate(), lead = (first.getDay() + 6) % 7;
+    const iso = (d) => mo + '-' + String(d).padStart(2, '0');
+    const hdays = Object.keys(hit), hsum = hdays.reduce((a, d) => a + hit[d], 0);
+    let cells = ['月', '火', '水', '木', '金', '土', '日'].map((x) => '<span class="mch">' + x + '</span>').join('');
+    for (let i = 0; i < lead; i++) cells += '<span class="mcc emp" aria-hidden="true"></span>';
+    for (let d = 1; d <= nd; d++) {
+      const x = iso(d), wk = work.has(x), h = hit[x] || 0;
+      cells += '<span class="mcc' + (wk ? ' wk' : '') + (h ? ' ht' : '') + '" data-day="' + x + '" aria-label="' + mm + '/' + d + (wk ? ' 出勤' : '') + (h ? ' 契約' + h + '件' : '') + '"><b>' + d + '</b>' + (h ? '<em class="mcp">' + h + '件</em>' : wk ? '<i class="mcd" aria-hidden="true"></i>' : '') + '</span>';
+    }
+    const body = '<div class="mcsum"><span class="mcs work"><i class="cdot work" aria-hidden="true"></i>出勤 <b>' + work.size + '</b>日</span><span class="mcs hit"><i class="cdot hit" aria-hidden="true"></i>契約できた日 <b>' + hdays.length + '</b>日</span><span class="mcs tot">契約合計 <b>' + hsum + '</b>件</span><span class="calleg"><span><i class="cdot work" aria-hidden="true"></i>出勤</span><span><i class="cdot hit" aria-hidden="true"></i>契約</span></span></div>'
+      + (nodate ? '<p class="mcnote mut sm">日付未選択の週：' + nodate + '週分（数値合計は月間累計に表示）</p>' : '')
+      + '<div class="mcg" role="img" aria-label="' + yy + '年' + mm + '月の出勤と契約">' + cells + '</div>'
+      + '<p class="mcnote mut sm">各週のカレンダーで選んだ出勤した日と契約できた日を、月ごとにまとめて表示しています</p>';
+    if (always) return '<div class="card mcalw" id="mcal"><h3>月間カレンダー（出勤・契約）<span class="mut sm">' + yy + '年' + mm + '月</span></h3>' + body + '</div>';
+    const k = 'mcal_' + t.id;
+    return '<details class="mcal" id="mcal" data-k="' + k + '"' + ((S.ui.open || {})[k] ? ' open' : '') + '><summary><b>月間カレンダーを見る（出勤・契約）</b><span class="mut sm">' + yy + '年' + mm + '月　出勤 ' + work.size + '日　契約 ' + hsum + '件</span></summary><div class="mcalb">' + body + '</div></details>';
   }
 
   /* ---------- 過去の週 ---------- */
@@ -1406,7 +1566,7 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
 <div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}</div>
 <div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${tg != null ? `目標${tg}件の月は、週${pace}件ほどが目安です` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
-<div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>`;
+<div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>${monthCal(t, w, true)}`;
   }
 
   /* ---------- 基本情報 ---------- */
@@ -1687,7 +1847,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const w = S.ui.week;
     m.querySelector('#impprev').innerHTML = impPreview(w);
     const n = impCount(w), btn = m.querySelector('[data-m="apply"]');
-    btn.disabled = !n; btn.textContent = n ? `選択した${n}名の今週の数値に反映する` : '選択した新人の今週の数値に反映する';
+    btn.disabled = !n; btn.textContent = n ? `この内容で自動反映する（${n}名）` : 'この内容で自動反映する';
   }
   function openImport(tid) {
     if (document.querySelector('.modal')) return;
@@ -1699,8 +1859,8 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 <div class="imptop"><label for="impta">${md(w)}の週に反映します</label><button type="button" class="btn sec sm" data-m="sample">サンプル日報を入れる</button></div>
 <textarea id="impta" class="impta" rows="8" placeholder="Discordの日報をここに貼り付けてください" aria-label="Discordの日報"></textarea>
 <div id="impprev" aria-live="polite"></div>
-<p class="shnote mut sm">反映した数値は、今週の面談の数字に出ます。状況メモは参考として表示するだけで、記入済みの分析や共有事項は書き換えません。</p>
-<div class="mda"><button type="button" class="btn sec" data-m="no">やめる</button><button type="button" class="btn" data-m="apply" disabled>選択した新人の今週の数値に反映する</button></div></div>`;
+<p class="shnote mut sm">反映した数値は、今週の面談の数字に出ます。月間の合計・生産性・着地予測も続けて自動で計算します（手動にした欄は変えません）。状況メモは参考として表示するだけで、記入済みの分析や共有事項は書き換えません。</p>
+<div class="mda"><button type="button" class="btn sec" data-m="no">やめる</button><button type="button" class="btn" data-m="apply" disabled>この内容で自動反映する</button></div></div>`;
     document.body.appendChild(m);
     const ta = m.querySelector('#impta');
     impRefresh(m);
@@ -1716,23 +1876,33 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         if (!rows.length) return;
         const ts = nowTs();
         S.master.metrics = S.master.metrics || {};
+        let linked = 0;
         rows.forEach((row) => {
           const ch = impChanges(row, w), k = `${row.tid}|${w}`;
-          const o = Object.assign({}, S.master.metrics[k] || {});
+          const before = Object.assign({}, S.master.metrics[k] || {});
+          const o = Object.assign({}, before);
           ch.forEach(([f]) => { o[f] = row.f[f]; });
+          // 取り込んだ数値から、月間の合計・生産性・着地予測を続けて自動で計算する（日報に書いてある値と、手動にした欄は変えない）
+          const got = new Set(ch.map(([f]) => f)), ac = [];
+          if (got.has('wins') && !got.has('cum')) cascade(o, before, 'wins', ac);
+          if (got.has('wkWorked') && !got.has('worked')) cascade(o, before, 'wkWorked', ac);
+          if ((got.has('cum') || got.has('worked')) && !got.has('prod')) cascade(o, before, 'cum', ac);
+          if ((got.has('prod') || got.has('planned')) && !got.has('fc')) cascade(o, before, 'prod', ac);
           o.month = o.month || monthOf(w);
           S.master.metrics[k] = o;
           const r = rec(row.tid, w, true), log = (r.log = r.log || []);
           ch.forEach(([f, l]) => log.push({ g: 'imp', f, name: ME, email: SES.email || '', ts, text: `${l} ${impVal(f, row.f[f])}（日報から取り込み）` }));
+          logAuto(row.tid, w, o, before, ac, '日報から取り込み・自動反映');
+          if (ac.some((f) => ['cum', 'worked', 'prod', 'fc'].includes(f))) linked++;
           r.imp = { name: ME, ts };
           r.at = TODAY;
         });
         DS.useLocal(S.master);
-        save();
+        save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush();
         const n = rows.length;
         m.remove(); IMP = null;
         render();
-        toast(`${n}名の今週の数値に反映しました`);
+        toast(`${n}名の今週の数値に自動反映しました${linked ? `（月間の合計なども${linked}名分あわせて計算しました）` : ''}`);
       }
     });
     m.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
@@ -1899,6 +2069,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const A = {
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
+    boxOrg() { openBoxOrg(); },
     sideGroup(el) { S.ui.sideGroup = el.dataset.v === 'main' ? 'main' : 'dept'; save(); render(); },
     gTog(el) { const k = el.dataset.g, o = (S.ui.openGroups = S.ui.openGroups || {}); if (o[k]) delete o[k]; else o[k] = 1; save(); render(); },
     recJump() { const e = document.getElementById('recsec'); if (e) e.scrollIntoView({ block: 'start' }); },
@@ -1907,7 +2078,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const t = DS.trainee(el.dataset.tid); if (!t) return;
       let id; do { id = 'rb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while ((S.recBoxes || {})[id]);
       const iv = S.ui.recIv || ME;
-      (S.recBoxes = S.recBoxes || {})[id] = { id, traineeId: t.id, title: '', interviewer: iv, dept: S.ui.recDept || String(t.dept || '').trim(), memo: '', createdBy: ME, createdAt: nowTs(), updatedBy: '', updatedAt: '', log: [] };
+      (S.recBoxes = S.recBoxes || {})[id] = { id, traineeId: t.id, title: '', interviewer: '', dept: '', memo: '', createdBy: ME, createdAt: nowTs(), updatedBy: '', updatedAt: '', log: [] };
       save(); S.ui.focus = 'rbt_' + id; render();
     },
     recSel(el) { const k = el.dataset.k; if (RSEL.has(k)) RSEL.delete(k); else RSEL.add(k); refreshRec(); },
@@ -2115,6 +2286,11 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     calDay(el) {
       const tid = el.dataset.tid, kind = el.dataset.kind, day = el.dataset.day, w = S.ui.week, ck = tid + '|' + w + '|' + kind;
       const ws = weekDays(w), sel = calSel(metP(tid, w) || {}, kind, w), a = CAL[ck];
+      if (kind === 'hit') { // 押すたびに件数を1件ずつ増やす（選んでいない日は1件で選ぶ）
+        const c = hitCnt(metP(tid, w) || {});
+        c[day] = sel.includes(day) ? (c[day] || 1) + 1 : 1;
+        calSet(tid, kind, ws.filter((x) => sel.includes(x) || x === day), c); return;
+      }
       if (a) { const lo = a < day ? a : day, hi = a < day ? day : a; calSet(tid, kind, ws.filter((x) => sel.includes(x) || (x >= lo && x <= hi))); return; }
       if (sel.includes(day)) { calSet(tid, kind, sel.filter((x) => x !== day)); return; }
       CAL[ck] = day; render();
@@ -2270,10 +2446,10 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   root.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset && el.dataset.num) { saveNum(el, e.relatedTarget); return; }
-    if (el.dataset && el.dataset.hitc) {
+    if (el.dataset && (el.dataset.hitc || el.dataset.hc)) {
       const raw = String(el.value).trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)), n = Number(raw);
       if (raw === '' || !Number.isInteger(n) || n < 0) { el.classList.add('bad'); toast('件数は0以上の整数で入れてください（例：2）'); return; }
-      const tid = el.dataset.tid, m = metP(tid, S.ui.week) || {}, c = hitCnt(m), day = el.dataset.hitc;
+      const tid = el.dataset.tid, m = metP(tid, S.ui.week) || {}, c = hitCnt(m), day = el.dataset.hitc || el.dataset.hc;
       if (c[day] === n) return;
       if (n === 0) delete c[day]; else c[day] = n;
       calSet(tid, 'hit', weekDays(S.ui.week).filter((x) => c[x] >= 1), c); return;
