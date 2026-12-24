@@ -25,10 +25,21 @@
     })), Promise.resolve());
   }
 
+  /* ---------- 公式ロゴ（ログイン画面と上の帯で共通） ---------- */
+  // 画像を読めなかったときは、壊れた画像を出さずに会社名の文字に切り替える
+  let logoNg = false;
+  const LOGO_TXT = '<span class="mlogo-t">株式会社メルヴェイユ</span>';
+  MV.logo = () => (logoNg ? LOGO_TXT : '<img class="mlogo" src="assets/merveille-logo.png" alt="株式会社メルヴェイユ">');
+  document.addEventListener('error', (e) => {
+    if (!e.target.matches || !e.target.matches('img.mlogo')) return;
+    logoNg = true;
+    e.target.outerHTML = LOGO_TXT;
+  }, true);
+
   /* ---------- ログイン前後のカード ---------- */
   function card(inner) {
     document.body.className = 'auth';
-    root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab"><i class="logo" aria-hidden="true"></i>週次面談</div>${inner}</div></div>`;
+    root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab">${MV.logo()}<span class="bsep" aria-hidden="true"></span>週次面談</div>${inner}</div></div>`;
   }
   function showLogin(msg) {
     card(`<h1>ログイン</h1><p class="lead">招待されたGoogleアカウントでログインしてください。</p>
