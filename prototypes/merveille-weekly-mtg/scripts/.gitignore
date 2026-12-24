@@ -1,0 +1,4 @@
+# 氏名と個人の番号が入るため、リポジトリに入れない
+name-map.json
+*.local.json
+.env*

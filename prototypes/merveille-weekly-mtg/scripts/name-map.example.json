@@ -1,0 +1,17 @@
+{
+  "_説明": [
+    "このファイルを name-map.json という名前で写し、実際の値に直して使います。氏名が入るため、name-map.json はリポジトリに入れません。",
+    "people：集計する新人だけを書きます。appName は週次面談に登録した氏名、displayName は MV日報の display_name です。",
+    "personId は eligible-members の id です。空でも氏名で探しますが、同姓同名の取り違えを防ぐため、分かったら必ず入れます。",
+    "fields：MV日報の応答の項目名です。INSPECT=1 で実際の項目名を確かめてから入れます。空の必須項目があると書き込みません。",
+    "one_day_ と morning_ で始まる項目は使えません。"
+  ],
+  "people": [
+    { "appName": "見本 太郎", "displayName": "見本太郎", "personId": "" },
+    { "appName": "見本 花子", "displayName": "見本花子", "personId": "" }
+  ],
+  "fields": {
+    "day": { "date": "", "worked": "", "wins": "" },
+    "totals": { "wins": "", "worked": "", "planned": "", "face": "", "inHome": "" }
+  }
+}
