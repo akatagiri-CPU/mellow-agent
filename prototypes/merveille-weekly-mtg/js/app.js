@@ -1528,7 +1528,7 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
   /** 各欄の見出しに「メモ」ボタン（その欄のメモの件数つき）を足す */
   function memoBtns(html, t, w) {
     const cs = comsOf(t.id, w), n = (k) => cs.filter((c) => (c.block || '') === k).length;
-    const b = (k) => '<button type="button" class="lnk mbk" data-a="memoBlk" data-k="' + k + '" title="この欄についてメモを書く">メモ' + (n(k) ? ' <span class="mbn">' + n(k) + '</span>' : '') + '</button>';
+    const b = (k) => '<button type="button" class="lnk mbk" data-a="memoBlk" data-k="' + k + '" title="右側のメモ欄をこの欄のタグ付きで開きます">この欄のメモを書く' + (n(k) ? ' <span class="mbn">' + n(k) + '</span>' : '') + '</button>';
     return html.replace(/(<section class="sec[^"]*" id="(\w+)"[^>]*>\s*<div class="sh"><h3>[\s\S]*?<\/h3>)/g, (m, a, id) => (SECBLK[id] ? a + b(SECBLK[id]) : a))
       .replace('<div class="numh"><h3>今週の数値</h3>', () => '<div class="numh"><h3>今週の数値</h3>' + b('num'));
   }
