@@ -471,7 +471,7 @@
   /** 上の帯：アプリ名、週の切り替え（曜日つき）、氏名・主担当で探す、ログイン中の人 */
   function appbar(w) {
     const i = WEEKS.indexOf(w);
-    return `<header class="appbar"><div class="brand"><i class="logo" aria-hidden="true">M</i><span class="bnm">Merveille</span><span class="bsep" aria-hidden="true"></span><b>週次面談</b></div>
+    return `<header class="appbar"><div class="brand">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></div>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
 <label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
 <span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b>${SES.owner ? '<em>管理者</em>' : ''}</span></header>`;
@@ -1650,10 +1650,73 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
   }
 
   /* ---------- 管理終了の一覧・月間目標 ---------- */
+  let endTab = 'all'; // 理由別のタブ。画面を開いている間だけ持ち、共有しない
+  const rsnOf = (e) => (REASON[e.reason] ? e.reason : 'other');
+  /**
+   * 稼働開始日から管理終了日までの累計（目標・実績・稼働日数・生産性）と、最後の着地予測。
+   * 週の記録には「その週の値」（wins・wkWorked）と「その月の累計」（cum・worked）が両方あるので、足すと二重になる。
+   * 月ごとに、前の週までの累計＋その週の値と、入っている月の累計を比べて大きい方を採り（手で直した月の累計はその値を採る）、月の値だけを合計する。
+   * 目標は、稼働開始の月から管理終了の月までの月間目標の合計（途中で始まった月・終わった月も1か月分で数える）。
+   */
+  function endTotals(t, e) {
+    const start = String(e.start || t.start || '').slice(0, 10), end = String(e.end || '').slice(0, 10) || TODAY;
+    const keys = Object.keys(S.master.metrics || {}).filter((k) => k.slice(0, k.lastIndexOf('|')) === t.id).map((k) => k.slice(k.lastIndexOf('|') + 1));
+    const ws = [...new Set(WEEKS.concat(keys))].sort().filter((w) => w <= end && (!start || add(w, 6) >= start) && met(t.id, w));
+    const M = {};
+    let fc = null, fcMo = '';
+    const step = (o, k, week, cum, man) => {
+      if (num(cum) && man) { o[k] = int(cum); return; }
+      if (!num(cum) && !num(week)) return;
+      const run = (o[k] || 0) + (num(week) ? int(week) : 0);
+      o[k] = num(cum) ? Math.max(int(cum), run) : run;
+    };
+    ws.forEach((w) => {
+      const m = met(t.id, w), mo = m.month || monthOf(w), o = (M[mo] = M[mo] || { act: null, days: null });
+      const wins = num(m.wins) ? m.wins : Array.isArray(m.hitDays) && m.hitDays.length ? hitSum(hitCnt(m)) : null;
+      step(o, 'act', wins, m.cum, isMan(m, 'cum'));
+      step(o, 'days', m.wkWorked, m.worked, isMan(m, 'worked'));
+      if (num(m.fc)) { fc = int(m.fc); fcMo = mo; }
+    });
+    // 記録の無い以前の人は、終了時に書き残した文の着地予測を読む
+    if (fc == null) { const g = String(e.final || '').match(/着地予測\s*(\d+)\s*件/); if (g) fc = +g[1]; }
+    const from = start ? start.slice(0, 7) : Object.keys(M).sort()[0] || '';
+    if (from) for (let mo = from, n = 0; mo <= end.slice(0, 7) && n < 240; mo = add(mo + '-28', 7).slice(0, 7), n++) M[mo] = M[mo] || { act: null, days: null };
+    const mos = Object.keys(M).sort();
+    mos.forEach((mo) => { const g = DS.target(t.id, mo); M[mo].tg = num(g) ? int(g) : null; });
+    const sum = (k) => { const v = mos.map((mo) => M[mo][k]).filter(num); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
+    const tg = sum('tg'), act = sum('act'), days = sum('days');
+    const lack = (k) => mos.filter((mo) => M[mo][k] == null).length;
+    return { tg, act, days, prod: act != null && days ? act / days : null, fc, fcMo, mos, M, lack: { tg: lack('tg'), act: lack('act'), days: lack('days') } };
+  }
+  function endRow({ t, e, x }) {
+    const r = rsnOf(e), u = (v, s) => (v == null ? '<span class="mut">未入力</span>' : `<b>${v}</b>${s}`);
+    const cell = (l, v, sub, c) => `<div class="ec ${c || ''}" role="cell"><span class="ecl" aria-hidden="true">${l}</span><span class="ecv">${v}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    const miss = (k) => (x[k] != null && x.lack[k] ? `${x.lack[k]}か月 未入力` : '');
+    const tip = x.mos.map((mo) => { const o = x.M[mo], f = (v, s) => (v == null ? '未入力' : v + s); return `${mo.replace('-', '/')}　目標 ${f(o.tg, '件')}　実績 ${f(o.act, '件')}　稼働 ${f(o.days, '日')}`; }).join('\n');
+    return `<div class="er2" role="row" data-tid="${t.id}"><div class="ec e-nm" role="cell">${av(t.name, 'sm')}<b>${esc(t.name)}</b></div>
+<div class="ec e-rs" role="cell"><span class="rpill ${r}">${REASON[r]}</span></div>
+${cell('稼働開始', ymd(e.start || t.start) || '<span class="mut">未入力</span>')}${cell('管理終了', ymd(e.end) || '<span class="mut">未入力</span>')}
+${cell('累計目標', u(x.tg, '件'), miss('tg'), 'ecn e-tg')}${cell('累計実績', u(x.act, '件'), miss('act'), 'ecn e-act')}
+${cell('累計生産性', x.prod == null ? '<span class="mut">未算出</span>' : `<b>${x.prod.toFixed(2)}</b>`, `稼働 ${x.days == null ? '未入力' : x.days + '日'}${miss('days') ? `<br>${miss('days')}` : ''}`, 'ecn e-pr')}
+${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>' : `<b>${x.fc}</b>件`, x.fc != null && x.fcMo ? `${mLabel(x.fcMo)}分` : '', 'ecn e-fc')}
+<div class="ec e-op" role="cell"><a class="go" href="${hp(t.id, 'end')}" aria-label="${esc(t.name)}さんの箱を開く"${tip ? ` title="${esc('月別の内訳\n' + tip)}"` : ''}>箱を開く${CHEV(1)}</a></div></div>`;
+  }
   function viewEnded() {
     const list = Object.entries(S.master.ended).map(([tid, e]) => ({ t: DS.trainee(tid), e })).filter((x) => x.t).sort((a, b) => (a.e.end < b.e.end ? 1 : -1));
+    list.forEach((x) => { x.x = endTotals(x.t, x.e); });
+    const cnt = (k) => list.filter((x) => k === 'all' || rsnOf(x.e) === k).length, n = list.length;
+    const acts = list.map((x) => x.x.act).filter(num), total = acts.length ? acts.reduce((a, v) => a + v, 0) : null;
+    const kpi = (k, l, v, s, sub) => `<div class="ek ${k}"><span>${l}</span><p>${v == null ? `<em>${s}</em>` : `<b>${v}</b>${s}`}</p>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    const shown = list.filter((x) => endTab === 'all' || rsnOf(x.e) === endTab);
+    const tabs = [['all', 'すべて']].concat(Object.entries(REASON)).map(([k, l]) => `<button type="button" role="tab" id="etab_${k}" aria-controls="elist" aria-selected="${k === endTab}" class="etab ${k}${k === endTab ? ' on' : ''}" data-a="endTab" data-v="${k}">${l} (${cnt(k)})</button>`).join('');
+    const head = ['名前', '理由', '稼働開始', '管理終了', '累計目標', '累計実績', '累計生産性', '最終着地予測', '操作'];
+    const body = shown.length ? `<div class="etbl" role="table" aria-label="管理を終了した人の成果"><div class="eth" role="row">${head.map((h, i) => `<span role="columnheader"${i >= 4 && i <= 7 ? ' class="ecn"' : ''}>${h}</span>`).join('')}</div>${shown.map(endRow).join('')}</div>
+<p class="enote mut sm">累計は、稼働開始日から管理終了日までの記録を月ごとにまとめた合計です。目標は開始月から終了月までの月間目標の合計（途中の月も1か月分）、生産性は累計実績÷実稼働日数の合計です。記録の無い月は含みません。</p>`
+      : `<p class="empty-note">${n ? `「${REASON[endTab]}」で管理を終了した人はいません。「すべて」を押すと全員が出ます。` : '管理を終了した人はいません。'}</p>`;
     return `<section class="box page"><header class="ph2"><h1>管理終了</h1><p class="mut sm">管理を終了した人の箱です。開くと、過去の週・推移・メモをそのまま見られます。「管理に戻す」で人物リストに戻せます。</p></header>
-<div class="elist">${list.length ? list.map(({ t, e }) => `<a class="er2" href="${hp(t.id, 'end')}">${av(t.name)}<div><b>${esc(t.name)}</b><p class="mut sm">稼働開始 ${ymd(e.start) || '未入力'}　管理終了 ${ymd(e.end)}　理由 ${esc(REASON[e.reason] || 'その他')}</p><p class="sm">${esc(e.final || '') || '<span class="mut">結果の記録なし</span>'}</p></div><span class="go">箱を開く${CHEV(1)}</span></a>`).join('') : '<p class="empty-note">管理を終了した人はいません。</p>'}</div></section>`;
+<div class="ekpi" aria-label="管理終了の集計">${kpi('all', '管理終了 合計', n, '名')}${kpi('indep', '独り立ち', cnt('indep'), '名')}${kpi('transfer', '異動', cnt('transfer'), '名')}${kpi('quit', '退職', cnt('quit'), '名')}${kpi('rate', '独り立ち率', n ? Math.round((cnt('indep') / n) * 100) : null, n ? '%' : '未算出')}${kpi('sum', '累計獲得件数', total, total == null ? '未入力' : '件', total != null && acts.length < n ? `未入力 ${n - acts.length}名を除く` : '')}</div>
+<div class="etabs" role="tablist" aria-label="理由で絞り込む">${tabs}</div>
+<div class="elist" id="elist" role="tabpanel" aria-labelledby="etab_${endTab}">${body}</div></section>`;
   }
   function viewTargets() {
     const w = S.ui.week, mo = monthOf(w);
@@ -2355,6 +2418,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         toast(`${t.name}さんの管理を終了しました`, s);
       }, 1);
     },
+    endTab(el) { endTab = el.dataset.v; render(); document.getElementById('etab_' + endTab)?.focus(); },
     restore(el) {
       const tid = el.dataset.tid, t = DS.trainee(tid), s = snap();
       delete S.master.ended[tid]; addLog(tid, '管理に戻した'); save();

@@ -22,6 +22,7 @@
  * 18) 本質が書ける週報：見出しとプレースホルダー、共有事項（記入・保存・記入者・編集履歴・折りたたみ・問題なしの週・過去の週）
  * 17) 実運用の仕上げ：新人を追加、未入力のまま「今週は問題なし（報告なし）」で完了と取り消し、来週の重点のオン・オフと「重点のみ」、試作データを消して空から始める（確認付き）
  * 12) 件数は整数（入力・自動計算・表示）、日付は 2026/10/20 の形、過去の週は「翌週へ持ち越し」、提出の知らせが約束に重ならない、スマホのタブが1行
+ * T-31) 管理終了の一覧（列の位置・理由の色・累計・理由のタブ・集計の帯）、公式ロゴ、manifest とアイコンの配線
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -32,7 +33,7 @@ let ORIGIN = '';
 let BASE = ''; // ローカル確認モード：http://127.0.0.1:<port>/index.html?localtest=1
 const PROD = 'https://merveille-weekly-mtg.onrender.com';
 const SDK = '**/firebasejs/**';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json; charset=utf-8', '.png': 'image/png' };
 /** 試作のフォルダをそのまま配る小さなサーバー */
 function fileOf(urlPath) {
   const rel = decodeURIComponent(urlPath.split('?')[0]).replace(/^\/+/, '') || 'index.html';
@@ -734,6 +735,109 @@ async function ending(b, width) {
   await H.click('.btn', '管理に戻す');
   ok('管理に戻すと人物リストに戻る（記録そのまま）', (await H.boxName()) === '土屋 莉子' && (await pg.locator('.bh .bd.watch').count()) === 1 && (await pg.locator('#lastsec .rlist .rr').count()) === 3);
   await H.ctx.close();
+}
+
+/* ---------- T-31 管理終了の一覧（5点）と、公式ロゴ・manifest ---------- */
+async function t31(b, width) {
+  const H = await open(b, width, 'T31-' + width);
+  const { pg, ok } = H;
+  await H.reset();
+  await H.go('#ended');
+  ok('0名のとき：独り立ち率は未算出、累計は未入力、一覧は空の案内', (await pg.locator('.ek.rate').innerText()).includes('未算出') && (await pg.locator('.ek.sum').innerText()).includes('未入力') && (await pg.locator('.empty-note').innerText()) === '管理を終了した人はいません。');
+  await pg.evaluate(() => {
+    const K = 'merveille-weekly-mtg:v2', s = window.MV.initialState(), M = (s.master = s.master || {});
+    // x1：週の値だけを入れた人。月の累計は週ごとに入れ直しで、足し方を誤ると不足か二重になる。終了日より後の週は数えない
+    M.added = { x1: { id: 'x1', code: '', name: '試験 一郎', dept: '新人B', join: '2026-11-02', start: '2026-11-02', main: '河村', subId: '' }, x2: { id: 'x2', code: '', name: '試験 二郎', dept: '新人B', join: '', start: '', main: '河村', subId: '' } };
+    M.targets = { 'x1|2026-11': 6 };
+    M.metrics = {
+      'x1|2026-11-09': { month: '2026-11', wins: 2, wkWorked: 5, cum: 2, worked: 5 },
+      'x1|2026-11-16': { month: '2026-11', wins: 3, wkWorked: 4, cum: 3, worked: 4 },
+      'x1|2026-12-14': { month: '2026-12', wins: 9, wkWorked: 5, cum: 9, worked: 5 },
+    };
+    M.ended = {
+      t04: { start: '2026-10-26', end: '2026-12-18', reason: 'indep', final: '' },
+      t26: { start: '2026-09-14', end: '2026-12-17', reason: 'transfer', final: '' },
+      x1: { start: '', end: '2026-11-30', reason: 'quit', final: '' },
+      x2: { start: '', end: '2026-12-01', reason: 'quit', final: '' },
+    };
+    localStorage.setItem(K, JSON.stringify(s));
+  });
+  await pg.reload(); await H.w(300); await H.go('#ended');
+  const row = (id) => pg.locator(`.er2[data-tid="${id}"]`);
+  const val = async (id, c) => (await row(id).locator(`.ec.e-${c} .ecv`).innerText()).replace(/\s/g, '');
+  const all = async (id) => (await Promise.all(['tg', 'act', 'pr', 'fc'].map((c) => val(id, c)))).join(',');
+  // 1) 位置
+  if (width > 1100) {
+    const g = await pg.evaluate(() => {
+      const hs = [...document.querySelectorAll('.eth > *')], rs = [...document.querySelectorAll('.er2')].map((x) => [...x.children]);
+      return { h: hs.map((x) => x.textContent).join(','), al: rs.every((cs) => cs.length === hs.length && cs.every((c, i) => { const a = c.getBoundingClientRect(), h = hs[i].getBoundingClientRect(); return Math.abs(a.left - h.left) < 1 && Math.abs(a.right - h.right) < 1; })) };
+    });
+    ok('列見出し9つと各行の縦位置がそろう', g.al && g.h === '名前,理由,稼働開始,管理終了,累計目標,累計実績,累計生産性,最終着地予測,操作');
+  } else ok('狭い幅では列見出しを出さず、項目名つきのカードにする', !(await pg.locator('.eth').isVisible()) && (await row('t04').locator('.ecl').first().isVisible()));
+  const over = await pg.evaluate(() => [...document.querySelectorAll('.er2,.ec,.ek,.etabs')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className + ':' + e.textContent.slice(0, 20)));
+  ok('横スクロールなし、中の文字のはみ出しなし', (await H.noHScroll()) && !over.length); if (over.length) console.log('  ', over);
+  // 2) 理由の色
+  const col = (id) => row(id).locator('.rpill').evaluate((e) => { const c = getComputedStyle(e); return [e.textContent, c.backgroundColor, c.color, c.borderTopColor].join('|'); });
+  ok('理由の色（独り立ち 緑、異動 青、退職 赤）', (await col('t04')) === '独り立ち|rgb(232, 246, 238)|rgb(21, 115, 71)|rgb(183, 225, 199)' && (await col('t26')) === '異動|rgb(232, 241, 251)|rgb(29, 95, 184)|rgb(188, 214, 245)' && (await col('x1')) === '退職|rgb(253, 236, 236)|rgb(180, 35, 24)|rgb(245, 194, 192)');
+  // 3) 累計（週の値と月の累計を二重に足さない）
+  const a4 = await all('t04');
+  ok(`土屋の累計：目標20件・実績9件・生産性0.18・着地予測6件（${a4}）`, a4 === '20件,9件,0.18,6件');
+  ok('稼働日数は月ごとの実稼働日数の合計（21日・19日・11日で51日）', (await row('t04').locator('.ec.e-pr').innerText()).includes('稼働 51日'));
+  const a1 = await all('x1');
+  ok(`週の値だけの人も合算し、終了日より後の週は数えない（${a1}）`, a1 === '6件,5件,0.56,未算出' && (await row('x1').locator('.ec.e-pr').innerText()).includes('稼働 9日'));
+  const a2 = await all('x2');
+  ok(`記録が無い人は0にせず、未入力・未算出（${a2}）`, a2 === '未入力,未入力,未算出,未算出');
+  ok('目標の無い月は「1か月 未入力」と出す（中野の9月）', (await row('t26').locator('.ec.e-tg small').innerText()) === '1か月 未入力');
+  ok('集計のしかたの注記と、月別の内訳がある', (await pg.locator('.enote').innerText()).includes('稼働開始日から管理終了日まで') && (await row('t04').locator('.go').getAttribute('title')).includes('2026/12　目標 10件　実績 4件　稼働 11日'));
+  // 4) タブ
+  const tabs = async () => (await pg.locator('.etab').allInnerTexts()).join(',');
+  ok('理由のタブと人数', (await tabs()) === 'すべて (4),独り立ち (1),異動 (1),退職 (2),その他 (0)');
+  await pg.locator('.etab.quit').click(); await H.w();
+  ok('退職のタブで2名に絞り込む。集計の帯は全員のまま', (await pg.locator('.er2').count()) === 2 && (await pg.locator('.etab.quit').getAttribute('aria-selected')) === 'true' && (await pg.locator('.ek.all b').innerText()) === '4');
+  await pg.locator('.etab.other').click(); await H.w();
+  ok('0件のタブは空の案内を出す', (await pg.locator('.er2').count()) === 0 && (await pg.locator('.empty-note').innerText()).includes('「その他」で管理を終了した人はいません'));
+  await pg.locator('.etab.all').click(); await H.w();
+  // 5) 集計の帯
+  const ks = (await pg.locator('.ek').allInnerTexts()).map((x) => x.replace(/\s/g, '')).join(',');
+  const a6 = parseInt(await val('t26', 'act'), 10);
+  ok(`集計の帯（${ks}）`, ks === `管理終了合計4名,独り立ち1名,異動1名,退職2名,独り立ち率25%,累計獲得件数${9 + 5 + a6}件未入力1名を除く`);
+  await pg.evaluate(() => { const K = 'merveille-weekly-mtg:v2', s = JSON.parse(localStorage.getItem(K)); s.master.ended.x2.reason = 'unknown'; localStorage.setItem(K, JSON.stringify(s)); });
+  await pg.reload(); await H.w(300);
+  ok('分からない理由は「その他」（グレー）にまとめる', (await col('x2')) === 'その他|rgb(242, 244, 247)|rgb(71, 84, 103)|rgb(208, 213, 221)' && (await tabs()).endsWith('その他 (1)'));
+  const txt = await H.text();
+  ok('禁止記号がなく、件数に小数がない', !/[＋★→■▶※⇒●◆]/.test(txt) && !/\d\.\d+\s*(件|日|名|%)/.test(txt));
+  await row('t04').click(); await H.w(200);
+  ok('行を押すと箱が開く', (await H.boxName()) === '土屋 莉子');
+  await H.ctx.close();
+}
+async function t31brand(b) {
+  const ok = okf('T31-ロゴ');
+  const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+  ok('head のタイトル・テーマ色・ホーム画面・アイコン・manifest', ['<title>メルヴェイユ 週次面談</title>', '<meta name="theme-color" content="#004B9E">', '<meta name="apple-mobile-web-app-capable" content="yes">', '<meta name="apple-mobile-web-app-title" content="週次面談">', '<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">', '<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">', '<link rel="manifest" href="manifest.json">'].every((x) => html.includes(x)));
+  const m = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
+  ok('manifest の中身', m.name === '株式会社メルヴェイユ 週次面談' && m.short_name === '週次面談' && m.start_url === './' && m.display === 'standalone' && m.background_color === '#ffffff' && m.theme_color === '#004B9E' && m.icons.map((i) => i.src + ' ' + i.sizes).join() === 'assets/icon-192.png 192x192,assets/icon-512.png 512x512');
+  // 画像が置かれていれば大きさまで確かめる。まだ無いものは「未配置」と知らせる（OKの件数には入れない）
+  const size = (f) => { const d = fs.readFileSync(f); return `${d.readUInt32BE(16)}x${d.readUInt32BE(20)}`; };
+  for (const [f, sz] of [['merveille-logo.png'], ['merveille-mark.png'], ['favicon-32.png', '32x32'], ['apple-touch-icon.png', '180x180'], ['icon-192.png', '192x192'], ['icon-512.png', '512x512']]) {
+    const p = path.join(DIR, 'assets', f);
+    if (!fs.existsSync(p)) { console.log(`未配置 [T31-ロゴ] assets/${f}`); continue; }
+    ok(`assets/${f} が PNG で、大きさが合う（${size(p)}）`, fs.readFileSync(p).subarray(1, 4).toString() === 'PNG' && (!sz || size(p) === sz));
+  }
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  for (const width of [1280, 390]) for (const has of [true, false]) {
+    const H = await open(b, width, `T31-ロゴ${width}`);
+    // ロゴがある場合は置かれた画像（未配置なら代わりの画像）、無い場合は404で確かめる
+    const real = path.join(DIR, 'assets', 'merveille-logo.png');
+    await H.ctx.route('**/assets/merveille-logo.png', (rt) => (has ? rt.fulfill({ status: 200, contentType: 'image/png', body: fs.existsSync(real) ? fs.readFileSync(real) : PNG }) : rt.fulfill({ status: 404, body: '' })));
+    await H.reset();
+    const r = await H.pg.evaluate(() => {
+      const br = document.querySelector('.appbar .brand'), im = br.querySelector('img.mlogo'), t = br.querySelector('.mlogo-t'), lb = br.querySelector('b'), x = (im || t).getBoundingClientRect(), l = lb.getBoundingClientRect(), bar = document.querySelector('.appbar').getBoundingClientRect();
+      return { img: !!im && im.naturalWidth > 0 && im.alt === '株式会社メルヴェイユ', txt: t ? t.textContent : '', old: !!br.querySelector('.logo,.bnm'), label: lb.textContent, side: l.left >= x.right - 1 && l.top < x.bottom && l.bottom > x.top, fit: x.top >= bar.top && x.bottom <= bar.bottom };
+    });
+    H.ok(has ? '上の帯に公式ロゴの画像、横に「週次面談」。仮の「M」と「Merveille」は出ない' : '画像を読めないときは壊れた画像を出さず、会社名の文字を出す', (has ? r.img && !r.txt : !r.img && r.txt === '株式会社メルヴェイユ') && !r.old && r.label === '週次面談' && r.side && r.fit);
+    H.ok('横スクロールなし', await H.noHScroll());
+    await H.ctx.close();
+  }
 }
 
 /* ---------- 9) 以前の保存形式からの移行 ---------- */
@@ -2580,6 +2684,8 @@ async function t29(b, width) {
   await t29(b, 1280);
   await t29(b, 390);
   await t29(b, 1440);
+  for (const w of [1280, 900, 390]) await t31(b, w);
+  await t31brand(b);
   await labels(b);
   await migrate(b);
   await migrateV2(b);
