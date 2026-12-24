@@ -20,18 +20,23 @@
   }
   /** http と https のURLだけを通す（javascript: や data: は使わない） */
   function okUrl(u) {
-    try { const x = new URL(String(u || '').trim()); return x.protocol === 'http:' || x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; }
+    try { const x = new URL(String(u || '').trim()); return (x.protocol === 'http:' || x.protocol === 'https:') && x.href.length <= 2000 ? x.href : ''; } catch (e) { return ''; }
   }
   MV.recOkUrl = okUrl;
   const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
   const unb64 = (s) => { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const friendly = (e) => (e && e.code === 'permission-denied' ? new Error(DENY) : e instanceof Error ? e : new Error('保存できませんでした'));
-  const fileMeta = (meta, file, n) => Object.assign({}, meta, { kind: 'file', fileName: file.name || '録音', mimeType: file.type || 'audio/mpeg', sizeBytes: file.size, chunkCount: n, url: '' });
+  const cut = (v, n) => String(v || '').trim().slice(0, n);
+  /** 音声と動画の種類だけを使う（録音の情報に別の種類が書かれていても、ページとして開かせない） */
+  const mime = (v) => (/^(audio|video)\/[\w.+-]{1,60}$/.test(v || '') ? v : 'audio/mpeg');
+  /** 保存する前に、各項目を上限の文字数にそろえる（firestore.rules の上限と同じ） */
+  const cutMeta = (m) => Object.assign({}, m, { title: cut(m.title, 100), interviewer: cut(m.interviewer, 40), dept: cut(m.dept, 40), memo: cut(m.memo, 1000), createdBy: cut(m.createdBy, 60) });
+  const fileMeta = (meta, file, n) => Object.assign(cutMeta(meta), { kind: 'file', fileName: cut(file.name, 200) || '録音', mimeType: mime(file.type), sizeBytes: file.size, chunkCount: n, url: '' });
   const urlMeta = (meta, url, label) => {
     const u = okUrl(url);
     if (!u) throw new Error('http:// か https:// で始まるURLを貼ってください');
-    return Object.assign({}, meta, { kind: 'url', fileName: String(label || '').trim(), mimeType: '', sizeBytes: 0, chunkCount: 0, url: u });
+    return Object.assign(cutMeta(meta), { kind: 'url', fileName: cut(label, 100), mimeType: '', sizeBytes: 0, chunkCount: 0, url: u });
   };
   function hub() {
     const fns = [];
@@ -89,7 +94,7 @@
         if (qs && qs.forEach) qs.forEach((d) => { const x = d.data() || {}; parts.push([Number(x.i), x.d || '']); });
         parts.sort((a, b) => a[0] - b[0]);
         if (!parts.length || parts.length < (rec.chunkCount || 0)) throw new Error('録音の一部が見つかりませんでした');
-        return new Blob(parts.map((p) => unb64(p[1])), { type: rec.mimeType || 'audio/mpeg' });
+        return new Blob(parts.map((p) => unb64(p[1])), { type: mime(rec.mimeType) });
       },
       async remove(rec) {
         try { if (rec.kind === 'file') await delChunks(rec.id, rec.chunkCount || 0); await fs.deleteDoc(fs.doc(db, 'recordings', rec.id)); } catch (e) { throw friendly(e); }
@@ -134,7 +139,7 @@
       async addFile(meta, file, prog) {
         check(file);
         const id = newId(), n = Math.ceil(file.size / CHUNK);
-        const blob = new Blob([await file.arrayBuffer()], { type: file.type || 'audio/mpeg' });
+        const blob = new Blob([await file.arrayBuffer()], { type: mime(file.type) });
         for (let i = 0; i < n; i++) { if (prog) prog(i + 1, n); await new Promise((r) => setTimeout(r, 0)); }
         await put(Object.assign(fileMeta(meta, file, n), { id, blob }));
         await refresh();

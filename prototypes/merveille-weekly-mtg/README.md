@@ -64,6 +64,10 @@ js/data-source.js   接続レイヤー（既存アプリ・日報の取得口）
 js/store.js         ローカル確認モードの保存（ブラウザ内保存）
 js/app.js           画面と操作（MV.startApp で起動）
 tests/check.js      確認スクリプト（Playwright）
+tests/check-inapp.js  アプリ内ブラウザの案内の確認（Playwright）
+firestore.rules     Firestore のセキュリティルール（Firebase の画面に貼り付けて公開する）
+render-headers.yaml Render に登録するセキュリティヘッダーの設定案
+SECURITY-RELEASE-CHECKLIST.md  本番公開の前に管理者が行うこと
 ```
 
 ### 保存の形式と以前の保存内容の移行
@@ -265,22 +269,7 @@ Firebase は確認スクリプトの中の偽物に差し替えて動かす（�
 - 録音データ：今週の面談の「録音データ」欄で、面談実施者ごとに箱を作り（表題・面談実施者・課・メモ）、音声ファイル（mp3・m4a・wav など、1ファイル25MBまで）を直接保存して再生・保存できます。GoogleドライブなどのURLも貼れます。削除はチェックして「選択したN件を削除」から確認のうえ消します（箱を消すと中の録音も消えます）。
   - 箱の情報は共有データ（appState/main の recBoxes）に、音声は Firestore の `recordings/{recId}`（表題などの情報）と `recordings/{recId}/chunks/{i}`（約500KBずつに分けた音声、base64）に置きます。音声は「再生」「保存」を押したときだけ読み込みます。
   - ローカル確認（?localtest=1）では、このブラウザの IndexedDB に保存します。
-  - Firestore のルールに次を足してください（招待メンバーと管理者だけが読み書きできます）。
-
-```
-match /recordings/{recId} {
-  allow read, write: if request.auth != null
-    && request.auth.token.email != null
-    && (request.auth.token.email.lower() == 'akatagiri@mellow-jp.biz'
-        || exists(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())));
-  match /chunks/{chunkId} {
-    allow read, write: if request.auth != null
-      && request.auth.token.email != null
-      && (request.auth.token.email.lower() == 'akatagiri@mellow-jp.biz'
-          || exists(/databases/$(database)/documents/invites/$(request.auth.token.email.lower())));
-  }
-}
-```
+  - Firestore のルールは `firestore.rules` にまとめています（公開の手順は `SECURITY-RELEASE-CHECKLIST.md`）。
 
 - 左の一覧：「課ごと」「担当ごと」で開閉できる箱にまとめます（来週の重点は一番上、管理終了は一番下）。最初は閉じていて、開いた箱は各自のブラウザに覚えます。検索や絞り込みのときは当てはまる箱を開きます。
 - メモ（旧：申し送りメモ）：PCでは右に固定され、下までスクロールしても書けます。Enterで改行、Ctrl+Enter（Macは Cmd+Enter）か「書き込む」で書き込みます。各欄の「メモ」から、その欄についてのメモとして書け、欄ごとに絞り込めます。幅は左の縁のドラッグか「広げる」「戻す」で220pxから640pxまで変えられます。
@@ -292,3 +281,10 @@ match /recordings/{recId} {
 - 累計目標：稼働開始の月から管理終了の月までの月間目標の合計。途中で始まった月・終わった月も1か月分で数えます
 - 累計生産性：累計実績÷実稼働日数の合計（小数第2位）。記録の無い月は「1か月 未入力」のように出し、0とはみなしません
 - ロゴ：上の帯とログイン画面は `assets/merveille-logo.png`。読めないときは「株式会社メルヴェイユ」の文字に切り替わります
+
+## ログインと公開前の守り（T-32）
+- ログイン：普段は前に使ったアカウントで進み、アカウントを選ぶ画面は「別のGoogleアカウントを選ぶ」と「別のアカウントで入り直す」のときだけ出します。アプリ内のブラウザでは、SafariかChromeで開き直す案内を出します
+- メールでログイン：入れたアドレスにログイン用のリンクを送ります（パスワードなし）。招待の確認は Google と同じです。Firebase の画面で「メールリンク」を有効にすると使えます
+- 本人のものと確かめられていないメールアドレスでは入れません
+- 全データを消す・戻す操作と招待の管理は管理者だけです。画面と Firestore のルールの両方で止めます
+- 共有データは、番号・区分・日付の形が正しいものだけを画面に使います。入力には文字数の上限があります（氏名40、メモと文章2000、録音の表題100、録音のメモ1000、URL2000、日報の取り込み5万文字）

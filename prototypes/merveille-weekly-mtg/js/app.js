@@ -20,7 +20,7 @@
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const add = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return iso(d); };
   const md = (s) => (s ? `${pd(s).getMonth() + 1}/${pd(s).getDate()}` : '');
-  const ymd = (s) => (s ? s.slice(0, 10).replace(/-/g, '/') : '');
+  const ymd = (s) => (s ? String(s).slice(0, 10).replace(/-/g, '/').replace(/[<>&"']/g, '') : '');
   /** 入社日などの表示：年月日がそろっていれば 2027/1/5 の形。以前の短い書き方（11/2 など）はそのまま出す */
   const WDN = '日月火水木金土';
   const wdOf = (s) => WDN[pd(s).getDay()];
@@ -49,7 +49,7 @@
   const p2 = (n) => String(n).padStart(2, '0');
   /** 編集日時（日付と時刻）。記入者の表示と編集履歴に使う */
   const nowTs = () => { const d = new Date(); return `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
-  const fmtTs = (ts) => (ts ? `${mdw(ts)} ${String(ts).slice(11, 16)}`.trim() : '');
+  const fmtTs = (ts) => (ts ? `${mdw(String(ts))} ${String(ts).slice(11, 16).replace(/[^\d:]/g, '')}`.trim() : '');
 
   /* ---------- 状態 ---------- */
   let S = Store.load();
@@ -62,7 +62,35 @@
     if (old && old.v === 1) { migrate(old, S); migrated = true; }
   }
   const uiDefault = () => ({ week: CUR, pw: {}, range: '8', cf: '', mf: '', draft: {}, chg: {}, chgEv: {}, pd: {}, open: {}, end: {}, sideGroup: 'dept', openGroups: {}, recIv: '', recDept: '' });
+  /* ---------- 入力の上限と、共有データの点検 ---------- */
+  const LIM = { name: 40, text: 2000, title: 100, memo: 1000, url: 2000, label: 100, mail: 254, imp: 50000, num: 9999 };
+  const okId = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
+  const okDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
+  const okKey = (k, re) => { const i = k.lastIndexOf('|'); return i > 0 && okId(k.slice(0, i)) && re.test(k.slice(i + 1)); };
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  /** 共有データは画面以外からも書き換えられうるため、番号・区分・日付の形が正しいものだけを使う（番号や区分は画面の部品の属性にも入る） */
+  function cleanShared(st) {
+    const keep = (m, ok) => { if (isObj(m)) Object.keys(m).forEach((k) => { if (!ok(k, m[k])) delete m[k]; }); };
+    const byId = (k, x) => { if (!okId(k) || !isObj(x)) return false; x.id = k; return true; };
+    const row = (k, x) => byId(k, x) && okId(String(x.tid)) && okDay(x.wk);
+    const logs = (x) => { if (x.log != null && !Array.isArray(x.log)) x.log = []; return true; };
+    keep(st.prom, (k, x) => { if (!row(k, x)) return false; if (typeof x.due !== 'string') x.due = ''; return true; });
+    keep(st.com, row);
+    keep(st.pres, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['done', 'partial', 'no'].includes(x.v)) x.v = ''; if (x.ev && !['wait', 'good', 'some', 'none', 'hold'].includes(x.ev)) delete x.ev; return true; });
+    keep(st.wk, (k, x) => okKey(k, /^\d{4}-\d{2}-\d{2}$/) && isObj(x) && logs(x));
+    keep(st.recBoxes, (k, x) => byId(k, x) && okId(String(x.traineeId)) && logs(x));
+    const M = st.master;
+    if (!isObj(M)) return;
+    keep(M.added, byId);
+    ['edits', 'nx', 'log'].forEach((f) => keep(M[f], okId));
+    keep(M.ended, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['indep', 'transfer', 'quit', 'other'].includes(x.reason)) x.reason = 'other'; return true; });
+    keep(M.cls, (k, v) => okId(k) && ['focus', 'watch', 'normal'].includes(v));
+    keep(M.targets, (k) => okKey(k, /^\d{4}-\d{2}$/));
+    keep(M.metrics, (k, x) => { if (!okKey(k, /^\d{4}-\d{2}-\d{2}$/) || !isObj(x)) return false; if (x.month && !/^\d{4}-\d{2}$/.test(x.month)) delete x.month; return true; });
+    if (isObj(M.pstd)) keep(M.pstd.per, okId);
+  }
   function normalize() {
+    cleanShared(S);
     ['prom', 'pres', 'wk', 'com', 'recBoxes'].forEach((k) => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
     if (!num(S.seq)) S.seq = 1000;
     // nx：来週の重点（新人ごと。外すまで続く）、tgdef：全員共通の月間目標（月ごと）、blank・since：空から始めた実運用とその開始日
@@ -266,7 +294,7 @@
     const used = sel.filter((v) => useOf(k, v));
     const bar = sel.length && !OCF[k] ? '<div class="opbar" role="group" aria-label="選んだ選択肢"><span>' + sel.length + '件を選択中</span><button type="button" class="btn danger sm" data-a="opAsk" data-k="' + k + '">選択した' + sel.length + '件を削除</button><button type="button" class="lnk" data-a="opClr" data-k="' + k + '">選択を外す</button></div>' : '';
     const cf = sel.length && OCF[k] ? '<div class="opcf" role="alertdialog" aria-label="選択肢の削除の確認"><p><b>' + OPTL[k] + 'の選択肢から' + sel.length + '件を削除しますか</b></p><ul>' + sel.map((v) => '<li>' + esc(v) + (useOf(k, v) ? '<small class="mut">' + useOf(k, v) + '名が使用中</small>' : '') + '</li>').join('') + '</ul>' + (used.length ? '<p class="mut sm">削除しても、いま設定している人の登録はそのまま残ります</p>' : '') + '<div class="opcfb"><button type="button" class="btn sec sm" data-a="opNo" data-k="' + k + '">キャンセル</button><button type="button" class="btn danger sm" data-a="opDo" data-k="' + k + '">削除する</button></div></div>' : '';
-    return '<div class="oped" data-k="' + k + '"><p class="opth">' + OPTL[k] + 'の選択肢<span class="mut sm">全員で共通です。消すときはチェックを入れます</span></p><ul class="opl">' + (li || '<li class="mut">まだありません</li>') + '</ul>' + bar + cf + '<div class="opa"><input type="text" class="opin" data-optin="' + k + '" placeholder="' + (k === 'main' ? '例：佐藤' : '例：協力店') + '" aria-label="' + OPTL[k] + 'の選択肢に追加する名前" autocomplete="off"><button type="button" class="btn sec sm" data-a="optAdd" data-k="' + k + '">追加</button></div></div>';
+    return '<div class="oped" data-k="' + k + '"><p class="opth">' + OPTL[k] + 'の選択肢<span class="mut sm">全員で共通です。消すときはチェックを入れます</span></p><ul class="opl">' + (li || '<li class="mut">まだありません</li>') + '</ul>' + bar + cf + '<div class="opa"><input type="text" class="opin" maxlength="20" data-optin="' + k + '" placeholder="' + (k === 'main' ? '例：佐藤' : '例：協力店') + '" aria-label="' + OPTL[k] + 'の選択肢に追加する名前" autocomplete="off"><button type="button" class="btn sec sm" data-a="optAdd" data-k="' + k + '">追加</button></div></div>';
   }
   /** 選択肢の選択・削除の操作（画面と人を追加の両方で使う）。消したときは知らせる文を返す */
   function optAct(a, k, v) {
@@ -399,7 +427,7 @@
     const at = `id="${pidOf(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : o.int ? ' data-t="int"' : o.type === 'date' ? ' data-t="date"' : ''}${o.log ? ` data-log="${esc(o.log)}"` : ''}${o.r ? ' data-r="1"' : ''} aria-label="${esc(o.label || '')}"`;
     if (o.type === 'date') { const iv = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : ''; const old = v && !iv ? `<small class="mut dtold">以前の入力：${esc(v)}</small>` : ''; return `<input class="ie dt ${o.cls || ''}" type="date" ${at} autocomplete="off" value="${esc(iv)}">${old}`; }
     if (o.int) return `<input class="ie ${o.cls || ''}" type="number" step="1" min="0" inputmode="numeric" ${at} value="${esc(num(v) ? int(v) : '')}" placeholder="${esc(o.ph || '')}">`;
-    return `<input class="ie ${o.cls || ''}" type="text" ${at}${o.num ? ' inputmode="decimal" autocomplete="off"' : ''}${o.list ? ` list="${o.list}" autocomplete="off"` : ''} value="${esc(o.num && num(v) ? v.toFixed(2) : v ?? '')}" placeholder="${esc(o.ph || '空いている欄を押して入力')}">`;
+    return `<input class="ie ${o.cls || ''}" type="text" maxlength="${LIM.name}" ${at}${o.num ? ' inputmode="decimal" autocomplete="off"' : ''}${o.list ? ` list="${o.list}" autocomplete="off"` : ''} value="${esc(o.num && num(v) ? v.toFixed(2) : v ?? '')}" placeholder="${esc(o.ph || '空いている欄を押して入力')}">`;
   }
   function plainSel(path, opts, o = {}) {
     const v = getP(path) ?? '';
@@ -473,7 +501,7 @@
     const i = WEEKS.indexOf(w);
     return `<header class="appbar"><div class="brand">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></div>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
-<label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
+<label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
 <span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b>${SES.owner ? '<em>管理者</em>' : ''}</span></header>`;
   }
   let SQ = '';
@@ -508,7 +536,7 @@ ${activeAt(w).length ? `<div class="sgrow"><div class="sgrp" role="group" aria-l
 ${filt}<div class="plist">${plistBody(w, g, cur, row, f, empty)}</div>
 <nav class="snav"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準</a><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>
 <p class="savest" id="savest">${saveMsg()}</p>
-<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>${S.master.blank ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}
+<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>${S.master.blank || !SES.owner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}
 <div class="acct"><p class="me"><b>${esc(ME)}</b>としてログイン中</p><button type="button" class="lnk lo" data-a="logout">ログアウト</button><span class="em" title="${esc(SES.email)}">${esc(SES.email)}</span></div></div>
 </aside>`;
   }
@@ -1229,6 +1257,7 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     else {
       const n = Number(raw);
       if (!isFinite(n) || n < 0 || (ty === 'int' && !Number.isInteger(n))) { el.classList.add('bad'); toast(ty === 'int' ? `${l}は整数で入れてください（例：3）` : `${l}は0以上の数で入れてください（例：0.45）`); return; }
+      if (n > LIM.num) { el.classList.add('bad'); toast(`${l}は${LIM.num}以下で入れてください`); return; }
       v = ty === 'num' ? Math.round(n * 100) / 100 : n;
     }
     el.classList.remove('bad');
@@ -1268,7 +1297,7 @@ ${NUMF.map(([g, title, fs]) => `<div class="nedg" data-g="${g}"><p class="negl">
     const tid = el.dataset.tid, w = S.ui.week, mo = monthOf(w), key = `${tid}|${mo}`;
     const raw = String(el.value).trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     const n = raw === '' ? null : Number(raw);
-    if (n != null && (!Number.isInteger(n) || n < 0)) { el.classList.add('bad'); toast('月間目標は整数で入れてください（例：15）'); return; }
+    if (n != null && (!Number.isInteger(n) || n < 0 || n > LIM.num)) { el.classList.add('bad'); toast('月間目標は整数で入れてください（例：15）'); return; }
     el.classList.remove('bad');
     const p0 = tgOf(tid, w), prev = num(p0) ? int(p0) : null;
     if (n === prev && (n != null || !num(DS.ownTarget(tid, mo)))) return;
@@ -1543,7 +1572,7 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
   function comForm(t) {
     const k = `ui.draft.aside_${t.id}`;
     const by = `<span class="asme">${esc(ME)}として書き込み</span>`;
-    return `<div class="cw aside"><textarea id="${pidOf(k)}" data-b="${esc(k)}" rows="4" placeholder="週の途中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
+    return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="週の途中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
 <label class="cwk"><span>対象</span><select class="ie boxed" data-a2="comBlk" aria-label="メモの対象の欄">${CBLK.map(([k, l]) => `<option value="${k}"${(S.ui.comBlk || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="cwb">${by}<button type="button" class="btn sec sm" data-a="addCom" data-tid="${t.id}">書き込む</button></div></div>`;
   }
   const lastSaved = (t) => { const a = Object.entries(S.wk).filter(([k]) => k.startsWith(t.id + '|')).map(([, r]) => r.at).filter(Boolean).sort().pop(); return a ? `最後の保存 ${md(a)}` : ''; };
@@ -1586,11 +1615,11 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     const hist = lg.length ? '<button type="button" class="lnk" data-a="recHist" data-id="' + esc(b.id) + '" aria-expanded="' + !!RHIST[b.id] + '">編集履歴 ' + lg.length + '件</button>' : '';
     const hl = RHIST[b.id] && lg.length ? '<ul class="rhl">' + lg.slice().reverse().map((e) => '<li>' + esc(e.name || '') + ' ' + fmtTs(e.ts) + '　' + (RF[e.f] || '') + '：' + esc(e.prev || '未記入') + ' から ' + esc(e.next || '未記入') + '</li>').join('') + '</ul>' : '';
     return '<div class="rbx' + (RSEL.has(k) ? ' sel' : '') + '" id="rb_' + esc(b.id) + '" data-bid="' + esc(b.id) + '">'
-      + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" value="' + esc(b.title || '') + '" placeholder="表題（例：12/17 ロープレ振り返り）" aria-label="表題"></div>'
-      + '<textarea class="ie boxed rme" data-rb="' + esc(b.id) + '" data-f="memo" rows="2" placeholder="切り抜いた箇所や次回確認したい要点" aria-label="メモ">' + esc(b.memo || '') + '</textarea>'
+      + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" maxlength="' + LIM.title + '" value="' + esc(b.title || '') + '" placeholder="表題（例：12/17 ロープレ振り返り）" aria-label="表題"></div>'
+      + '<textarea class="ie boxed rme" data-rb="' + esc(b.id) + '" data-f="memo" maxlength="' + LIM.memo + '" rows="2" placeholder="切り抜いた箇所や次回確認したい要点" aria-label="メモ">' + esc(b.memo || '') + '</textarea>'
       + '<p class="rcs mut sm">作成 ' + esc(b.createdBy || '') + ' ' + fmtTs(b.createdAt) + (b.updatedAt ? '　最終編集 ' + esc(b.updatedBy || '') + ' ' + fmtTs(b.updatedAt) : '') + ' ' + hist + '</p>' + hl
       + '<div class="rdz" data-rdz="' + esc(b.id) + '"><label class="btn sec sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="' + MV.REC_ACCEPT + '" data-recf="' + esc(b.id) + '" multiple></label><span class="mut sm">ここへドラッグしても保存できます（1ファイル25MBまで）</span>' + (PROG[b.id] ? '<b class="rprog" role="status">保存中 ' + PROG[b.id] + '</b>' : '') + '</div>'
-      + '<div class="rurl"><input class="ie boxed" type="url" data-recu="' + esc(b.id) + '" placeholder="Googleドライブ等のURLを貼る" aria-label="Googleドライブ等のURLを貼る"><input class="ie boxed" data-recl="' + esc(b.id) + '" placeholder="表示名（任意）" aria-label="表示名（任意）"><button type="button" class="btn sec sm" data-a="recUrl" data-id="' + esc(b.id) + '">URLを追加</button></div>'
+      + '<div class="rurl"><input class="ie boxed" type="url" maxlength="' + LIM.url + '" data-recu="' + esc(b.id) + '" placeholder="Googleドライブ等のURLを貼る" aria-label="Googleドライブ等のURLを貼る"><input class="ie boxed" maxlength="' + LIM.label + '" data-recl="' + esc(b.id) + '" placeholder="表示名（任意）" aria-label="表示名（任意）"><button type="button" class="btn sec sm" data-a="recUrl" data-id="' + esc(b.id) + '">URLを追加</button></div>'
       + (rs.length ? '<ul class="rcl">' + rs.map(recItem).join('') + '</ul>' : '<p class="mut sm rnone">まだ録音はありません</p>') + '</div>';
   }
   function recSec(t) {
@@ -1617,7 +1646,7 @@ ${selBar(ps, 'prom')}<div class="pl"><div class="ph"><span>何を（合意事項
     const a = document.activeElement;
     if (a && el.contains(a) && a.matches('input:not([type=checkbox]):not([type=file]),textarea')) { setTimeout(refreshRec, 400); return; }
     const t = DS.trainee(vtid); if (!t) return;
-    const d = document.createElement('div'); d.innerHTML = recSec(t);
+    const d = document.createElement('div'); d.innerHTML = memoBtns(recSec(t), t, S.ui.week); // 描き直しても「この欄のメモを書く」と件数を残す
     el.replaceWith(d.firstElementChild);
     autosize();
   }
@@ -1821,7 +1850,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
     return `<div class="endv"><div class="el">
 <section class="sec"><div class="sh"><h3>管理を終了する理由</h3></div><p class="mut sm">一つ選んでください。</p><div class="rc" id="reasons" role="radiogroup" aria-label="管理を終了する理由">${Object.entries(REASON).map(([k, l]) => `<button type="button" role="radio" aria-checked="${d.reason === k}" class="rcd${d.reason === k ? ' on' : ''}" data-a="reason" data-tid="${t.id}" data-v="${k}"><b>${l}</b><small>${RDESC[k]}</small></button>`).join('')}</div></section>
 <section class="sec"><div class="sh"><h3>終了の内容</h3></div><div class="kv"><span class="k">稼働開始日</span><div class="v">${ymd(t.start) || '未入力'}</div></div><div class="kv"><span class="k">管理終了日</span><div class="v">${ie(`${P}.end`, { type: 'date', label: '管理終了日', cls: 'boxed' })}</div></div></section>
-<section class="sec"><div class="sh"><h3>終了メモ</h3></div><textarea class="memo" id="${pidOf(P + '.memo')}" data-b="${P}.memo" rows="2" placeholder="空いている欄を押して、終了の理由や様子を書く" aria-label="終了メモ">${esc(d.memo)}</textarea></section>
+<section class="sec"><div class="sh"><h3>終了メモ</h3></div><textarea class="memo" maxlength="${LIM.text}" id="${pidOf(P + '.memo')}" data-b="${P}.memo" rows="2" placeholder="空いている欄を押して、終了の理由や様子を書く" aria-label="終了メモ">${esc(d.memo)}</textarea></section>
 <section class="sec"><div class="sh"><h3>引き継ぎの下書き</h3></div><p class="mut sm">この箱の記録から下書きを作っています。押すとその場で直せます。</p>
 <div class="hand">${[['強み', 'st'], ['残っている課題', 'rm'], ['続けたい支援', 'su'], ['直近の数字', 'nu']].map(([l, k]) => `<div><span>${l}</span>${ce(`${P}.${k}`, '空いている欄を押して書く', { cls: 'hv', label: l })}</div>`).join('')}</div></section>
 </div><aside class="er"><h3>終了したあとの扱い</h3><p class="qt">過去の週の記録、推移、メモはこの箱に残ります。管理終了の一覧からいつでも見られます。</p>
@@ -1944,8 +1973,8 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 <div class="urlrow"><code id="appurl">${esc(MV.APP_URL || '')}</code><button type="button" class="btn sec sm" data-a="copyUrl">URLをコピー</button></div></section>
 <section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモ・記入者・主担当の名前として画面に出ます。</p><div class="ivl">${list}</div></section>
 <section class="ivs"><h3>招待を追加</h3><p class="mut sm">Googleアカウントのメールアドレスと、画面に出す氏名を入れてください。表示名を空けたときは、その人がログインしたときのGoogleアカウント名を使います。</p>
-<div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
-<label><span>表示名</span><input class="ie boxed" data-iv="name" value="${esc(IV.name)}" placeholder="例：原" aria-label="表示名"></label>
+<div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" maxlength="${LIM.mail}" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
+<label><span>表示名</span><input class="ie boxed" maxlength="${LIM.name}" data-iv="name" value="${esc(IV.name)}" placeholder="例：原" aria-label="表示名"></label>
 <button type="button" class="btn" data-a="invAdd">招待に追加</button></div></section>
 <section class="ivs" id="datasec"><h3>データの管理</h3><p class="mut sm">${S.master.blank ? `今は実運用のデータです（${md(S.master.since)}の週から）。` : '今は試作の架空データです。実際の新人さんを登録して使い始めるときは、試作データを消して空から始めてください。'}</p>
 <div class="dbtns">${S.master.blank ? '' : '<button type="button" class="btn danger" data-a="blank">試作データをすべて消して空から始める</button>'}<button type="button" class="btn sec" data-a="reset">試作データに戻す</button></div></section>
@@ -2084,12 +2113,12 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     return `${badges}<div class="impl"><div class="imph"><span></span><span>新人</span><span>今の数値　から　日報の数値</span><span>反映する内容</span></div>${body}</div>`;
   }
   function impCount(w) {
-    if (!IMP) return 0;
+    if (!IMP || IMP.text.length > LIM.imp) return 0;
     return impParse(IMP.text).rows.filter((r) => !IMP.off[r.tid] && impChanges(r, w).length).length;
   }
   function impRefresh(m) {
     const w = S.ui.week;
-    m.querySelector('#impprev').innerHTML = impPreview(w);
+    m.querySelector('#impprev').innerHTML = IMP.text.length > LIM.imp ? `<p class="merr" role="alert">一度に取り込めるのは${LIM.imp}文字までです。日報を分けて貼り付けてください。</p>` : impPreview(w);
     const n = impCount(w), btn = m.querySelector('[data-m="apply"]');
     btn.disabled = !n; btn.textContent = n ? `この内容で自動反映する（${n}名）` : 'この内容で自動反映する';
   }
@@ -2165,7 +2194,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const selA = (k, name, cur) => optSel(k, cur, `class="ie boxed afsel" name="${name}" aria-label="${OPTL[k]}"`);
     const row = (k, name, cur) => `<span class="afo">${selA(k, name, cur)}<button type="button" class="lnk opbtn" data-m="opt" data-k="${k}" aria-expanded="false">選択肢を編集</button></span><span class="afed" data-k="${k}" hidden></span>`;
     m.innerHTML = `<form class="mdl af" role="dialog" aria-modal="true" aria-labelledby="mdlt" novalidate><h2 id="mdlt">人を追加</h2><p class="mut sm">1人ずつ登録します。氏名のほかは空けておき、あとから基本情報で直せます。</p>
-<label><span>氏名<em class="req">必須</em></span><input class="ie boxed" name="name" autocomplete="off" placeholder="氏名を入れる" aria-label="氏名"></label>
+<label><span>氏名<em class="req">必須</em></span><input class="ie boxed" name="name" maxlength="${LIM.name}" autocomplete="off" placeholder="氏名を入れる" aria-label="氏名"></label>
 <div class="afl"><span class="afk">配属・ラベル</span>${row('dept', 'dept', '')}</div>
 <label><span>入社日</span><input class="ie boxed" name="join" type="date" autocomplete="off" aria-label="入社日"></label>
 <div class="afl"><span class="afk">主担当</span>${row('main', 'main', main0)}</div>
@@ -2210,6 +2239,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const F = fm.elements, bad = (el, msg) => { el.classList.add('bad'); el.focus(); err.textContent = msg; };
       const name = F.name.value.trim().replace(/\s+/g, ' ');
       if (!name) return bad(F.name, '氏名を入れてください');
+      if (name.length > LIM.name) return bad(F.name, `氏名は${LIM.name}文字以内で入れてください`);
       const join = parse({ dataset: { t: 'date' } }, F.join.value);
       if (join === undefined) return bad(F.join, '入社日をカレンダーから選んでください');
       const main = F.main.value.trim(), dept = F.dept.value.trim();
@@ -2238,7 +2268,8 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 
   /* ---------- 描画 ---------- */
   function route() {
-    const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+    let h = location.hash.replace(/^#/, '');
+    try { h = decodeURIComponent(h); } catch (e) { h = ''; }
     const [a, b, c] = h.split('/');
     if (a === 'targets' || a === 'ended') { view = a; vtid = null; return; }
     if (a === 'invites') {
@@ -2310,6 +2341,8 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   }
 
   /* ---------- 操作 ---------- */
+  /** 全員のデータを消す操作と招待の管理は、管理者だけが使える（Firestore のルールでも止める） */
+  const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
   const A = {
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
@@ -2362,6 +2395,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     recUrl(el) {
       const bid = el.dataset.id, b = (S.recBoxes || {})[bid], box = document.getElementById('rb_' + bid); if (!b || !box || !REC) return;
       const ui = box.querySelector('[data-recu]'), li = box.querySelector('[data-recl]');
+      if (ui.value.length > LIM.url || li.value.length > LIM.label) { toast(`URLは${LIM.url}文字、表示名は${LIM.label}文字以内で入れてください`); return; }
       if (!MV.recOkUrl(ui.value)) { ui.classList.add('bad'); toast('http:// か https:// で始まるURLを貼ってください'); return; }
       REC.addUrl({ traineeId: b.traineeId, boxId: bid, title: b.title || '', interviewer: b.interviewer || '', dept: b.dept || '', memo: '', createdBy: ME, createdByEmail: SES.email || '', createdAt: nowTs(), updatedBy: '', updatedByEmail: '', updatedAt: '' }, ui.value, li.value)
         .then(() => { ui.value = ''; li.value = ''; ui.blur(); li.blur(); toast('URLを追加しました'); refreshRec(); }, (e) => toast((e && e.message) || '保存できませんでした'));
@@ -2574,9 +2608,10 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     numEdit(el) { const tid = el.dataset.tid; S.ui.numEdit = S.ui.numEdit || {}; S.ui.numEdit[tid] = !S.ui.numEdit[tid]; save(); render(); },
     impD(el) { openImport(el.dataset.tid || null); },
     blank() {
-      modal('試作データをすべて消して空から始めますか', `架空の新人と、約束・記入・メモ・編集履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーと生産性の基準値はそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
+      if (ownerOnly()) modal('試作データをすべて消して空から始めますか', `架空の新人と、約束・記入・メモ・編集履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーと生産性の基準値はそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
     },
     doBlank() {
+      if (!ownerOnly()) return;
       // 主担当の候補は招待メンバーの表示名だけを引き継ぐ（試作の担当者名は持ち込まない）
       const ppl = [...new Set(IV.list.map((x) => String(x.name || '').trim()).filter(Boolean))];
       const nx = blankState(ppl);
@@ -2594,6 +2629,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       // 入力欄の今の文字を読む（変換中・貼り付け直後・すぐ押したときも取りこぼさない）
       const tid = el.dataset.tid, k = `aside_${tid}`, ta = document.getElementById(pidOf(`ui.draft.${k}`));
       const txt = String((ta ? ta.value : S.ui.draft[k]) || '').trim();
+      if (txt.length > LIM.text) { toast(`メモは${LIM.text}文字以内で書いてください`); return; }
       if (!txt) { if (ta) { ta.focus(); ta.classList.add('miss'); } toast('メモを書いてから「書き込む」を押してください'); return; }
       const id = newId('c'), blk = S.ui.comBlk || '';
       S.com[id] = { id, tid, wk: S.ui.week, by: 'user', name: ME, email: SES.email || '', text: txt, at: TODAY, ts: nowTs(), block: blk };
@@ -2640,16 +2676,18 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     undo() { if (undoSnap) { restoreSnap(undoSnap); undoSnap = null; document.getElementById('toast')?.remove(); render(); } },
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
-    reset() { modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
-    doReset() { Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); location.hash = ''; render(); toast('初期データに戻しました'); },
+    reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
+    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); location.hash = ''; render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
     invReload() { loadInvites(); render(); },
     invAdd() {
+      if (!INV || !ownerOnly()) return;
       const em = IV.email.trim().toLowerCase(), nm = IV.name.trim();
       const bad = (msg) => { const f = root.querySelector('[data-iv="email"]'); if (f) { f.classList.add('miss'); f.focus(); } toast(msg); };
       if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(em)) return bad('メールアドレスを正しい形で入れてください（例：name@example.com）');
+      if (em.length > LIM.mail || nm.length > LIM.name) return bad(`メールアドレスは${LIM.mail}文字、表示名は${LIM.name}文字以内で入れてください`);
       if (em === OWNER) return bad('このアドレスは管理者です。招待しなくても使えます');
       if (IV.list.some((x) => x.email === em)) return bad('このアドレスはすでに招待しています');
       INV.add({ email: em, name: nm }).then(() => {
@@ -2659,6 +2697,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         IV.email = ''; IV.name = ''; toast(`${nm || em}を招待に追加しました`); loadInvites(); render(); }, () => toast('招待を追加できませんでした。通信を確認して、もう一度お試しください'));
     },
     invDel(el) {
+      if (!INV || !ownerOnly()) return;
       const em = el.dataset.em, x = IV.list.find((i) => i.email === em) || { email: em };
       if (em === OWNER) return;
       modal(`${x.name || em}の招待を外しますか`, `${esc(em)} でログインしても、このアプリを使えなくなります。入力済みの記録は消えません。`, '招待を外す', () => {
@@ -2686,18 +2725,22 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const t = String(v).trim();
       if (t === '') return null;
       const n = Number(t);
-      return Number.isInteger(n) && n >= 0 ? n : undefined;
+      return Number.isInteger(n) && n >= 0 && n <= LIM.num ? n : undefined;
     }
     if (el.dataset.t !== 'num') return v;
     const s = String(v).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     if (s === '') return null;
     const n = Number(s);
-    return isFinite(n) && n >= 0 ? n : undefined;
+    return isFinite(n) && n >= 0 && n <= LIM.num ? n : undefined;
   }
   function onEdit(el) {
     const path = el.dataset.b;
     const raw = el.isContentEditable ? (el.dataset.nl ? el.innerText.replace(/\r/g, '').replace(/\n$/, '') : el.textContent.replace(/\n/g, ' ')) : el.value; // 改行を残す（結果の一言だけは1行）
     let v = parse(el, raw);
+    // 長すぎる文は上限で止める（以前からある長い文は消さず、それ以上増やせないようにする）
+    if (el.isContentEditable && typeof v === 'string' && v.length > Math.max(LIM.text, String(getP(path) ?? '').length)) {
+      v = v.slice(0, Math.max(LIM.text, String(getP(path) ?? '').length)); el.textContent = v; placeEnd(el); toast(`1つの欄に書けるのは${LIM.text}文字までです`);
+    }
     if (v === undefined) { el.classList.add('bad'); return false; }
     el.classList.remove('bad', 'miss');
     if (path.startsWith('master.pstd.per.') && v == null) v = undefined; // 空欄は共通の値に戻す
@@ -2724,7 +2767,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (el.dataset && el.dataset.num) { saveNum(el, e.relatedTarget); return; }
     if (el.dataset && (el.dataset.hitc || el.dataset.hc)) {
       const raw = String(el.value).trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)), n = Number(raw);
-      if (raw === '' || !Number.isInteger(n) || n < 0) { el.classList.add('bad'); toast('件数は0以上の整数で入れてください（例：2）'); return; }
+      if (raw === '' || !Number.isInteger(n) || n < 0 || n > 99) { el.classList.add('bad'); toast('件数は0から99までの整数で入れてください（例：2）'); return; }
       const tid = el.dataset.tid, m = metP(tid, S.ui.week) || {}, c = hitCnt(m), day = el.dataset.hitc || el.dataset.hc;
       if (c[day] === n) return;
       if (n === 0) delete c[day]; else c[day] = n;
@@ -2734,7 +2777,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (el.dataset.a2 === 'pick') { if (el.value) location.hash = hp(el.value, tab === 'end' ? 'now' : tab); return; }
     if (!el.dataset.b) return;
     const prev = getP(el.dataset.b);
-    if (onEdit(el) === false) { toast(el.dataset.t === 'int' ? '件数は整数で入れてください（例：10）' : el.dataset.t === 'date' ? '日付は 2026/10/20 の形で入れてください' : '0以上の数で入れてください'); return; }
+    if (onEdit(el) === false) { toast(el.dataset.t === 'int' ? '件数は整数で入れてください（9999まで。例：10）' : el.dataset.t === 'date' ? '日付は 2026/10/20 の形で入れてください' : '0以上の数で入れてください'); return; }
     if (el.dataset.t === 'date' && el.type !== 'date' && el.value.trim()) el.value = ymd(getP(el.dataset.b) || '');
     if (el.dataset.log) { addLog(vtid, `${el.dataset.log}を${el.value === '' ? '空欄' : (el.dataset.t === 'date' ? jd(el.value) : el.value) + (el.dataset.t === 'int' && /目標/.test(el.dataset.log) ? '件' : '')}に変更`); save(); }
     if (el.tagName === 'SELECT' && TRACKED.test(el.dataset.b)) { delete focusPrev[el.dataset.b]; if (commitEdit(el.dataset.b, prev)) save(); }

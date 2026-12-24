@@ -41,26 +41,46 @@
     document.body.className = 'auth';
     root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab">${MV.logo()}<span class="bsep" aria-hidden="true"></span>週次面談</div>${inner}</div></div>`;
   }
+  /**
+   * アプリの中のブラウザ（LINE・Slack・Grok・Instagram など）かどうか。Googleのログインが途中で止まりやすい。
+   * iPhoneの標準のSafariには Safari/ が入り、アプリ内の画面には入らない。ホーム画面に保存したアプリは対象外。
+   * アプリが標準のSafari画面を使う場合は見分けられない。
+   */
+  function inApp() {
+    const u = navigator.userAgent || '';
+    if (/\bLine\/|FBAN|FBAV|FB_IAB|Instagram|Slack|Grok|Twitter|MicroMessenger|; wv\)/i.test(u)) return true;
+    const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    return /iPhone|iPad|iPod/.test(u) && !/Safari\//.test(u) && !home;
+  }
+  const MAILK = 'merveille-weekly-mtg:mail', LASTK = 'merveille-weekly-mtg:last', PICKK = 'merveille-weekly-mtg:pick';
+  /** ブラウザの保存が使えないときも、ログインは続けられるようにする */
+  const keep = (st, k, v) => { try { const s = window[st]; if (v === undefined) return s.getItem(k) || ''; if (v) s.setItem(k, v); else s.removeItem(k); } catch (e) { /* 保存できなくても続ける */ } return ''; };
+  const mailOk = (v) => v.length <= 254 && /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v);
+  const say = (text, good) => { const el = document.getElementById('amsg'); if (el) { el.textContent = text; el.classList.toggle('ok', !!good); } };
   function showLogin(msg) {
-    card(`<h1>ログイン</h1><p class="lead">招待されたGoogleアカウントでログインしてください。</p>
+    card(`<h1>ログイン</h1>${inApp() ? '<p class="ainapp" role="note">アプリ内のブラウザではログインが止まることがあります。SafariまたはChromeで開き直すとスムーズです</p>' : ''}<p class="lead">招待されたメールアドレスでログインしてください。</p>
 <button type="button" class="gbtn" id="login">Googleアカウントでログイン</button>
+<button type="button" class="lnk apick" id="pick">別のGoogleアカウントを選ぶ</button>
+<form class="amail" id="mailf" novalidate><label for="mail">メールでログイン（パスワード不要）</label><input id="mail" type="email" inputmode="email" autocomplete="email" maxlength="254" placeholder="例：name@example.com"><button type="submit" class="gbtn sec">ログイン用のメールを受け取る</button></form>
 <p class="amsg" id="amsg" role="alert">${esc(msg || '')}</p>
 <p class="anote">利用できるのは、管理者が招待したアカウントだけです。</p>`);
-    document.getElementById('login').addEventListener('click', login);
+    document.getElementById('login').addEventListener('click', () => login(false));
+    document.getElementById('pick').addEventListener('click', () => login(true));
+    document.getElementById('mailf').addEventListener('submit', (e) => { e.preventDefault(); sendMail(e.target.querySelector('button')); });
   }
   function showWait(text) { card(`<p class="lead wait">${esc(text)}</p>`); }
   function showNotInvited(email) {
     card(`<h1>利用できません</h1><p class="lead">このアカウントは招待されていません。管理者にメールアドレスの登録を依頼してください。</p>
 <p class="aem">ログイン中：${esc(email)}</p>
 <button type="button" class="gbtn sec" id="relogin">別のアカウントで入り直す（ログアウト）</button>`);
-    document.getElementById('relogin').addEventListener('click', logout);
+    document.getElementById('relogin').addEventListener('click', switchUser);
   }
   function showError(title, text, email) {
     card(`<h1>${esc(title)}</h1><p class="lead">${esc(text)}</p>${email ? `<p class="aem">ログイン中：${esc(email)}</p>` : ''}
 <button type="button" class="gbtn" id="retry">もう一度試す</button>
 <button type="button" class="gbtn sec" id="relogin">別のアカウントで入り直す（ログアウト）</button>`);
     document.getElementById('retry').addEventListener('click', () => location.reload());
-    document.getElementById('relogin').addEventListener('click', logout);
+    document.getElementById('relogin').addEventListener('click', switchUser);
   }
 
   /* ---------- ローカル確認モード ---------- */
@@ -80,9 +100,9 @@
   }
 
   /* ---------- 公開URL：Google ログイン＋招待の確認＋共有データ ---------- */
-  let fb = null, sdk = null, started = false;
+  let fb = null, sdk = null, started = false, linking = false, linkNg = '';
   function startCloud() {
-    showLogin('');
+    if (location.search.includes('oobCode=')) showWait('ログインを確認しています'); else showLogin('');
     const B = MV.FIREBASE_SDK;
     sdk = Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]).then(([ap, au, fs]) => {
       const app = ap.initializeApp(MV.firebaseConfig);
@@ -90,11 +110,15 @@
       return fb;
     });
     sdk.then(() => {
+      fb.auth.languageCode = 'ja';
+      linking = fb.au.isSignInWithEmailLink(fb.auth, location.href);
+      if (linking) openMailLink(location.href);
       fb.au.getRedirectResult(fb.auth).catch((e) => showLogin(authMsg(e)));
       fb.au.onAuthStateChanged(fb.auth, (u) => {
+        if (linking) return; // メールのリンクの確認が終わるまで、前のログインや未ログインの画面を出さない
         if (u) onUser(u);
         else if (started) location.reload(); // ログアウトしたら画面の中身を残さない
-        else showLogin('');
+        else showLogin(linkNg); // リンクで入れなかった理由は、ログイン画面に出したままにする
       });
     }).catch(() => showLogin('ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
   }
@@ -102,24 +126,57 @@
     const c = (e && e.code) || '';
     if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return 'ログインを中止しました。もう一度お試しください。';
     if (c === 'auth/network-request-failed') return '通信できませんでした。通信状況を確認して、もう一度お試しください。';
-    if (c === 'auth/unauthorized-domain') return 'このURLではログインできません。管理者に連絡してください。';
+    if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests') return '送信できる回数の上限に達しました。時間をおくか、Googleアカウントでログインしてください。';
+    if (c === 'auth/operation-not-allowed') return 'メールでのログインは、まだ使えません。Googleアカウントでログインするか、管理者に連絡してください。';
+    if (c === 'auth/invalid-action-code' || c === 'auth/expired-action-code') return 'このリンクは期限切れか、使用済みです。もう一度メールを受け取ってください。';
+    if (c === 'auth/invalid-email') return 'メールアドレスが、リンクを受け取ったものと違います。もう一度メールを受け取ってください。';
+    if (c === 'auth/unauthorized-domain' || c === 'auth/unauthorized-continue-uri') return 'このURLではログインできません。管理者に連絡してください。';
     return 'ログインできませんでした。もう一度お試しください。';
   };
-  function login() {
-    const m = document.getElementById('amsg');
-    if (m) m.textContent = '';
+  /** 普段は前に使ったアカウントで進める。アカウントを選ぶ画面は、別のアカウントに切り替えるときだけ出す */
+  function login(pick) {
+    say('');
+    pick = pick || !!keep('sessionStorage', PICKK);
     if (!sdk) return;
     sdk.then(() => {
       const p = new fb.au.GoogleAuthProvider();
-      p.setCustomParameters({ prompt: 'select_account' });
+      const last = keep('localStorage', LASTK);
+      if (pick) p.setCustomParameters({ prompt: 'select_account' });
+      else if (last) p.setCustomParameters({ login_hint: last });
       return fb.au.signInWithPopup(fb.auth, p).catch((e) => {
         // ポップアップが開けないブラウザでは、ページを移動するログインに切り替える
         if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-environment')) return fb.au.signInWithRedirect(fb.auth, p);
         throw e;
       });
-    }).catch((e) => { const el = document.getElementById('amsg'); if (el) el.textContent = fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'; });
+    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
   }
+  /* ---------- メールリンクログイン（パスワードなし） ----------
+   * 入れたアドレスにログイン用のリンクを送る。招待の有無はここでは答えず、リンクを開いたあと Google と同じ確認（onUser）を通す。 */
+  function sendMail(btn) {
+    const v = lower(document.getElementById('mail').value);
+    if (!mailOk(v)) { say('メールアドレスを正しい形で入れてください（例：name@example.com）'); return; }
+    say(''); btn.disabled = true;
+    sdk.then(() => fb.au.sendSignInLinkToEmail(fb.auth, v, { url: location.origin + location.pathname, handleCodeInApp: true })).then(() => {
+      keep('localStorage', MAILK, v);
+      say('ログイン用のメールを送りました。届いたリンクを、この画面と同じブラウザで開いてください。見当たらないときは迷惑メールも確認してください。', true);
+    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。')).then(() => { btn.disabled = false; });
+  }
+  function openMailLink(href) {
+    const go = (mail) => {
+      showWait('ログインを確認しています');
+      history.replaceState(null, '', location.pathname); // 一度きりのリンクをURLや履歴に残さない
+      fb.au.signInWithEmailLink(fb.auth, mail, href).then((r) => { linking = false; keep('localStorage', MAILK, ''); onUser(r.user); }, (e) => { linking = false; linkNg = authMsg(e); showLogin(linkNg); });
+    };
+    const saved = keep('localStorage', MAILK);
+    if (saved) { go(saved); return; }
+    // 別のブラウザで開いたときは、本人の確認のためにアドレスを入れてもらう
+    card(`<h1>メールアドレスの確認</h1><p class="lead">ログイン用のメールを受け取ったアドレスを入れてください。</p>
+<form class="amail" id="mailc" novalidate><label for="mail">メールアドレス</label><input id="mail" type="email" inputmode="email" autocomplete="email" maxlength="254"><button type="submit" class="gbtn">ログインする</button></form><p class="amsg" id="amsg" role="alert"></p>`);
+    document.getElementById('mailc').addEventListener('submit', (e) => { e.preventDefault(); const v = lower(document.getElementById('mail').value); if (mailOk(v)) go(v); else say('メールアドレスを正しい形で入れてください（例：name@example.com）'); });
+  }
+  function switchUser() { keep('sessionStorage', PICKK, '1'); logout(); }
   function logout() {
+    keep('localStorage', LASTK, '');
     if (!fb) { location.href = location.pathname; return; }
     fb.au.signOut(fb.auth).catch(() => location.reload());
   }
@@ -137,6 +194,8 @@
   async function onUser(u) {
     if (started) return;
     const email = lower(u.email);
+    // 本人のものと確かめられていないメールアドレスでは入れない（他人のアドレスを名乗る登録への対策。ルールでも止める）
+    if (u.emailVerified !== true) return showError('利用できません', 'メールアドレスの確認ができていません。Googleアカウントか、ログイン用のメールで入り直してください。', email);
     const owner = !!email && email === OWNER;
     showWait('招待を確認しています');
     let ok = owner, invName = '';
@@ -153,6 +212,7 @@
       }
     }
     if (!ok) return showNotInvited(email);
+    keep('localStorage', LASTK, email); keep('sessionStorage', PICKK, '');
     const name = displayName(owner, invName, u, email);
     showWait('読み込んでいます');
     let store;

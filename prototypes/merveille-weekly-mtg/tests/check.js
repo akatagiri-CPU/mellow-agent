@@ -22,6 +22,7 @@
  * 18) 本質が書ける週報：見出しとプレースホルダー、共有事項（記入・保存・記入者・編集履歴・折りたたみ・問題なしの週・過去の週）
  * 17) 実運用の仕上げ：人を追加、未入力のまま「今週は問題なし（報告なし）」で完了と取り消し、来週の重点のオン・オフと「重点のみ」、試作データを消して空から始める（確認付き）
  * 12) 件数は整数（入力・自動計算・表示）、日付は 2026/10/20 の形、過去の週は「翌週へ持ち越し」、提出の知らせが約束に重ならない、スマホのタブが1行
+ * T-32) 公開前の守り：ログインの選び方・メールリンク、録音欄の描き直し、共有データの点検、文字数の上限、管理者だけの操作、ヘッダー設定案での動作（アプリ内ブラウザの案内は check-inapp.js）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
 const path = require('path');
@@ -39,12 +40,12 @@ function fileOf(urlPath) {
   const f = path.resolve(DIR, rel);
   return f.startsWith(DIR) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
 }
-function serve() {
+function serve(headers) {
   return new Promise((ok) => {
     const sv = http.createServer((req, res) => {
       const f = fileOf(req.url);
       if (!f) { res.writeHead(404); res.end('not found'); return; }
-      res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
+      res.writeHead(200, Object.assign({ 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, headers));
       fs.createReadStream(f).pipe(res);
     });
     sv.listen(0, '127.0.0.1', () => ok(sv));
@@ -73,8 +74,8 @@ async function open(b, width, tag, hash = '') {
     else { await H.openBox(name); await H.click('.pp', name); }
   };
   /** 左の一覧の箱（課ごと・担当ごと）は閉じて始まるので、その人の入っている箱を開く */
-  H.openBox = async (name) => { await pg.evaluate((n) => { const a = [...document.querySelectorAll('.plist .pp')].find((x) => x.textContent.includes(n)); const s = a && a.closest('.pgx'); if (s && !s.classList.contains('open') && !s.classList.contains('qopen')) s.querySelector('.gbt').click(); }, name); await H.w(); };
-  H.openAll = async () => { await pg.evaluate(() => document.querySelectorAll('.plist .pgx:not(.open):not(.qopen) .gbt').forEach((b) => b.click())); await H.w(); };
+  H.openBox = async (name) => { await pg.evaluate((n) => { const a = [...document.querySelectorAll('.plist .pp')].find((x) => x.textContent.includes(n)); const s = a && a.closest('.pgx'); if (s && !s.classList.contains('open') && !s.classList.contains('qopen')) s.querySelector(':is(.gcbtn, button.gbt)').click(); }, name); await H.w(); };
+  H.openAll = async () => { await pg.evaluate(() => document.querySelectorAll('.plist .pgx:not(.open):not(.qopen) :is(.gcbtn, button.gbt)').forEach((b) => b.click())); await H.w(); };
   H.boxName = async () => (await pg.locator('.bh h1').innerText()).split('\n')[0].replace(/(重点|要注意|通常|管理終了)$/, '').trim();
   H.noHScroll = async () => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   H.typeCe = async (loc, txt) => { await loc.click(); await pg.keyboard.press('End'); await pg.keyboard.type(txt); await H.w(); };
@@ -92,9 +93,15 @@ const FAKE = {
   'firebase-auth.js': `
 const ls = [];
 const nm = () => sessionStorage.getItem('__fakeName') || '';
-let user = sessionStorage.getItem('__fakeUser') ? { email: sessionStorage.getItem('__fakeUser'), displayName: nm() } : null;
+let user = sessionStorage.getItem('__fakeUser') ? { email: sessionStorage.getItem('__fakeUser'), displayName: nm(), emailVerified: !sessionStorage.getItem('__fakeUnver') } : null;
 export function getAuth() { return {}; }
-export class GoogleAuthProvider { setCustomParameters() {} }
+export class GoogleAuthProvider { setCustomParameters(p) { window.__param = p; } }
+export function isSignInWithEmailLink(a, h) { return /[?&]oobCode=/.test(h); }
+export async function sendSignInLinkToEmail(a, em, o) { window.__mail = [em, o.url, o.handleCodeInApp]; }
+export async function signInWithEmailLink(a, em, h) {
+  if (/oobCode=bad/.test(h)) { const e = new Error('bad'); e.code = 'auth/invalid-action-code'; throw e; }
+  user = { email: em, displayName: nm(), emailVerified: true }; sessionStorage.setItem('__fakeUser', em); ls.forEach((f) => f(user)); return { user };
+}
 export function onAuthStateChanged(a, cb) { ls.push(cb); setTimeout(() => cb(user), 0); return () => {}; }
 export function getRedirectResult() { return Promise.resolve(null); }
 export async function signInWithPopup() {
@@ -102,7 +109,7 @@ export async function signInWithPopup() {
   const em = sessionStorage.getItem('__fakeLogin');
   if (sessionStorage.getItem('__fakeBlock')) { const e = new Error('blocked'); e.code = 'auth/popup-blocked'; throw e; }
   if (!em) { const e = new Error('closed'); e.code = 'auth/popup-closed-by-user'; throw e; }
-  user = { email: em, displayName: nm() }; sessionStorage.setItem('__fakeUser', em); ls.forEach((f) => f(user)); return { user };
+  user = { email: em, displayName: nm(), emailVerified: true }; sessionStorage.setItem('__fakeUser', em); ls.forEach((f) => f(user)); return { user };
 }
 export async function signInWithRedirect() { window.__redirect = (window.__redirect || 0) + 1; }
 export async function signOut() { user = null; sessionStorage.setItem('__fakeUser', ''); ls.forEach((f) => f(null)); }`,
@@ -736,6 +743,115 @@ async function ending(b, width) {
   await H.ctx.close();
 }
 
+/* ---------- T-32 公開前の守り ---------- */
+const INV32 = JSON.stringify({ 'invites/hara@example.com': { email: 'hara@example.com', name: '原' } });
+async function t32login(b) {
+  const ok = okf('T32-ログイン');
+  const { ctx, pg } = await page(b, { login: 'hara@example.com', tag: 'T32' });
+  await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(200); await pg.evaluate((x) => localStorage.setItem('__fakefs', x), INV32);
+  const par = () => pg.evaluate(() => JSON.stringify(window.__param || null));
+  await pg.evaluate(() => sessionStorage.setItem('__fakeBlock', '1'));
+  await pg.click('#login'); await pg.waitForTimeout(150);
+  ok('普段のログインでは、アカウントの選択を強制しない', (await par()) === 'null');
+  await pg.click('#pick'); await pg.waitForTimeout(150);
+  ok('「別のGoogleアカウントを選ぶ」のときだけ選択の画面を出す', (await par()) === '{"prompt":"select_account"}');
+  await pg.fill('#mail', 'abc'); await pg.click('#mailf button'); await pg.waitForTimeout(100);
+  ok('メールの形が違うと送らない', (await pg.innerText('#amsg')).includes('正しい形') && !(await pg.evaluate(() => window.__mail)));
+  await pg.fill('#mail', 'Hara@Example.com'); await pg.click('#mailf button'); await pg.waitForTimeout(150);
+  ok('ログイン用のメールを送り、案内を出す', (await pg.evaluate(() => window.__mail.join())) === `hara@example.com,${ORIGIN}/index.html,true` && (await pg.innerText('#amsg')).startsWith('ログイン用のメールを送りました'));
+  await pg.goto(`${ORIGIN}/index.html?mode=signIn&oobCode=bad`); await pg.waitForTimeout(300);
+  ok('期限切れのリンクは、理由を出してログイン画面に戻す', (await pg.innerText('#amsg')).includes('期限切れか、使用済み') && !!(await pg.$('#login')) && !pg.url().includes('oobCode'));
+  await pg.goto(`${ORIGIN}/index.html?mode=signIn&oobCode=good`); await pg.waitForTimeout(1200);
+  ok('同じブラウザでリンクを開くと、招待を確かめてアプリが開く。リンクはURLに残さない', !!(await pg.$('.side')) && !pg.url().includes('oobCode') && !(await pg.evaluate(() => localStorage.getItem('merveille-weekly-mtg:mail'))));
+  ok('招待した人の画面に「試作データに戻す」を出さない', (await pg.locator('[data-a="reset"]').count()) === 0);
+  const before = (await fsGet(pg))['appState/main'].data;
+  await pg.evaluate(() => window.MV.app.reset()); await pg.waitForTimeout(150);
+  ok('招待した人は、直接呼び出しても全データを戻せない', (await pg.locator('.modal').count()) === 0 && (await pg.innerText('#toast')).includes('管理者だけ') && (await fsGet(pg))['appState/main'].data === before);
+  await ctx.close();
+  const s = await page(b, { tag: 'T32' });
+  await s.pg.goto(`${ORIGIN}/index.html?mode=signIn&oobCode=good`); await s.pg.waitForTimeout(300);
+  ok('別のブラウザでリンクを開いたら、メールアドレスを確かめる', (await s.pg.innerText('body')).includes('メールアドレスの確認'));
+  await s.pg.fill('#mail', 'x@example.com'); await s.pg.click('#mailc button'); await s.pg.waitForTimeout(400);
+  ok('メールで入っても、招待されていなければ使えない', (await s.pg.innerText('body')).includes('このアカウントは招待されていません') && !(await s.pg.$('.side')));
+  await s.ctx.close();
+  const v = await page(b, { user: 'hara@example.com', tag: 'T32' });
+  await v.pg.goto(`${ORIGIN}/index.html`); await v.pg.evaluate((x) => { localStorage.setItem('__fakefs', x); sessionStorage.setItem('__fakeUnver', '1'); }, INV32); await v.pg.reload(); await v.pg.waitForTimeout(500);
+  ok('確かめられていないメールアドレスでは、招待済みのアドレスでも入れない', (await v.pg.innerText('body')).includes('メールアドレスの確認ができていません') && !(await v.pg.$('.side')));
+  await v.ctx.close();
+}
+async function t32(b, width) {
+  const H = await open(b, width, 'T32-' + width);
+  const { pg, ok } = H;
+  await H.reset(); await H.go('#id=t04&tab=now');
+  const rb = pg.locator('#recsec .sh .mbk');
+  await rb.click(); await H.w(200);
+  await pg.fill('.cw.aside textarea', '録音についてのメモ'); await pg.click('[data-a="addCom"]'); await H.w(300);
+  ok('録音データの欄に「この欄のメモを書く」と件数1', (await rb.innerText()).replace(/\s/g, '') === 'この欄のメモを書く1');
+  await pg.click('#recsec [data-a="recAdd"]'); await H.w(300); await H.blur();
+  await pg.locator('#recsec [data-a="recSel"]').first().click(); await H.w(500);
+  ok('箱を選んで録音の欄を描き直しても残る', (await rb.count()) === 1 && (await rb.innerText()).replace(/\s/g, '') === 'この欄のメモを書く1' && (await pg.locator('#recselbar').count()) === 1);
+  await pg.fill('[data-recu]', 'javascript:alert(1)'); await pg.click('[data-a="recUrl"]'); await H.w(200);
+  ok('javascript: のURLは受け付けない', (await pg.locator('.rci').count()) === 0 && (await pg.innerText('#toast')).includes('http://'));
+  await pg.fill('[data-recu]', 'https://example.com/a'); await pg.click('[data-a="recUrl"]'); await H.w(700);
+  ok('https のURLは追加でき、そのあとも「この欄のメモを書く」が残る', (await pg.locator('.rci a').getAttribute('href')) === 'https://example.com/a' && (await rb.count()) === 1);
+  await rb.click(); await H.w(200);
+  ok('描き直したあとのボタンも効く（対象が録音データになる）', (await pg.locator('.cwk select').evaluate((e) => e.selectedOptions[0].textContent)) === '録音データ');
+  ok('入力欄に文字数の上限がある', (await pg.locator('.cw.aside textarea').getAttribute('maxlength')) === '2000' && (await pg.locator('.rbt').getAttribute('maxlength')) === '100' && (await pg.locator('[data-recu]').getAttribute('maxlength')) === '2000');
+  const ce = pg.locator('#anasec [contenteditable]').first();
+  await ce.evaluate((e) => { e.focus(); e.textContent = 'あ'.repeat(2100); e.dispatchEvent(new InputEvent('input', { bubbles: true })); }); await H.w(100);
+  ok('文章の欄は2000文字で止める', (await ce.evaluate((e) => e.textContent.length)) === 2000);
+  await H.blur();
+  await pg.evaluate(() => document.querySelector('[data-a="impD"]').click()); await H.w(200);
+  await pg.fill('#impta', 'あ'.repeat(50001)); await H.w(100);
+  ok('日報の取り込みは5万文字を超えると止める', (await pg.innerText('#impprev')).includes('50000文字まで') && (await pg.locator('[data-m="apply"]').isDisabled()));
+  await pg.click('.modal [data-m="no"]'); await H.w(400);
+  // 共有データに仕込まれた値を、画面の部品として動かさない
+  await pg.goto('about:blank');
+  await pg.goto(BASE); await H.w(300);
+  await pg.evaluate(() => {
+    const K = 'merveille-weekly-mtg:v2', s = JSON.parse(localStorage.getItem(K)), X = '"><img src=x onerror="window.__x=1">';
+    s.master.added[X] = { id: X, name: 'だめ' }; s.master.added.n1 = { id: X, name: X, dept: X, join: X, start: X, main: X };
+    s.master.cls.t04 = X; s.master.ended = { t24: { reason: X, end: X, start: X, final: X } };
+    s.prom[X] = { id: X, tid: 't04', wk: '2026-12-14', what: 'だめ' }; s.prom.z1 = { id: X, tid: 't04', wk: '2026-12-07', what: X, who: X, due: X }; s.pres.z1 = { v: X, ev: X, note: X };
+    s.com.z2 = { id: X, tid: 't04', wk: '2026-12-14', by: 'user', name: X, text: X, ts: X, at: X, block: X };
+    s.recBoxes.z3 = { id: X, traineeId: 't04', title: X, memo: X, createdBy: X, createdAt: X, log: X };
+    window.__inject = JSON.stringify(s);
+    window.addEventListener('pagehide', () => localStorage.setItem(K, window.__inject));
+  });
+  await pg.reload(); await H.w(300);
+  let bad = 0, seen = false;
+  for (const h of ['#id=t04&tab=now', '#id=t04&tab=past', '#id=t04&tab=trend', '#id=t04&tab=info', '#id=t04&tab=end', '#id=t24&tab=end', '#id=n1&tab=now', '#id=n1&tab=info', '#ended', '#targets', '#invites']) {
+    await H.go(h);
+    const q = await pg.evaluate(() => [document.querySelectorAll('img[src="x"]').length, window.__x ? 1 : 0, document.querySelector('.mainc') ? 0 : 1, document.body.textContent.includes('<img src=x')]);
+    bad += q[0] + q[1] + q[2]; seen = seen || q[3];
+  }
+  ok('共有データに仕込まれたHTMLは、ただの文字として出て、どの画面でも動かない', bad === 0 && seen);
+  await pg.evaluate(() => { location.hash = '#%E0%A4%A'; }); await H.w(200);
+  ok('壊れたURLでも画面が止まらない', (await pg.locator('.mainc').count()) === 1);
+  await H.ctx.close();
+}
+/** ヘッダーの設定案（render-headers.yaml）を付けて配り、ログイン・画面・音声が止まらないことを確かめる */
+async function t32csp(b) {
+  const ok = okf('T32-ヘッダー');
+  const y = fs.readFileSync(path.join(DIR, 'render-headers.yaml'), 'utf8'), hd = {};
+  for (const m of y.matchAll(/name: (.+)\n\s+value: (.+)/g)) hd[m[1]] = m[2];
+  ok('必要なヘッダー5つがある', Object.keys(hd).join() === 'X-Content-Type-Options,X-Frame-Options,Referrer-Policy,Permissions-Policy,Content-Security-Policy');
+  const sv = await serve(hd), org = `http://127.0.0.1:${sv.address().port}`, blocked = [];
+  const { ctx, pg } = await page(b, { login: 'hara@example.com', tag: 'T32-ヘッダー' });
+  pg.on('console', (m) => { if (/Content Security Policy/.test(m.text())) blocked.push(m.text()); });
+  await pg.goto(`${org}/index.html`); await pg.waitForTimeout(300); await pg.evaluate((x) => localStorage.setItem('__fakefs', x), INV32);
+  await pg.click('#login'); await pg.waitForTimeout(1200);
+  ok('ヘッダー付きでも、Firebase を読み込んでログインでき、ロゴも出る', !!(await pg.$('.side')) && (await pg.locator('.mlogo').evaluate((e) => e.naturalWidth > 0)));
+  await pg.goto(`${org}/index.html?localtest=1#id=t04&tab=now`); await pg.waitForTimeout(500);
+  await pg.click('#recsec [data-a="recAdd"]'); await pg.waitForTimeout(200); await pg.evaluate(() => document.activeElement.blur());
+  const wav = Buffer.alloc(8044, 128); wav.write('RIFF', 0); wav.writeUInt32LE(8036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000, 40);
+  await pg.setInputFiles('[data-recf]', { name: 'a.wav', mimeType: 'audio/wav', buffer: wav }); await pg.waitForTimeout(700);
+  await pg.click('[data-a="recPlay"]'); await pg.waitForTimeout(700);
+  ok('ヘッダー付きでも、録音（blob）を再生でき、再生後も「この欄のメモを書く」が残る', (await pg.locator('.rau').evaluate((e) => e.readyState > 0 && e.src.startsWith('blob:'))) && (await pg.locator('#recsec .mbk').count()) === 1);
+  ok('ヘッダーで止められた読み込みがない', !blocked.length); if (blocked.length) console.log('  ', blocked);
+  await ctx.close(); sv.close();
+}
+
 /* ---------- 9) 以前の保存形式からの移行 ---------- */
 async function migrate(b) {
   const H = await open(b, 1280, '移行');
@@ -923,7 +1039,7 @@ async function review(b, width) {
   await H.person('土屋 莉子');
   await H.tab('過去の週');
   const wd = await pg.locator('.wd').innerText();
-  ok('過去の週：その週の教育担当者から見た課題・解決策・MTGメモ・実行状況と効果検証・教育担当者の振り返り', wd.includes('教育担当者から見た課題・解決策') && wd.includes('会話が1往復で終わる訪問が多く') && wd.includes('教育担当者から見た課題・解決策とMTGメモ') && wd.includes('断られた後の沈黙を本人が自覚できたのは良い前進') && wd.includes('× できなかった') && wd.includes('効果検証') && wd.includes('教育担当者の振り返り') && wd.includes('同行の日程を週の初めに2回押さえる'));
+  ok('過去の週：その週の教育担当者から見た課題・解決策・MTGメモ・実行状況と効果検証・教育担当者の振り返り', wd.includes('教育担当者から見た課題・解決策') && wd.includes('会話が1往復で終わる訪問が多く') && wd.includes('MTGメモ') && wd.includes('断られた後の沈黙を本人が自覚できたのは良い前進') && wd.includes('× できなかった') && wd.includes('効果検証') && wd.includes('教育担当者の振り返り') && wd.includes('同行の日程を週の初めに2回押さえる'));
   ok('過去の週：約束の完了条件と効果の確認日も見返せる', wd.includes('訪問した件数のうち8割以上でメモがある') && wd.includes('2026/12/14'));
   if (width >= 500) ok('過去の週：課題・解決策を読むだけで出し、以前のMTGメモは下にまとめて残す', await pg.evaluate(() => { const a = document.querySelector('.wd .pre'), k = document.querySelector('.wd .oldmtg'); return !!a && (!k || k.getBoundingClientRect().top >= a.getBoundingClientRect().bottom - 1); }));
   ok('過去の週は読むだけ（入力欄なし）', (await pg.locator('.wd [contenteditable], .wd .rseg').count()) === 0);
@@ -2272,21 +2388,21 @@ async function t26(b, width) {
     ok('左の一覧のまとめ方は「課ごと」「担当ごと」で、最初は課ごと', (await pg.locator('.sgrp button').allInnerTexts()).join(',') === '課ごと,担当ごと' && (await pg.locator('.sgrp button.on').innerText()) === '課ごと');
     const g0 = await pg.evaluate(() => ({ n: document.querySelectorAll('.plist .pgx').length, open: document.querySelectorAll('.plist .pgx.open').length, vis: [...document.querySelectorAll('.plist .pp')].filter((a) => a.getClientRects().length).length, sym: /[▶▼★→■]/.test(document.querySelector('.plist').innerText), svg: document.querySelectorAll('.plist .gbt svg.car').length }));
     ok(`開いた直後は箱がすべて閉じていて氏名は出ない（箱${g0.n}個）、見出しの印は小さな図形`, g0.n >= 2 && g0.open === 0 && g0.vis === 0 && !g0.sym && g0.svg === g0.n);
-    const fit = await pg.evaluate(() => { const v = (q) => { const e = document.querySelector(q); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0; }; return ['.sgrp', '.plist .pgx:last-child .gbt', '.snav a[href="#targets"]', '.snav a[href="#invites"]', '#syncst', '.acct .me', '.acct .em'].every(v); });
+    const fit = await pg.evaluate(() => { const v = (q) => { const e = document.querySelector(q); if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0; }; return ['.sgrp', '.plist .pgx:last-child :is(.gcbtn, button.gbt)', '.snav a[href="#targets"]', '.snav a[href="#invites"]', '#syncst', '.acct .me', '.acct .em'].every(v); });
     ok('箱を閉じた状態で、左の欄（箱・月間目標と基準・招待メンバー・保存済み・ログイン中）が1画面に収まる', fit);
     const h0 = await pg.locator('.plist .pgx .gbt').first().innerText();
-    await pg.locator('.plist .pgx .gbt').first().click(); await H.w(200);
-    const op = await pg.evaluate(() => { const s = document.querySelector('.plist .pgx.open'); return s ? { n: [...s.querySelectorAll('.pp')].filter((a) => a.getClientRects().length).length, c: s.querySelector('.gc').textContent, exp: s.querySelector('.gbt').getAttribute('aria-expanded') } : null; });
+    await pg.locator('.plist .pgx :is(.gcbtn, button.gbt)').first().click(); await H.w(200);
+    const op = await pg.evaluate(() => { const s = document.querySelector('.plist .pgx.open'); return s ? { n: [...s.querySelectorAll('.pp')].filter((a) => a.getClientRects().length).length, c: s.querySelector('.gc').textContent, exp: s.querySelector(':is(.gcbtn, button.gbt)').getAttribute('aria-expanded') } : null; });
     ok(`箱の見出し（${h0.replace(/\s+/g, ' ')}）を押すと、その下に氏名が並ぶ`, !!op && op.n >= 1 && op.c === op.n + '名' && op.exp === 'true');
     await pg.reload(); await H.w(300);
     ok('開いた箱は再読み込みしても開いたまま（各自のブラウザに覚える）', (await pg.locator('.plist .pgx.open').count()) === 1 && !!(await st()).ui.openGroups);
     await pg.locator('.sgrp button', { hasText: '担当ごと' }).click(); await H.w(200);
     const heads = await pg.locator('.plist .pgx .gl').allInnerTexts();
     ok(`担当ごとにすると主担当ごとの箱になる（${heads.join('・')}）`, heads.includes('原') && heads.includes('河村') && (await st()).ui.sideGroup === 'main');
-    await pg.locator('.plist .pgx .gbt', { hasText: '河村' }).click(); await H.w(200);
+    await pg.locator('.plist .pgx[data-g="main:河村"] :is(.gcbtn, button.gbt)').click(); await H.w(200);
     const kaw = await pg.evaluate(() => [...document.querySelectorAll('.plist .pgx.open .pp')].filter((a) => a.getClientRects().length).map((a) => a.querySelector('.mn').textContent));
     ok('河村の箱を開くと河村が担当する人だけが並ぶ', kaw.length >= 1 && kaw.every((x) => x === '河村'));
-    await pg.locator('.plist .pgx.open .gbt', { hasText: '河村' }).click(); await H.w(200);
+    await pg.locator('.plist .pgx.open[data-g="main:河村"] :is(.gcbtn, button.gbt)').click(); await H.w(200);
     await pg.fill('#srchq', '藤井'); await H.w(200);
     ok('検索すると当てはまる人の箱が開き、ほかの箱は隠れる', (await pg.locator('.plist .pp:visible').count()) === 1 && (await pg.locator('.plist .pgx:visible').count()) === 1);
     await pg.fill('#srchq', ''); await H.w(200);
@@ -2546,7 +2662,7 @@ async function t30(b, width) {
   const { pg, ok } = H;
   const mobile = width < 500;
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
-  const dnd = async (srcSel, dstSel) => pg.evaluate(([a, b2]) => { const src = document.querySelector(a), dst = document.querySelector(b2); if (!src || !dst) return 'missing'; const dt = new DataTransfer(); src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); src.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt })); return 'done'; }, [srcSel, dstSel]);
+  const dnd = async (srcSel, dstSel) => pg.locator(srcSel).first().dragTo(pg.locator(dstSel).first());
   await H.reset();
   await H.go('#id=t21&tab=now'); await H.w(300);
   const cols = await pg.evaluate(() => {
@@ -2571,32 +2687,32 @@ async function t30(b, width) {
     const heads = () => pg.locator('.plist .pgx .gl').allInnerTexts();
     ok('左の一覧に、人がドラッグで移せる案内と「箱を追加」がある', (await pg.locator('.plist .dhint').innerText()).includes('人はドラッグで別の箱へ移動できます') && (await pg.locator('.plist .boxadd').innerText()) === '箱を追加');
     ok(`人がいない試作の選択肢（インハウスなど）は左の一覧に出ない（${(await heads()).join('・')}）`, !(await heads()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
-    ok('各の箱の見出しに「編集」がある', (await pg.locator('.plist .pgx[data-drop] .gren').count()) === (await pg.locator('.plist .pgx[data-drop]').count()));
+    ok('名前のある箱は、どれも名前を押して変えられる', (await pg.locator('.plist .pgx[data-drop] .glbtn').count()) === (await pg.locator('.plist .pgx[data-drop]').count()));
     // その場で名前を変える
     const box = (nm) => pg.locator('.plist .pgx[data-g="dept:' + nm + '"]');
-    await box('新人B').locator('.gren').click(); await H.w(200);
-    ok('「編集」を押すと箱の名前が入力欄になる', (await pg.locator('.grin').count()) === 1 && (await pg.locator('.grin').inputValue()) === '新人B');
+    await box('新人B').locator('.glbtn').click(); await H.w(200);
+    ok('箱の名前を押すと入力欄になる', (await pg.locator('.grin').count()) === 1 && (await pg.locator('.grin').inputValue()) === '新人B');
     await pg.locator('.grin').fill('新人B・D'); await pg.keyboard.press('Enter'); await H.w(400);
     let s = await st();
     ok('Enterで箱の名前が変わり、中の人の登録も変わる', s.master.opts.dept.includes('新人B・D') && !s.master.opts.dept.includes('新人B') && ((s.master.edits || {}).t22 || {}).dept === '新人B・D' && (await heads()).includes('新人B・D'));
     ok('名前の変更が変更の記録に残る', JSON.stringify((s.master.log || {}).t22 || []).includes('箱の名前を新人Bから新人B・Dに変更'));
-    await box('新人B・D').locator('.gren').click(); await H.w(200);
+    await box('新人B・D').locator('.glbtn').click(); await H.w(200);
     await pg.locator('.grin').fill('やめる名前'); await pg.keyboard.press('Escape'); await H.w(300);
     s = await st();
     ok('Escでは名前を変えない', s.master.opts.dept.includes('新人B・D') && (await pg.locator('.grin').count()) === 0);
-    await box('新人A').locator('.gren').click(); await H.w(200);
-    await pg.locator('.grin').fill('新人A組'); await pg.locator('.numh').click(); await H.w(400);
+    await box('新人A').locator('.glbtn').click(); await H.w(200);
+    await pg.locator('.grin').fill('新人A組'); await pg.locator('.numh h3').click({ delay: 80 }); await H.w(400);
     s = await st();
     ok('入力欄の外を押しても名前が変わる', s.master.opts.dept.includes('新人A組'));
-    await box('新人A組').locator('.gren').click(); await H.w(200);
+    await box('新人A組').locator('.glbtn').click(); await H.w(200);
     await pg.locator('.grin').fill('新人A'); await pg.keyboard.press('Enter'); await H.w(400);
     const openBefore = await box('新人D').evaluate((e) => e.classList.contains('open'));
-    await box('新人D').locator('.gbt').click(); await H.w(200);
-    ok('見出しを押すと今までどおり開閉し、名前の入力欄は出ない', (await box('新人D').evaluate((e) => e.classList.contains('open'))) !== openBefore && (await pg.locator('.grin').count()) === 0);
+    await box('新人D').locator(':is(.gcbtn, button.gbt)').click(); await H.w(200);
+    ok('見出しの人数を押すと開閉し、名前の入力欄は出ない', (await box('新人D').evaluate((e) => e.classList.contains('open'))) !== openBefore && (await pg.locator('.grin').count()) === 0);
     // ドラッグで移す
-    await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open .gbt').forEach((x) => x.click())); await H.w(200);
+    await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open :is(.gcbtn, button.gbt)').forEach((x) => x.click())); await H.w(200);
     const hash0 = await pg.evaluate(() => location.hash);
-    if (!(await box('新人A').evaluate((e) => e.classList.contains('open')))) { await box('新人A').locator('.gbt').click(); await H.w(200); }
+    if (!(await box('新人A').evaluate((e) => e.classList.contains('open')))) { await box('新人A').locator(':is(.gcbtn, button.gbt)').click(); await H.w(200); }
     const src = box('新人A').locator('.pp').first();
     const tid = await src.getAttribute('data-tid');
     // 閉じた箱の見出しへ落とす
@@ -2612,8 +2728,8 @@ async function t30(b, width) {
     s = await st();
     ok('移した箱は再読み込みしても残る', ((s.master.edits || {})[tid] || {}).dept === '新人B・D');
     // 開いた箱の中へ落とす
-    if (!(await box('新人E').evaluate((e) => e.classList.contains('open')))) { await box('新人E').locator('.gbt').click(); await H.w(200); }
-    if (!(await box('新人B・D').evaluate((e) => e.classList.contains('open')))) { await box('新人B・D').locator('.gbt').click(); await H.w(200); }
+    if (!(await box('新人E').evaluate((e) => e.classList.contains('open')))) { await box('新人E').locator(':is(.gcbtn, button.gbt)').click(); await H.w(200); }
+    if (!(await box('新人B・D').evaluate((e) => e.classList.contains('open')))) { await box('新人B・D').locator(':is(.gcbtn, button.gbt)').click(); await H.w(200); }
     await box('新人B・D').locator('.pp[data-tid="' + tid + '"]').dragTo(box('新人E').locator('.gh')); await H.w(500);
     s = await st();
     ok('開いた箱の見出しへドラッグしても移せる', ((s.master.edits || {})[tid] || {}).dept === '新人E');
@@ -2622,7 +2738,7 @@ async function t30(b, width) {
     const mbox = (nm) => pg.locator('.plist .pgx[data-g="main:' + nm + '"]');
     const cur = await pg.evaluate((id) => { const a = document.querySelector('.plist .pp[data-tid="' + id + '"]'); return a ? a.closest('.pgx').dataset.g.slice(5) : ''; }, tid);
     const to = cur === '河村' ? '原' : '河村';
-    await pg.evaluate((g) => { const x = document.querySelector('.plist .pgx[data-g="' + g + '"]'); if (x && !x.classList.contains('open')) x.querySelector('.gbt').click(); }, 'main:' + cur); await H.w(200);
+    await pg.evaluate((g) => { const x = document.querySelector('.plist .pgx[data-g="' + g + '"]'); if (x && !x.classList.contains('open')) x.querySelector(':is(.gcbtn, button.gbt)').click(); }, 'main:' + cur); await H.w(200);
     await dnd('.plist .pp[data-tid="' + tid + '"]', '.plist .pgx[data-g="main:' + to + '"] .gh'); await H.w(500);
     s = await st();
     ok(`担当ごとでもドラッグで主担当の箱を移せる（${cur}から${to}）`, ((s.master.edits || {})[tid] || {}).main === to);
@@ -2631,8 +2747,8 @@ async function t30(b, width) {
     await pg.locator('.plist .boxadd').click(); await H.w(200);
     await pg.locator('#gaddn').fill('新人まとめ2'); await pg.keyboard.press('Enter'); await H.w(400);
     ok('左の一覧の「箱を追加」で、人がいない箱も作れる', (await st()).master.opts.dept.includes('新人まとめ2') && (await heads()).includes('新人まとめ2'));
-    await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open .gbt').forEach((x) => x.click())); await H.w(200);
-    await pg.evaluate((g) => { const x = document.querySelector('.plist .pgx[data-g="' + g + '"]'); if (x && !x.classList.contains('open')) x.querySelector('.gbt').click(); }, 'dept:新人E'); await H.w(200);
+    await pg.evaluate(() => document.querySelectorAll('.plist .pgx.open :is(.gcbtn, button.gbt)').forEach((x) => x.click())); await H.w(200);
+    await pg.evaluate((g) => { const x = document.querySelector('.plist .pgx[data-g="' + g + '"]'); if (x && !x.classList.contains('open')) x.querySelector(':is(.gcbtn, button.gbt)').click(); }, 'dept:新人E'); await H.w(200);
     await dnd('.plist .pp[data-tid="' + tid + '"]', '.plist .pgx[data-g="dept:新人まとめ2"] .gh'); await H.w(500);
     ok('追加した空の箱へもドラッグで入れられる', (((await st()).master.edits || {})[tid] || {}).dept === '新人まとめ2');
     ok('左の一覧に禁止の記号や「＋」がない', !/[＋+★→■▶※]/.test(await pg.locator('.side').innerText()));
@@ -2684,6 +2800,9 @@ async function t30(b, width) {
   await t30(b, 1280);
   await t30(b, 390);
   await t30(b, 1440);
+  await t32login(b);
+  for (const w of [1280, 390]) await t32(b, w);
+  await t32csp(b);
   await labels(b);
   await migrate(b);
   await migrateV2(b);
