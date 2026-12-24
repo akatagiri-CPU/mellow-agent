@@ -1,0 +1,120 @@
+rules_version = '2';
+// 週次面談のセキュリティルール（案）
+// 使えるのは、管理者と、管理者が招待した人だけ。ここに書いていない場所は、だれも読み書きできない。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ログイン済みで、本人のものと確かめられたメールアドレスだけを認める
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && myEmail() == 'akatagiri@mellow-jp.biz';
+    }
+    function isInvited() {
+      return isOwner()
+        || (signedIn() && exists(/databases/$(database)/documents/invites/$(myEmail())));
+    }
+    function text(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // 招待メンバー：一覧・追加・変更・削除は管理者だけ。招待された人は自分の分だけ読める
+    match /invites/{email} {
+      allow get: if isOwner() || (signedIn() && myEmail() == email);
+      allow list: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['email', 'name', 'invitedAt', 'invitedBy'])
+        && request.resource.data.keys().hasAll(['email', 'name', 'invitedAt', 'invitedBy'])
+        && request.resource.data.email == email
+        && email == email.lower()
+        && email.size() <= 254
+        && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+')
+        && text(request.resource.data.name, 40)
+        && request.resource.data.invitedAt == request.time
+        && request.resource.data.invitedBy == myEmail();
+      allow delete: if isOwner();
+    }
+
+    // 画面の記録（1つの文書にまとめて入れている）
+    match /appState/main {
+      function validState() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['data', 'v', 'updatedAt', 'updatedBy'])
+          && d.keys().hasAll(['data', 'v', 'updatedAt', 'updatedBy'])
+          && d.v == 2
+          && d.data is string && d.data.size() >= 2 && d.data.size() <= 1000000
+          && d.updatedAt == request.time
+          && d.updatedBy == myEmail();
+      }
+      // 「空から始めた実運用」の印。全消去や試作データへの戻しをすると、この印が変わる
+      function live(s) {
+        return s.matches('.*"blank":true.*');
+      }
+      // 管理者以外は、印の切り替えと、記録を一度に半分より小さくする保存ができない（全消去の防止）
+      // 記録が2万文字より少ないうちは、普段の書き直しを止めないように、大きさでは判断しない
+      function notWiped() {
+        return live(request.resource.data.data) == live(resource.data.data)
+          && (resource.data.data.size() < 20000
+            || request.resource.data.data.size() * 2 >= resource.data.data.size());
+      }
+      allow get: if isInvited();
+      allow create: if isInvited() && validState();
+      allow update: if isInvited() && validState() && (isOwner() || notWiped());
+      allow delete: if false;
+    }
+
+    // 録音データの情報。作ったあとの書き換えはできない（消して入れ直す）
+    match /recordings/{recId} {
+      function validRecording() {
+        let d = request.resource.data;
+        return recId.size() <= 64
+          && d.keys().hasOnly(['traineeId', 'boxId', 'title', 'interviewer', 'dept', 'memo', 'createdBy', 'createdByEmail', 'createdAt', 'updatedBy', 'updatedByEmail', 'updatedAt', 'kind', 'fileName', 'mimeType', 'sizeBytes', 'chunkCount', 'url'])
+          && text(d.traineeId, 64) && text(d.boxId, 64)
+          && text(d.title, 100) && text(d.interviewer, 40) && text(d.dept, 40) && text(d.memo, 1000)
+          && text(d.createdBy, 60) && d.createdByEmail == myEmail() && text(d.createdAt, 40)
+          && d.updatedBy == '' && d.updatedByEmail == '' && d.updatedAt == ''
+          && text(d.fileName, 200)
+          && d.sizeBytes is int && d.chunkCount is int
+          && (validFile(d) || validUrl(d));
+      }
+      function validFile(d) {
+        return d.kind == 'file' && d.url == ''
+          && d.mimeType is string && d.mimeType.size() <= 80 && d.mimeType.matches('(audio|video)/.+')
+          && d.sizeBytes > 0 && d.sizeBytes <= 26214400
+          && d.chunkCount > 0 && d.chunkCount <= 52;
+      }
+      function validUrl(d) {
+        return d.kind == 'url' && d.mimeType == '' && d.sizeBytes == 0 && d.chunkCount == 0
+          && text(d.url, 2000) && d.url.matches('https?://.+');
+      }
+      allow read: if isInvited();
+      allow create: if isInvited() && validRecording();
+      allow update: if false;
+      allow delete: if isInvited();
+
+      // 音声の中身。1つ約500KB（文字にすると約68万文字）、25MBまでなので最大52個
+      match /chunks/{chunkId} {
+        allow read: if isInvited();
+        allow create: if isInvited()
+          && request.resource.data.keys().hasOnly(['i', 'd'])
+          && request.resource.data.i is int
+          && request.resource.data.i >= 0 && request.resource.data.i < 52
+          && chunkId == string(request.resource.data.i)
+          && request.resource.data.d is string
+          && request.resource.data.d.size() > 0 && request.resource.data.d.size() <= 700000;
+        allow update: if false;
+        allow delete: if isInvited();
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

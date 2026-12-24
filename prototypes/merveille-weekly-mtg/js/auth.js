@@ -1,0 +1,333 @@
+/*
+ * 起動：ログインと招待の確認、共有データ（Firestore の appState/main）の読み書き。
+ *
+ * 公開URL（merveille-weekly-mtg.onrender.com など）では、必ず Google ログイン → 招待の確認を通す。
+ *   管理者（firebase-config.js の OWNER_EMAIL）か、Firestore の invites/{小文字のメールアドレス} がある人だけが使える。
+ *   ログインと確認が終わるまで、画面の中身（試作データ・名前）は読み込まない。
+ * ローカル確認モード：ホストが 127.0.0.1 か localhost で、かつ ?localtest=1 を付けたときだけ。
+ *   管理者としてログインした扱いで、保存はこのブラウザ（localStorage）、招待メンバーは画面確認用の仮の一覧。
+ */
+(function () {
+  const MV = (window.MV = window.MV || {});
+  const root = document.getElementById('app');
+  const host = location.hostname;
+  const LOCAL = (host === '127.0.0.1' || host === 'localhost') && new URLSearchParams(location.search).get('localtest') === '1';
+  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/app.js'];
+  const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
+  const lower = (e) => String(e || '').trim().toLowerCase();
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function loadScripts(list) {
+    return list.reduce((p, src) => p.then(() => new Promise((ok, ng) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = () => ng(new Error('load ' + src));
+      document.head.appendChild(s);
+    })), Promise.resolve());
+  }
+
+  /* ---------- 公式ロゴ（ログイン画面と上の帯で共通） ---------- */
+  // 画像を読めなかったときは、壊れた画像を出さずに会社名の文字に切り替える
+  let logoNg = false;
+  const LOGO_TXT = '<span class="mlogo-t">株式会社メルヴェイユ</span>';
+  MV.logo = () => (logoNg ? LOGO_TXT : '<img class="mlogo" src="assets/merveille-logo.png" alt="株式会社メルヴェイユ">');
+  document.addEventListener('error', (e) => {
+    if (!e.target.matches || !e.target.matches('img.mlogo')) return;
+    logoNg = true;
+    e.target.outerHTML = LOGO_TXT;
+  }, true);
+
+  /* ---------- ログイン前後のカード ---------- */
+  function card(inner) {
+    document.body.className = 'auth';
+    root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab">${MV.logo()}<span class="bsep" aria-hidden="true"></span>週次面談</div>${inner}</div></div>`;
+  }
+  /**
+   * アプリの中のブラウザ（LINE・Slack・Grok・Instagram など）かどうか。Googleのログインが途中で止まりやすい。
+   * iPhoneの標準のSafariには Safari/ が入り、アプリ内の画面には入らない。ホーム画面に保存したアプリは対象外。
+   * アプリが標準のSafari画面を使う場合は見分けられない。
+   */
+  function inApp() {
+    const u = navigator.userAgent || '';
+    if (/\bLine\/|FBAN|FBAV|FB_IAB|Instagram|Slack|Grok|Twitter|MicroMessenger|; wv\)/i.test(u)) return true;
+    const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    return /iPhone|iPad|iPod/.test(u) && !/Safari\//.test(u) && !home;
+  }
+  const MAILK = 'merveille-weekly-mtg:mail', LASTK = 'merveille-weekly-mtg:last', PICKK = 'merveille-weekly-mtg:pick';
+  /** ブラウザの保存が使えないときも、ログインは続けられるようにする */
+  const keep = (st, k, v) => { try { const s = window[st]; if (v === undefined) return s.getItem(k) || ''; if (v) s.setItem(k, v); else s.removeItem(k); } catch (e) { /* 保存できなくても続ける */ } return ''; };
+  const mailOk = (v) => v.length <= 254 && /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v);
+  const say = (text, good) => { const el = document.getElementById('amsg'); if (el) { el.textContent = text; el.classList.toggle('ok', !!good); } };
+  function showLogin(msg) {
+    card(`<h1>ログイン</h1>${inApp() ? '<p class="ainapp" role="note">アプリ内のブラウザではログインが止まることがあります。SafariまたはChromeで開き直すとスムーズです</p>' : ''}<p class="lead">招待されたメールアドレスでログインしてください。</p>
+<button type="button" class="gbtn" id="login">Googleアカウントでログイン</button>
+<button type="button" class="lnk apick" id="pick">別のGoogleアカウントを選ぶ</button>
+<form class="amail" id="mailf" novalidate><label for="mail">メールでログイン（パスワード不要）</label><input id="mail" type="email" inputmode="email" autocomplete="email" maxlength="254" placeholder="例：name@example.com"><button type="submit" class="gbtn sec">ログイン用のメールを受け取る</button></form>
+<p class="amsg" id="amsg" role="alert">${esc(msg || '')}</p>
+<p class="anote">利用できるのは、管理者が招待したアカウントだけです。</p>`);
+    document.getElementById('login').addEventListener('click', () => login(false));
+    document.getElementById('pick').addEventListener('click', () => login(true));
+    document.getElementById('mailf').addEventListener('submit', (e) => { e.preventDefault(); sendMail(e.target.querySelector('button')); });
+  }
+  function showWait(text) { card(`<p class="lead wait">${esc(text)}</p>`); }
+  function showNotInvited(email) {
+    card(`<h1>利用できません</h1><p class="lead">このアカウントは招待されていません。管理者にメールアドレスの登録を依頼してください。</p>
+<p class="aem">ログイン中：${esc(email)}</p>
+<button type="button" class="gbtn sec" id="relogin">別のアカウントで入り直す（ログアウト）</button>`);
+    document.getElementById('relogin').addEventListener('click', switchUser);
+  }
+  function showError(title, text, email) {
+    card(`<h1>${esc(title)}</h1><p class="lead">${esc(text)}</p>${email ? `<p class="aem">ログイン中：${esc(email)}</p>` : ''}
+<button type="button" class="gbtn" id="retry">もう一度試す</button>
+<button type="button" class="gbtn sec" id="relogin">別のアカウントで入り直す（ログアウト）</button>`);
+    document.getElementById('retry').addEventListener('click', () => location.reload());
+    document.getElementById('relogin').addEventListener('click', switchUser);
+  }
+
+  /* ---------- ローカル確認モード ---------- */
+  function startLocal() {
+    const KEY = 'merveille-weekly-mtg:invites-local';
+    const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+    const write = (m) => localStorage.setItem(KEY, JSON.stringify(m));
+    const invites = {
+      list: () => Promise.resolve(Object.values(read())),
+      add: (x) => { const m = read(); m[x.email] = { email: x.email, name: x.name || '', invitedAt: new Date().toISOString(), invitedBy: OWNER }; write(m); return Promise.resolve(); },
+      remove: (em) => { const m = read(); delete m[em]; write(m); return Promise.resolve(); },
+    };
+    loadScripts(APP_SCRIPTS).then(() => {
+      document.body.className = '';
+      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true, name: MV.OWNER_NAME || '片桐' }, invites, recordings: MV.createLocalRecordings(), signOut: () => { location.href = location.pathname; } });
+    });
+  }
+
+  /* ---------- 公開URL：Google ログイン＋招待の確認＋共有データ ---------- */
+  let fb = null, sdk = null, started = false, linking = false, linkNg = '';
+  function startCloud() {
+    if (location.search.includes('oobCode=')) showWait('ログインを確認しています'); else showLogin('');
+    const B = MV.FIREBASE_SDK;
+    sdk = Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]).then(([ap, au, fs]) => {
+      const app = ap.initializeApp(MV.firebaseConfig);
+      fb = { au, fs, auth: au.getAuth(app), db: fs.getFirestore(app) };
+      return fb;
+    });
+    sdk.then(() => {
+      fb.auth.languageCode = 'ja';
+      linking = fb.au.isSignInWithEmailLink(fb.auth, location.href);
+      if (linking) openMailLink(location.href);
+      fb.au.getRedirectResult(fb.auth).catch((e) => showLogin(authMsg(e)));
+      fb.au.onAuthStateChanged(fb.auth, (u) => {
+        if (linking) return; // メールのリンクの確認が終わるまで、前のログインや未ログインの画面を出さない
+        if (u) onUser(u);
+        else if (started) location.reload(); // ログアウトしたら画面の中身を残さない
+        else showLogin(linkNg); // リンクで入れなかった理由は、ログイン画面に出したままにする
+      });
+    }).catch(() => showLogin('ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
+  }
+  const authMsg = (e) => {
+    const c = (e && e.code) || '';
+    if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return 'ログインを中止しました。もう一度お試しください。';
+    if (c === 'auth/network-request-failed') return '通信できませんでした。通信状況を確認して、もう一度お試しください。';
+    if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests') return '送信できる回数の上限に達しました。時間をおくか、Googleアカウントでログインしてください。';
+    if (c === 'auth/operation-not-allowed') return 'メールでのログインは、まだ使えません。Googleアカウントでログインするか、管理者に連絡してください。';
+    if (c === 'auth/invalid-action-code' || c === 'auth/expired-action-code') return 'このリンクは期限切れか、使用済みです。もう一度メールを受け取ってください。';
+    if (c === 'auth/invalid-email') return 'メールアドレスが、リンクを受け取ったものと違います。もう一度メールを受け取ってください。';
+    if (c === 'auth/unauthorized-domain' || c === 'auth/unauthorized-continue-uri') return 'このURLではログインできません。管理者に連絡してください。';
+    return 'ログインできませんでした。もう一度お試しください。';
+  };
+  /** 普段は前に使ったアカウントで進める。アカウントを選ぶ画面は、別のアカウントに切り替えるときだけ出す */
+  function login(pick) {
+    say('');
+    pick = pick || !!keep('sessionStorage', PICKK);
+    if (!sdk) return;
+    sdk.then(() => {
+      const p = new fb.au.GoogleAuthProvider();
+      const last = keep('localStorage', LASTK);
+      if (pick) p.setCustomParameters({ prompt: 'select_account' });
+      else if (last) p.setCustomParameters({ login_hint: last });
+      return fb.au.signInWithPopup(fb.auth, p).catch((e) => {
+        // ポップアップが開けないブラウザでは、ページを移動するログインに切り替える
+        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-environment')) return fb.au.signInWithRedirect(fb.auth, p);
+        throw e;
+      });
+    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
+  }
+  /* ---------- メールリンクログイン（パスワードなし） ----------
+   * 入れたアドレスにログイン用のリンクを送る。招待の有無はここでは答えず、リンクを開いたあと Google と同じ確認（onUser）を通す。 */
+  function sendMail(btn) {
+    const v = lower(document.getElementById('mail').value);
+    if (!mailOk(v)) { say('メールアドレスを正しい形で入れてください（例：name@example.com）'); return; }
+    say(''); btn.disabled = true;
+    sdk.then(() => fb.au.sendSignInLinkToEmail(fb.auth, v, { url: location.origin + location.pathname, handleCodeInApp: true })).then(() => {
+      keep('localStorage', MAILK, v);
+      say('ログイン用のメールを送りました。届いたリンクを、この画面と同じブラウザで開いてください。見当たらないときは迷惑メールも確認してください。', true);
+    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。')).then(() => { btn.disabled = false; });
+  }
+  function openMailLink(href) {
+    const go = (mail) => {
+      showWait('ログインを確認しています');
+      history.replaceState(null, '', location.pathname); // 一度きりのリンクをURLや履歴に残さない
+      fb.au.signInWithEmailLink(fb.auth, mail, href).then((r) => { linking = false; keep('localStorage', MAILK, ''); onUser(r.user); }, (e) => { linking = false; linkNg = authMsg(e); showLogin(linkNg); });
+    };
+    const saved = keep('localStorage', MAILK);
+    if (saved) { go(saved); return; }
+    // 別のブラウザで開いたときは、本人の確認のためにアドレスを入れてもらう
+    card(`<h1>メールアドレスの確認</h1><p class="lead">ログイン用のメールを受け取ったアドレスを入れてください。</p>
+<form class="amail" id="mailc" novalidate><label for="mail">メールアドレス</label><input id="mail" type="email" inputmode="email" autocomplete="email" maxlength="254"><button type="submit" class="gbtn">ログインする</button></form><p class="amsg" id="amsg" role="alert"></p>`);
+    document.getElementById('mailc').addEventListener('submit', (e) => { e.preventDefault(); const v = lower(document.getElementById('mail').value); if (mailOk(v)) go(v); else say('メールアドレスを正しい形で入れてください（例：name@example.com）'); });
+  }
+  function switchUser() { keep('sessionStorage', PICKK, '1'); logout(); }
+  function logout() {
+    keep('localStorage', LASTK, '');
+    if (!fb) { location.href = location.pathname; return; }
+    fb.au.signOut(fb.auth).catch(() => location.reload());
+  }
+
+  /**
+   * 画面に出す氏名：管理者は招待の表示名か「片桐」。招待メンバーは 招待の表示名 → Googleアカウント名 → メールの@の前。
+   * 招待メンバー本人は invites に書き込めないため、Googleアカウント名は保存せず画面の表示にだけ使う。
+   */
+  function displayName(owner, invName, u, email) {
+    if (invName) return invName;
+    if (owner) return MV.OWNER_NAME || '片桐';
+    return String((u && u.displayName) || '').trim() || email.split('@')[0];
+  }
+
+  async function onUser(u) {
+    if (started) return;
+    const email = lower(u.email);
+    // 本人のものと確かめられていないメールアドレスでは入れない（他人のアドレスを名乗る登録への対策。ルールでも止める）
+    if (u.emailVerified !== true) return showError('利用できません', 'メールアドレスの確認ができていません。Googleアカウントか、ログイン用のメールで入り直してください。', email);
+    const owner = !!email && email === OWNER;
+    showWait('招待を確認しています');
+    let ok = owner, invName = '';
+    if (email) {
+      try {
+        const d = await fb.fs.getDoc(fb.fs.doc(fb.db, MV.INVITES, email));
+        if (d.exists()) { ok = true; invName = String((d.data() || {}).name || '').trim(); }
+      } catch (e) {
+        // 招待されていない人は、ルールで読み取りが拒否される（管理者は読めなくても使える）
+        if (!owner) {
+          if (e && e.code === 'permission-denied') ok = false;
+          else return showError('確認できませんでした', '招待の確認ができませんでした。通信状況を確認して、もう一度お試しください。', email);
+        }
+      }
+    }
+    if (!ok) return showNotInvited(email);
+    keep('localStorage', LASTK, email); keep('sessionStorage', PICKK, '');
+    const name = displayName(owner, invName, u, email);
+    showWait('読み込んでいます');
+    let store;
+    try {
+      await loadScripts(APP_SCRIPTS);
+      store = await cloudStore(email);
+    } catch (e) {
+      return showError('読み込めませんでした', e && e.code === 'permission-denied' ? '共有データを読む権限がありません。管理者に連絡してください。' : '共有データを読み込めませんでした。通信状況を確認して、もう一度お試しください。', email);
+    }
+    started = true;
+    document.body.className = '';
+    MV.startApp({ store, session: { email, owner, name }, invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), signOut: logout });
+  }
+
+  /* ---------- 共有データ：appState/main ----------
+   * 1つの文書に、画面の記録（S のうち ui 以外）を JSON 文字列で入れる：{ data, v, updatedAt, updatedBy }
+   * 画面の表示状態（ui：開いている週・下書きなど）は共有せず、各自のブラウザに置く。
+   * 同時に編集したときは、後から保存した方が残る（文書単位の後勝ち）。 */
+  function cloudStore(email) {
+    const { fs, db } = fb;
+    const ref = fs.doc(db, MV.STATE_DOC[0], MV.STATE_DOC[1]);
+    const UIK = 'merveille-weekly-mtg:ui:' + email;
+    // mine：画面が今持っている共有部分（最後に保存した内容か、取り込んだ相手の内容）。seen：最後に受け取った相手の内容
+    let shared = null, mine = null, seen = null, wait = null, timer = null, inflight = 0, status = 'saved';
+    const on = { status: null, remote: null };
+    const setStatus = (s) => { status = s; if (on.status) on.status(s); };
+    const busy = () => wait != null || !!timer || inflight > 0;
+    let lastErr = '';
+    const errText = (e) => { const c = (e && e.code) || ''; return c === 'permission-denied' ? '権限エラー' : c === 'resource-exhausted' ? '容量上限' : c === 'invalid-argument' ? 'データが大きすぎます' : c === 'unavailable' || navigator.onLine === false ? '通信エラー' : c ? 'エラー：' + c : '通信エラー'; };
+    function write() {
+      timer = null;
+      if (wait == null) return;
+      const j = wait; wait = null; inflight++;
+      if (j.length > 900000) console.warn('[save] 共有データが大きくなっています', j.length);
+      setStatus(navigator.onLine === false ? 'offline' : 'syncing');
+      fs.setDoc(ref, { data: j, v: 2, updatedAt: fs.serverTimestamp(), updatedBy: email }).then(() => {
+        inflight--;
+        lastErr = '';
+        if (!busy()) setStatus('saved');
+      }, (e) => {
+        inflight--;
+        console.error('[save]', e);
+        lastErr = errText(e);
+        mine = null; // 次の保存で必ず送り直す
+        setStatus('error');
+      });
+    }
+    window.addEventListener('offline', () => { if (busy()) setStatus('offline'); });
+    window.addEventListener('online', () => { if (busy()) setStatus('syncing'); });
+    const store = {
+      cloud: true,
+      memoryOnly: false,
+      get status() { return status; },
+      get lastError() { return lastErr; },
+      set onStatus(f) { on.status = f; },
+      set onRemote(f) { on.remote = f; },
+      load() {
+        if (!shared) return null;
+        let ui = null;
+        try { ui = JSON.parse(localStorage.getItem(UIK)); } catch (e) { ui = null; }
+        const st = JSON.parse(shared);
+        if (ui) st.ui = ui;
+        return st;
+      },
+      loadOld: () => null,
+      /** 共有する中身が変わったときだけ送る（少し待ってまとめて送る）。送ったら true */
+      save(state) {
+        const rest = Object.assign({}, state);
+        const ui = rest.ui; delete rest.ui;
+        try { localStorage.setItem(UIK, JSON.stringify(Object.assign({}, ui || {}, { focus: null }))); } catch (e) { /* 表示状態だけなので無視 */ }
+        const j = JSON.stringify(rest);
+        if (j === mine) return false;
+        mine = j; wait = j;
+        clearTimeout(timer);
+        timer = setTimeout(write, 600);
+        setStatus(navigator.onLine === false ? 'offline' : 'syncing');
+        return true;
+      },
+      /** 相手の変更を画面に取り込んだ */
+      adopt(state) { const rest = Object.assign({}, state); delete rest.ui; mine = JSON.stringify(rest); },
+      flush() { if (timer) { clearTimeout(timer); write(); } },
+      clear() { /* 共有データは、初期データを保存し直すことで戻す */ },
+      pending: () => busy(),
+    };
+    return new Promise((resolve, reject) => {
+      let first = true;
+      fs.onSnapshot(ref, (snap) => {
+        const d = snap.exists() ? snap.data() : null;
+        const j = d && typeof d.data === 'string' ? d.data : null;
+        if (first) { first = false; shared = j; mine = j; seen = j; resolve(store); return; }
+        if (snap.metadata && snap.metadata.hasPendingWrites) return; // 自分の書き込みの反映
+        if (!j || j === mine || j === seen) return;
+        if (busy()) return; // 自分の変更を送る途中は、自分の変更を優先する（後勝ち）
+        seen = j; shared = j;
+        if (on.remote) on.remote(JSON.parse(j), d.updatedBy || '');
+      }, (e) => {
+        if (first) { first = false; reject(e); return; }
+        setStatus('error');
+      });
+    });
+  }
+
+  /* ---------- 招待メンバー：invites/{小文字のメールアドレス} ---------- */
+  function cloudInvites(by) {
+    const { fs, db } = fb;
+    return {
+      list: () => fs.getDocs(fs.collection(db, MV.INVITES)).then((qs) => {
+        const out = [];
+        qs.forEach((d) => { const x = d.data() || {}; out.push({ email: lower(x.email || d.id), name: x.name || '' }); });
+        return out;
+      }),
+      add: (x) => fs.setDoc(fs.doc(db, MV.INVITES, lower(x.email)), { email: lower(x.email), name: x.name || '', invitedAt: fs.serverTimestamp(), invitedBy: by }),
+      remove: (em) => fs.deleteDoc(fs.doc(db, MV.INVITES, lower(em))),
+    };
+  }
+
+  if (LOCAL) startLocal(); else startCloud();
+})();

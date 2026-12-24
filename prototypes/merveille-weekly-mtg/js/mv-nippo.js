@@ -1,0 +1,136 @@
+/*
+ * MV日報の実績の計算と表示（週報ページの一番上の欄、日別明細の拡大表示）。
+ * 保存先は共有データの master.mv["新人の番号|YYYY-MM"] = { asOf, days, sum }。scripts/sync-mv-nippo.mjs が毎朝入れる。
+ *   days：1日1行の並び [日, 稼働, 計画, 獲得, 訪問, インターホン, 総対面, 主権対面, 宅内商談, 宅外商談, 宅内契約, 宅外契約]。空は null（0とは区別する）
+ *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか「未取得」と出す
+ */
+(function () {
+  const MV = (window.MV = window.MV || {});
+  const COL = ['d', 'work', 'plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
+  const num = (v) => typeof v === 'number' && isFinite(v);
+  const val = (v) => (num(v) && v >= 0 ? v : null);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const WD = '日月火水木金土';
+  const wdOf = (s) => new Date(s + 'T00:00').getDay();
+  const n0 = (v, u = '') => (num(v) ? Math.round(v).toLocaleString('ja-JP') + u : '<span class="na">未取得</span>');
+  const pct = (a, b) => (num(a) && b > 0 ? ((a / b) * 100).toFixed(2) + '%' : '-');
+  const rate = (a, b) => (num(a) && b > 0 ? Math.round((a / b + Number.EPSILON) * 100) / 100 : null);
+  const r2 = (v) => (num(v) ? v.toFixed(2) : '<span class="na">未算出</span>');
+  const add2 = (a, b) => (num(a) || num(b) ? (a || 0) + (b || 0) : null);
+  /** 項目が1日も入っていなければ null。1日でも入っていれば合計 */
+  const total = (rows, k) => { const v = rows.map((r) => r[k]).filter(num); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+
+  /** 保存されている1か月分を、日付つきの行にする。形が違う行は使わない */
+  function rowsOf(e, month) {
+    return (e && Array.isArray(e.days) ? e.days : []).filter((a) => Array.isArray(a) && Number.isInteger(a[0]) && a[0] >= 1 && a[0] <= 31).map((a) => {
+      const o = { date: month + '-' + String(a[0]).padStart(2, '0') };
+      COL.slice(1).forEach((k, i) => { o[k] = val(a[i + 1]); });
+      return o;
+    }).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+  const workDays = (rows) => rows.filter((r) => r.work > 0).length;
+  const SUMK = ['wins', 'visits', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
+
+  /**
+   * c = { month, week, entry, rows（前後の月を含む日別の行）, sup, fb（週の数値の記録。MV日報がまだ無いときに使う）, target }
+   * 前の週を見ているときは、その週の日曜までの日別から計算する（あとの日の実績を混ぜない）
+   */
+  function calc(c) {
+    const add = (s, n) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const end = add(c.week, 6), e = c.entry, fb = c.fb || {}, past = !!(e && e.asOf && e.asOf > end);
+    const days = c.rows.filter((r) => r.date.slice(0, 7) === c.month && r.date <= end), sum = (e && !past && e.sum) || {};
+    const o = { has: !!e, days, asOf: e ? (past ? end : e.asOf) : fb.asOf };
+    SUMK.forEach((k) => { o[k] = val(sum[k]) ?? total(days, k); });
+    o.work = val(sum.work) ?? (days.length ? workDays(days) : null);
+    if (!e) { o.work = val(fb.worked); o.wins = val(fb.cum); o.face = val(fb.face); o.inTalk = val(fb.inHome); }
+    o.plan = val(c.target); o.prod = rate(o.wins, o.work);
+    o.rest = val(sum.rest) ?? (num(fb.planned) && num(o.work) ? Math.max(0, Math.round(fb.planned) - o.work) : null);
+    o.left = num(o.plan) && num(o.wins) ? Math.max(0, o.plan - o.wins) : null;
+    o.fc = val(sum.fc) ?? (num(o.prod) && num(o.rest) ? Math.round(o.wins + (o.wins / o.work) * o.rest) : null);
+    o.fcWd = val(sum.fcWd);
+    o.talk = add2(o.inTalk, o.outTalk); o.deal = add2(o.inDeal, o.outDeal);
+    // 平日・土日
+    const grp = (f) => { const x = days.filter((r) => f(wdOf(r.date) % 6 === 0)), w = x.length ? workDays(x) : null, g = total(x, 'wins'); return { work: w, wins: g, prod: rate(g, w) }; };
+    o.wd = grp((h) => !h); o.we = grp((h) => h); o.all = grp(() => true);
+    // 今週と先週
+    const wk = (from) => { const x = c.rows.filter((r) => r.date >= from && r.date <= add(from, 6)), z = { n: x.length, from, to: x.length ? x[x.length - 1].date : null, work: x.length ? workDays(x) : null }; ['visits', 'face', 'main', 'wins'].forEach((k) => { z[k] = total(x, k); }); z.talk = add2(total(x, 'inTalk'), total(x, 'outTalk')); z.prod = rate(z.wins, z.work); return z; };
+    o.w0 = wk(c.week); o.w1 = wk(add(c.week, -7));
+    return o;
+  }
+
+  /** サポートありの獲得（手入力）からの自動計算。生産性はどちらも全体の稼働日数で割る。食い違う数のときは計算せずに理由を出す */
+  function support(o, sup) {
+    const wins = val((sup || {}).wins);
+    if (num(wins) && num(o.wins) && wins > o.wins) return { err: `獲得${wins}件が、獲得合計${o.wins}件を超えています` };
+    const solo = num(wins) && num(o.wins) ? o.wins - wins : null;
+    return { solo, ratio: num(solo) && o.wins > 0 ? Math.round((solo / o.wins) * 100) : null, sp: num(solo) && num(o.work) ? rate(solo, o.work) : null, ap: num(wins) && num(o.work) ? rate(wins, o.work) : null };
+  }
+  function supportHtml(o, sup) {
+    const x = support(o, sup), na = '<span class="na" title="サポートありの獲得を入れると計算します">-</span>';
+    if (x.err) return `<span class="sperr">${esc(x.err)}</span>`;
+    return `<span class="spl">自動計算</span><span>単独獲得 <b>${num(x.solo) ? x.solo + '件' : na}</b></span><span>単独率 <b>${num(x.ratio) ? x.ratio + '%' : na}</b></span><span>単独生産性 <b>${num(x.sp) ? x.sp.toFixed(2) : na}</b></span><span>サポート生産性 <b>${num(x.ap) ? x.ap.toFixed(2) : na}</b></span>`;
+  }
+
+  const DH = ['日', '曜', '出勤', '計画', '獲得', '訪問', 'インターホン', '総対面', '主権', '宅内商談', '宅外商談', '宅内契約', '宅外契約'];
+  function dayTable(o) {
+    const c = (v) => (num(v) ? Math.round(v).toLocaleString('ja-JP') : '-');
+    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ' class="off"'}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '-'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k])}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  }
+  const none = (t) => `<p class="mvnone">${t}</p>`;
+  function actTable(o) {
+    const K = [['visits', '訪問'], ['face', '対面'], ['main', '主権対面'], ['inTalk', '宅内商談'], ['outTalk', '宅外商談'], ['inDeal', '宅内契約'], ['outDeal', '宅外契約']];
+    const FROM = { face: 'visits', main: 'face', inTalk: 'main', outTalk: 'main', inDeal: 'inTalk', outDeal: 'outTalk' };
+    const tr = (l, f) => `<tr><th scope="row">${l}</th>${K.map(([k]) => `<td>${f(k)}</td>`).join('')}</tr>`;
+    const per = (k) => (!(o.wins > 0) || !num(o[k]) ? '-' : /Deal$/.test(k) ? (o[k] > 0 ? '1' : '-') : n0(o[k] / o.wins));
+    // 1日目標目安：1件あたりの行動量に、残獲得を残営業日で割った数を掛ける（足りなくならないよう切り上げ）
+    const f = o.wins > 0 && o.rest > 0 && num(o.left) ? o.left / o.rest / o.wins : null, up = (v) => (f != null && num(v) ? Math.ceil(v * f - 1e-9).toLocaleString('ja-JP') : null);
+    const goal = [['訪問', o.visits, '回'], ['総対面', o.face, '回'], ['主権対面', o.main, '回'], ['商談', o.talk, '件'], ['契約', o.wins, '件']].filter((x) => up(x[1]) != null).map((x) => `${x[0]} ${up(x[1])}${x[2]}`).join(' / ');
+    return `<table class="mvt"><thead><tr><th scope="col">項目</th>${K.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead><tbody>${tr('合計（全体）', (k) => n0(o[k]))}${tr('1日平均', (k) => (num(o[k]) && o.work > 0 ? n0(o[k] / o.work) : '-'))}${tr('転換率', (k) => (FROM[k] ? `<b>${pct(o[k], o[FROM[k]])}</b>` : '-'))}${tr('1件あたり目安', per)}</tbody></table>
+<div class="mvgoal"><p>${[['月販計画', o.plan, '件'], ['現状実績', o.wins, '件'], ['残獲得', o.left, '件'], ['合算予実', o.fc, '件'], ['曜日別予実', o.fcWd, '件'], ['残営業日', o.rest, '日']].map(([l, v, u]) => `<span>${l} <b>${n0(v, u)}</b></span>`).join('')}</p><p class="mvg2">達成に向けた1日目標目安：${o.left === 0 ? '月販計画に届いています' : goal || '未算出（計画・残営業日・獲得がそろうと出ます）'}</p></div>`;
+  }
+  function weekTable(o) {
+    if (!o.days.length && !o.w0.n && !o.w1.n) return none('日別の記録がまだありません。毎朝の自動集計で入ります。');
+    const md = (s) => `${+s.slice(5, 7)}/${+s.slice(8)}`, sg = (v, f) => (v == null ? '-' : (v > 0 ? '+' : v < 0 ? '-' : '±') + f(Math.abs(v)));
+    const a = (l, x) => `<tr><th scope="row">${l}</th><td>${n0(x.work, '日')}</td><td>${n0(x.wins, '件')}</td><td>${r2(x.prod)}</td></tr>`;
+    const W = ['visits', 'face', 'main', 'talk', 'wins'], u = (k) => (k === 'wins' ? '件' : '');
+    const b = (l, x) => `<tr><th scope="row">${l}${x.to ? `<small>${md(x.from)}から${md(x.to)}</small>` : ''}</th>${W.map((k) => `<td>${n0(x[k], u(k))}</td>`).join('')}<td>${r2(x.prod)}</td></tr>`;
+    const d = (k) => (num(o.w0[k]) && num(o.w1[k]) ? o.w0[k] - o.w1[k] : null);
+    return `<div class="mv2"><div><h4>平日・土日別結果（当月合計）</h4><table class="mvt"><thead><tr><th scope="col">区分</th><th scope="col">稼働日数</th><th scope="col">獲得数</th><th scope="col">生産性</th></tr></thead><tbody>${a('平日', o.wd)}${a('土日', o.we)}${a('合計', o.all)}</tbody></table></div>
+<div><h4>週間結果・先週比</h4><table class="mvt"><thead><tr><th scope="col">週</th><th scope="col">訪問</th><th scope="col">対面</th><th scope="col">主権</th><th scope="col">商談</th><th scope="col">獲得</th><th scope="col">生産性</th></tr></thead><tbody>${b('今週', o.w0)}${b('先週', o.w1)}<tr><th scope="row">先週比</th>${W.map((k) => `<td>${sg(d(k), (v) => Math.round(v).toLocaleString('ja-JP') + u(k))}</td>`).join('')}<td>${sg(d('prod'), (v) => v.toFixed(2))}</td></tr></tbody></table></div></div>`;
+  }
+
+  /** 週報ページの一番上の欄。x = { o, sup, tid, tab, tag, stamp, ro } */
+  function section(x) {
+    const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : n0(null)), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`);
+    const kpi = [k('稼働日数', n0(o.work, '日'), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件'), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
+      k('総対面', n0(o.face), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), sub('合計', o.talk, '件')), k('契約（内/外）', pair(o.inDeal, o.outDeal), sub('残獲得', o.left, '件'))].join('');
+    const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
+    const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
+    const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
+    return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3>${x.tag}</div><div class="kpis">${kpi}</div>
+<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>
+<div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
+${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}</section>`;
+  }
+  /** 日別明細の拡大表示。閉じるとボタンに戻る */
+  function openBig(name, o, month, back) {
+    if (document.querySelector('.modal')) return;
+    const m = document.createElement('div');
+    m.className = 'modal mvbigm';
+    m.innerHTML = `<div class="mdl mvm" role="dialog" aria-modal="true" aria-labelledby="mdlt" style="--rows:${o.days.length + 1}"><div class="mvmh"><h2 id="mdlt">${esc(name)}の日別明細<span>${+month.slice(5, 7)}月　${o.days.length}日分</span></h2><button type="button" class="btn sec sm" data-m="no">元のサイズに戻す</button><button type="button" class="btn sm" data-m="no">閉じる</button></div><div class="mvmb" tabindex="0">${dayTable(o)}</div></div>`;
+    document.body.appendChild(m);
+    document.documentElement.classList.add('noscroll');
+    const close = () => { m.remove(); document.documentElement.classList.remove('noscroll'); document.removeEventListener('keydown', key, true); back(); };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...m.querySelectorAll('button,[tabindex="0"]')], i = f.indexOf(document.activeElement);
+      e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+    };
+    document.addEventListener('keydown', key, true);
+    m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-m="no"]')) close(); });
+    m.querySelector('[data-m="no"]').focus();
+  }
+  MV.nippo = { COL, rowsOf, calc, support, supportHtml, section, openBig };
+})();

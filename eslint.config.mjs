@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 単独で動く試作（Next.jsアプリ外）
+    "prototypes/**",
   ]),
 ]);
 
