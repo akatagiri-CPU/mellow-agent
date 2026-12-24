@@ -648,14 +648,15 @@ ${sacc('admin', '管理メニュー（目標・終了・招待）', '', `<nav cl
     const body = inner || (bx ? '<p class="gbempty">まだ誰もいません。人をここへドラッグすると入ります</p>' : '');
     return '<section class="pgx' + (open ? ' open' : '') + (o.cur ? ' hascur' : '') + (o.cls ? ' ' + o.cls : '') + (n ? '' : ' empty') + '" data-g="' + esc(key) + '"' + drop + '><h6 class="gh' + (o.cls === 'nxg' ? ' nxh' : '') + '">' + head + '</h6>' + (o.sum || '') + '<div class="gb">' + body + '</div></section>';
   }
-  /** 箱の全員の月間合計（計画・獲得・不足）。計画と獲得がそろっている人だけを足し、そろっていない人数を添える */
+  /** 箱の全員の月間合計（計画・獲得と、その差）。差は、足りなければ不足、超えていれば上振れ、同じなら計画どおり。計画と獲得がそろっている人だけを足し、そろっていない人数を添える */
   function boxSum(ts, w) {
     if (!ts.length) return '';
     const xs = ts.map((t) => mvCalc(t, w)).filter((o) => num(o.plan) && num(o.wins)), nx = ts.filter((t) => nxOf(t.id)).length;
     const plan = xs.reduce((a, o) => a + Math.round(o.plan), 0), wins = xs.reduce((a, o) => a + Math.round(o.wins), 0);
     const v = (n) => (xs.length ? `<b>${n}件</b>` : '未取得');
     const note = [xs.length && xs.length < ts.length ? `集計済み${xs.length}名分（未取得${ts.length - xs.length}名）` : '', nx ? `来週の重点${nx}名を含む` : ''].filter(Boolean);
-    return `<div class="gsum"><p>計画 ${v(plan)} / 獲得 ${v(wins)} / 不足 ${v(Math.max(0, plan - wins))}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
+    const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>計画どおり</b></span>';
+    return `<div class="gsum${xs.length ? '' : ' none'}"><p><span>計画 ${v(plan)}</span><span>獲得 ${v(wins)}</span>${gap}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
   }
   function plistBody(w, g, cur, row, f, empty, lf) {
     if (!activeAt(w).length) return '';

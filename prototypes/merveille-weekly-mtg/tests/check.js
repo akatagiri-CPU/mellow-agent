@@ -1636,7 +1636,7 @@ async function sideUi(b, width) {
     await pg.click('.sgrp button:has-text("担当ごと")'); await H.w(200);
     const box = pg.locator('.plist .pgx:visible').first(), s0 = await box.locator('.gsum').innerText(), c0 = await box.locator('.gc').innerText();
     await pg.fill('#sideq', '藤井蓮'); await H.w(100);
-    ok('名前でさがすと、その人だけになり（間の空白は無視）、箱の人数と合計もその人の分になる', (await pg.locator('.plist .pp:visible').count()) === 1 && (await box.locator('.gc').innerText()) === '1名' && /^計画 10件 \/ 獲得 3件 \/ 不足 7件/.test(await box.locator('.gsum').innerText()));
+    ok('名前でさがすと、その人だけになり（間の空白は無視）、箱の人数と合計もその人の分になる', (await pg.locator('.plist .pp:visible').count()) === 1 && (await box.locator('.gc').innerText()) === '1名' && /^計画 10件\s+獲得 3件\s+不足 7件/.test(await box.locator('.gsum').innerText()));
     await pg.fill('#sideq', '河村'); await H.w(100);
     ok('左の検索は氏名だけを見る（主担当の名前では出ない）', (await pg.locator('.plist .pp:visible').count()) === 0 && (await pg.locator('.qnone').innerText()).includes('河村'));
     await pg.fill('#srchq', '河村'); await H.w(100);
@@ -1760,25 +1760,36 @@ async function teamTotals(b, width) {
   const H = await open(b, width, `箱の合計${width}`), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2', K = 't21|2026-12';
   const st = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
   const boot = async (src) => { await H.w(900); await pg.evaluate(([k, f]) => { const s = JSON.parse(localStorage.getItem(k)); new Function('s', f)(s); addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, [KEY, src]); await pg.reload(); await H.w(350); };
-  const box = (g) => pg.locator(`.plist .pgx[data-g="${g}"]`), sum = async (g) => (await box(g).locator('.gsum').innerText()).replace(/\n+/g, '|');
+  const box = (g) => pg.locator(`.plist .pgx[data-g="${g}"]`), sum = (g) => box(g).locator('.gsum').evaluate((x) => [[...x.querySelectorAll('p span')].map((y) => y.textContent).join(' / '), ...[...x.querySelectorAll('small')].map((y) => y.textContent)].join('|'));
+  const gap = (p, w) => (p > w ? `不足 ${p - w}件` : p < w ? `上振れ ${w - p}件` : '計画どおり'), look = (g) => box(g).locator('.gsum p span').last().evaluate((x) => { const b = getComputedStyle(x.querySelector('b') || x); return [getComputedStyle(x).color, b.color, b.fontWeight].join('|'); });
+  const RED = 'rgb(185, 28, 28)|rgb(185, 28, 28)|700', GRN = 'rgb(21, 128, 61)|rgb(21, 128, 61)|700';
   const kpi = () => pg.evaluate(() => { const t = document.querySelectorAll('.kpis .kp')[1], n = (s) => +t.querySelector(s).textContent.replace(/[^\d]/g, ''); return [n('small'), n('b')]; });
   await H.reset(); await H.go('#id=t21&tab=now');
   ok('氏名の大見出しの左に丸枠がない', (await pg.locator('.bh .av').count()) === 0 && (await pg.locator('.bh h1').innerText()).includes('藤井 蓮'));
   if (width > 500) {
     await H.go('#id=t04&tab=now'); const a = await kpi(); await H.go('#id=t21&tab=now'); const c = await kpi();
-    ok(`1人の箱の合計は、その人の計画と獲得に一致する（${await sum('dept:新人A')}）`, (await sum('dept:新人A')) === `計画 ${c[0]}件 / 獲得 ${c[1]}件 / 不足 ${Math.max(0, c[0] - c[1])}件`);
+    ok(`1人の箱の合計は、その人の計画と獲得に一致する（${await sum('dept:新人A')}）`, (await sum('dept:新人A')) === `計画 ${c[0]}件 / 獲得 ${c[1]}件 / ${gap(c[0], c[1])}`);
     ok('合計は箱の名前の下で、閉じた箱の枠の中に出る', await pg.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-drop]')].every((x) => { const s = x.querySelector('.gsum').getBoundingClientRect(), h = x.querySelector('.gh').getBoundingClientRect(), r = x.getBoundingClientRect(); return s.top >= h.bottom - 1 && s.bottom <= r.bottom && s.height > 0; })));
     await boot(`s.master.edits = { t21: { dept: '合同' }, t04: { dept: '合同' } }; s.master.opts.dept.push('合同');`);
     const P = a[0] + c[0], W = a[1] + c[1];
-    ok(`複数人の箱は合算する（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件`);
+    ok(`複数人の箱は合算する（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}`);
     await pg.click('.sgrp button:has-text("担当ごと")'); await H.w(250);
-    ok('担当ごとの箱にも合計が出る', (await pg.locator('.plist .pgx[data-drop] .gsum').count()) === (await pg.locator('.plist .pgx[data-drop]').count()) && /^計画 \d+件 \/ 獲得 \d+件 \/ 不足 \d+件$/.test(await sum('main:河村')));
+    ok('担当ごとの箱にも合計が出る', (await pg.locator('.plist .pgx[data-drop] .gsum').count()) === (await pg.locator('.plist .pgx[data-drop]').count()) && /^計画 \d+件 \/ 獲得 \d+件 \/ (不足 \d+件|上振れ \d+件|計画どおり)$/.test(await sum('main:河村')));
     await pg.click('.sgrp button:has-text("課ごと")'); await H.w(200);
     // 未取得の人が混ざる・全員未取得・来週の重点・計画を超えた箱
     await boot(`s.master.added = { n1: { id: 'n1', name: '試験 一', dept: '合同', label: '', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '未取得の箱', label: '', join: '', start: '', main: '' } }; s.master.opts.dept.push('未取得の箱'); s.master.targets['t22|2026-12'] = 1;`);
-    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / 不足 ${Math.max(0, P - W)}件|集計済み2名分（未取得1名）`);
-    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 不足 未取得');
-    ok('計画を超えた箱の不足は0件（負にしない）', (await sum('dept:新人B')).endsWith('不足 0件'));
+    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}|集計済み2名分（未取得1名）`);
+    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 差 未算出' && !/185, 28, 28|21, 128, 61/.test(await look('dept:未取得の箱')));
+    ok(`不足は赤の太字（${await sum('dept:合同')}）`, P > W && (await look('dept:合同')) === RED);
+    ok(`計画を超えた箱は「上振れ」を緑の太字で出す（${await sum('dept:新人B')}）`, /^計画 1件 \/ 獲得 (\d+)件 \/ 上振れ \d+件/.test(await sum('dept:新人B')) && (await sum('dept:新人B')).startsWith(`計画 1件 / 獲得 ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1]}件 / 上振れ ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1] - 1}件`) && (await look('dept:新人B')) === GRN);
+    const bw = +/獲得 (\d+)/.exec(await sum('dept:新人B'))[1];
+    // 左枠を狭めても広げても、3つの欄が箱の幅いっぱいに並ぶ（3桁の件数でも崩れない）
+    const fit = () => pg.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-drop]')].filter((x) => x.querySelector('.gsum')).every((x) => { const p = x.querySelector('.gsum p').getBoundingClientRect(), ss = [...x.querySelectorAll('.gsum p span')], rs = ss.map((e) => e.getBoundingClientRect()); return Math.abs(p.width - x.clientWidth) <= 1 && rs.length === 3 && Math.abs(rs[0].left - p.left) <= 1 && Math.abs(rs[2].right - p.right) <= 1 && rs.every((r) => Math.abs(r.top - rs[0].top) < 1 && r.height < 24) && ss.every((e) => e.scrollWidth <= e.clientWidth + 1); }));
+    for (const [n, t] of [[232, 150], [272, 150], [420, 150], [272, bw]]) {
+      await boot(`s.master.targets['t22|2026-12'] = ${t};`); await pg.evaluate((v) => document.documentElement.style.setProperty('--sw', v + 'px'), n); await H.w(100);
+      if (t === bw) ok(`計画と獲得が同じ箱は「計画どおり」を緑の太字で出す（${await sum('dept:新人B')}）`, (await sum('dept:新人B')).startsWith(`計画 ${bw}件 / 獲得 ${bw}件 / 計画どおり`) && (await look('dept:新人B')) === GRN);
+      else ok(`左枠${n}pxで、合計が箱の幅いっぱいに1行で並ぶ`, (await pg.evaluate(() => document.querySelector('.side').offsetWidth)) === n && (await fit()));
+    }
     await H.go('#id=t04&tab=now'); await pg.locator('[data-a="nx"], button:has-text("来週の重点にする")').first().click(); await H.w(300);
     ok(`上の「来週の重点」に出している人も合計に含める（${await sum('dept:合同')}）`, (await sum('dept:合同')).startsWith(`計画 ${P}件 / 獲得 ${W}件`) && (await sum('dept:合同')).endsWith('来週の重点1名を含む'));
     // 箱を追加の入力行
@@ -2531,7 +2542,13 @@ async function t30(b, width) {
   const { pg, ok } = H;
   const mobile = width < 500;
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
-  const dnd = async (srcSel, dstSel) => pg.locator(srcSel).first().dragTo(pg.locator(dstSel).first());
+  // つかんで少し動かしてから落とし先へ運ぶ（落とし先が一覧の外にあると、dragTo ではほとんど動かずに離してしまう）
+  const dnd = async (srcSel, dstSel) => {
+    const src = pg.locator(srcSel).first(), dst = pg.locator(dstSel).first(), mid = async (l) => { const r = await l.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    await src.scrollIntoViewIfNeeded(); const [x, y] = await mid(src);
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 20, y + 10, { steps: 3 });
+    await dst.scrollIntoViewIfNeeded(); await pg.mouse.move(...await mid(dst), { steps: 4 }); await pg.mouse.move(...await mid(dst)); await pg.mouse.up();
+  };
   await H.reset();
   if (!mobile) {
     await H.go('#id=t21&tab=now'); await H.w(300);

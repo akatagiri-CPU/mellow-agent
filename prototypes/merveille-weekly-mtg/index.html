@@ -902,7 +902,9 @@ body.pdragging,body.pdragging *{cursor:grabbing!important;user-select:none!impor
 .plist .pgx .gbempty{margin:0;padding:4px 8px 8px;font-size:12px;color:var(--mut)}
 .dhint{margin:-2px 4px 6px;font-size:11px;color:var(--mut);line-height:1.5;white-space:nowrap}
 .pgx:has(>.gsum) .gbt{min-height:28px;padding-top:4px;padding-bottom:2px}.pgx:has(>.gsum) .gedit{padding:0}.plist .pgx:has(>.gsum) :is(.glbtn,.gcbtn){padding-top:4px;padding-bottom:2px}
-.gsum{padding:0 8px 5px 10px;font-size:10.5px;line-height:1.45;color:#4a5a70;font-variant-numeric:tabular-nums}.gsum p{margin:0;white-space:nowrap}.gsum b{color:var(--ink);font-weight:700}.gsum small{display:block;font-size:10px;color:var(--mut)}
+.gsum{width:100%;box-sizing:border-box;padding:2px 0 0;font-variant-numeric:tabular-nums}.gsum p{display:grid;grid-template-columns:repeat(3,minmax(max-content,1fr));margin:0;padding:4px 0;background:#eef3f9;border-block:1px solid #dbe4ef;font-size:12px;line-height:1.5;color:#4a5a70;white-space:nowrap}
+.gsum p span{text-align:center;padding:0 3px}.gsum p span+span{border-left:1px solid #cbd7e5}.gsum b{color:var(--ink);font-weight:700}.gsum .lk,.gsum .lk b{color:#b91c1c;font-weight:700}.gsum .ov,.gsum .ov b{color:#15803d;font-weight:700}
+.pgx.open>.gsum{padding-bottom:4px}.gsum.none p{background:none;font-size:11.5px;color:var(--mut)}.gsum small{display:block;padding:3px 8px 2px 10px;font-size:10px;line-height:1.45;color:var(--mut)}
 /* ---------- 週報ページ（MV日報の実績・縦に伸ばさない配置） ---------- */
 .mvst{border:1px solid #bcd3ee;background:#eef6ff;border-radius:8px;padding:6px 10px;font-size:12px;line-height:1.5}
 .mvst b{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--navy)}.mvst b i{width:8px;height:8px;border-radius:50%;background:var(--g);flex:none}
@@ -1009,6 +1011,7 @@ html.noscroll{overflow:hidden}
   .side .sgrp{margin:0;flex:none}
   .sacc{flex:none}
   .sach{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;border:0;border-radius:6px;background:none;font:inherit;font-size:12.5px;color:#4a5a70;padding:2px 4px;cursor:pointer;text-align:left}
+  .side{container:side/inline-size}@container side (max-width:250px){.psum p,.gall{font-size:11px;letter-spacing:-.02em}.psum p span{margin-left:4px}.sach{font-size:12px;gap:4px}}
   .sach:hover{background:#eef3fa}.sach.on{color:var(--navy);font-weight:700}.sach span{white-space:nowrap}
   .sach .car{width:11px;height:11px;flex:none;transition:transform .15s}.sacc.open>.sach .car{transform:rotate(90deg)}
   .sach em{margin-left:auto;font-style:normal;font-size:11px;font-weight:700;color:#fff;background:var(--navy);border-radius:999px;padding:1px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
