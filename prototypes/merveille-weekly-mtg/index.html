@@ -762,6 +762,46 @@ a{color:var(--navy)}
   .gsub{padding-left:0}
   .opcfb .btn,.selbar .btn,.opbar .btn,.qwb .btn{min-height:44px}
 }
+/* 今週の数値をカレンダーから選ぶ（ここからココ）と、面談日（木曜） */
+.appbar .wmtg{margin:0 2px 0 4px;font-size:12px;color:#004b9e;background:#fff;border:1px solid #c9d6e6;border-radius:999px;padding:2px 9px;white-space:nowrap;font-weight:600}
+.pdue .pdd{margin-right:4px;font-weight:400;color:var(--mut)}
+.nedc{min-width:0}
+.calp{border:1px solid #c9d6e6;border-radius:10px;background:#fff;padding:10px 12px 6px;margin:0 0 10px}
+.calh{margin:0 0 4px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;font-size:12px;color:var(--mut);line-height:1.6}
+.calh b{color:#004b9e;font-size:13.5px}
+.calr{padding:8px 0 4px;border-top:1px dashed #dfe6ef}.calh + .calr{border-top:0}
+.calrh{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-bottom:6px}
+.calt{font-weight:700;font-size:13px;color:var(--ink)}
+.calto{font-size:12px;color:var(--mut)}
+.calacts{display:flex;gap:12px;margin-left:auto}
+.calacts .lnk{font-size:12.5px;padding:2px 2px}.calacts .lnk:disabled{color:#a8b2bf;cursor:default;text-decoration:none}
+.cald{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cdy{appearance:none;font:inherit;border:1px solid #c9d6e6;background:#fff;color:var(--ink);border-radius:8px;min-height:54px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;min-width:0;transition:background .12s,border-color .12s}
+.cdy b{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.cdy span{font-size:11.5px;color:var(--mut);line-height:1.2}
+.cdy:hover{border-color:#004b9e;background:#f3f7fc}
+.cdy.mtg{border-color:#9db8da}
+.cdy.nw{border-style:dashed;background:#fafbfd}
+.cdy.on{background:#004b9e;border-color:#004b9e;color:#fff}.cdy.on span{color:#dbe7f6}
+.cdy.st{background:#e3edf9;border:2px solid #004b9e;color:#004b9e}
+.cdg{font-style:normal;font-size:10.5px;line-height:1;padding:2px 6px;border-radius:999px;background:#eef4fb;color:#004b9e;margin-top:3px;white-space:nowrap}
+.cdg.s{background:#004b9e;color:#fff}
+.cdy.on .cdg{background:rgba(255,255,255,.2);color:#fff}
+.calst{margin:5px 0 2px;font-size:12px;color:var(--mut);line-height:1.5}
+.calst.ok{color:#004b9e}.calst.man{color:#8a5a12}.calst.pick{color:#004b9e;font-weight:600}
+@media (max-width:820px){
+  .appbar .wmtg{display:none}
+  .calp{padding:10px 6px 4px}
+  .cald{gap:3px}
+  .cdmo{display:none}
+  .cdy{min-height:56px;padding:6px 0;border-radius:7px}
+  .cdy b{font-size:15px}
+  .cdy.st{border-width:1.5px}
+  .cdy span{font-size:11px}
+  .cdg{font-size:10px;padding:2px 4px}
+  .calacts{margin-left:0;width:100%;gap:16px}
+  .calacts .lnk{min-height:36px}
+}
 </style>
 </head>
 <body>
