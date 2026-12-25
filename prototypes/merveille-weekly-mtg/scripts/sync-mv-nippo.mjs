@@ -8,6 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { liveCookie } from './mv-session.mjs';
 
 export const API = 'https://mv-nippo-app.vercel.app';
 const BY = 'mv-nippo-sync', BY_LABEL = 'MV日報の自動集計';
@@ -351,6 +352,8 @@ export function buildPast(byMonth, fields, months, period) {
       const until = [end, monthEnd(month)].sort()[0], ds = all.filter((x) => x.date.slice(0, 7) === month && x.date <= until);
       const sum = (f) => { const xs = ds.map(f).filter((n) => n != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
       if (!ds.some((x) => x.worked && x.wins == null)) v.cum = sum((x) => x.wins) ?? 0;
+      // 獲得件数が空の稼働日があっても、月末まで済んだ週は、MV日報の月の合計で確定できる
+      else if (until === monthEnd(month)) v.cum = toInt(pick(byMonth[month].totals, F.totals.wins));
       v.worked = ds.filter((x) => x.worked).length;
       for (const [k, f] of [['face', 'face'], ['inHome', 'inTalk']]) if (F.day[f]) v[k] = sum((x) => toInt(pick(x.d, F.day[f])));
       if (F.totals.planned) v.planned = toInt(pick(byMonth[month].totals, F.totals.planned));
@@ -417,20 +420,25 @@ export function applyValues(state, tid, period, { values, target }, now) {
   return { changed, kept };
 }
 
-/** 日別明細と集計した日時を入れる。同じ日の2回目で中身も同じなら何も変えない */
+/**
+ * 日別明細と、取得できた日時を入れる。中身が同じでも、取得できた人の日時は最新にそろえる。
+ * 書き込みは1回の集計で全員分まとめて1回だけなので、日時だけの更新で書き込みの回数は増えすぎない。
+ * 返り値は { saved: 何か変えたか, data: 中身（日別か合計）も変わったか }
+ */
 export function applyDetail(state, tid, detail, now) {
   const M = state.master, at = jstStamp(now), MV = isObj(M.mv) ? { ...M.mv } : {};
-  let changed = false;
+  let saved = false, data = false;
   for (const [month, e] of Object.entries(detail || {})) {
     const key = `${tid}|${month}`, { at: was, ...cur } = isObj(MV[key]) ? MV[key] : {};
-    if (same({ asOf: cur.asOf, days: cur.days, sum: cur.sum }, e) && String(was || '').slice(0, 10) >= at.slice(0, 10)) continue;
-    MV[key] = { at, ...e }; changed = true;
+    const eq = same({ asOf: cur.asOf, days: cur.days, sum: cur.sum }, e);
+    if (eq && String(was || '') >= at) continue;
+    MV[key] = { at, ...e }; saved = true; if (!eq) data = true;
   }
-  if (!changed) return false;
+  if (!saved) return { saved, data };
   Object.keys(MV).filter((k) => k.startsWith(`${tid}|`)).sort().slice(0, -KEEP_MONTHS).forEach((k) => delete MV[k]);
   M.mv = MV;
   M.mvSync = { ...(isObj(M.mvSync) ? M.mvSync : {}), at };
-  return true;
+  return { saved, data };
 }
 
 /* ---------- 即時取得の依頼（画面で人を追加したときに master.mvQueue に入る） ---------- */
@@ -485,6 +493,7 @@ export function createStoreWithToken(accessToken, projectId, { fetchImpl = fetch
   return makeFirestoreClient(async () => t, pid, fetchImpl);
 }
 
+const SESSION_DOC = 'syncPrivate/mvNippoSession';
 const callWith = (fetchImpl) => async (url, init, what) => {
   let res;
   try { res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(30000) }); } catch { throw new SyncError('network', `${what}に接続できません`); }
@@ -519,6 +528,26 @@ function makeFirestoreClient(getToken, projectId, fetchImpl) {
       const st = (await r.json().catch(() => null))?.error?.status;
       if (st === 'FAILED_PRECONDITION' || st === 'ABORTED') return false;
       throw new SyncError('network', `共有データを保存できません（${r.status}）`);
+    },
+    /** MV日報のログインの置き場所（暗号化した文字と、更新中の印）。firestore.rules に無い場所なので、画面からは読み書きできない */
+    session: {
+      async read() {
+        const r = await call(`${base}${root}/${SESSION_DOC}`, { headers: await headers() }, 'Firestore');
+        if (r.status === 404) return { enc: '', lock: 0, version: null };
+        if (!r.ok) throw new SyncError('network', `ログインの保存先を読めません（${r.status}）`);
+        const d = await r.json();
+        return { enc: d.fields?.enc?.stringValue || '', lock: Number(d.fields?.lock?.integerValue || 0), version: d.updateTime };
+      },
+      async write({ enc, lock }, version) {
+        const r = await call(`${base}${root}:commit`, { method: 'POST', headers: await headers(), body: JSON.stringify({ writes: [{
+          update: { name: `${root}/${SESSION_DOC}`, fields: { enc: { stringValue: enc }, lock: { integerValue: String(lock) } } },
+          currentDocument: version ? { updateTime: version } : { exists: false },
+        }] }) }, 'Firestore');
+        const b = await r.json().catch(() => null);
+        if (r.ok) return b?.writeResults?.[0]?.updateTime || b?.commitTime || false;
+        if (['FAILED_PRECONDITION', 'ABORTED', 'ALREADY_EXISTS'].includes(b?.error?.status)) return false;
+        throw new SyncError('network', `ログインを保存できません（${r.status}）`);
+      },
     },
   };
 }
@@ -586,10 +615,17 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   const past = inspect || queue ? [] : recentMonths(real, backMonths(env.BACKFILL_MONTHS)), oldest = recentMonths(real, MAX_BACK_MONTHS)[0];
   if (period.months.some((m) => m < oldest)) throw new SyncError('config', `TARGET_DATE で読めるのは、直近${MAX_BACK_MONTHS}か月分までです`);
   period.midMonth = today < real && period.asOf < monthEnd(period.month); // 月間の合計は取得した時点の値しか分からない
-  const api = createApi({ headers: authHeaders(env), fetchImpl, wait });
+  let headers = authHeaders(env);
   if (!inspect && !dry && !canRead) throw new SyncError('config', '環境変数 FIREBASE_SERVICE_ACCOUNT_JSON、または FIREBASE_ACCESS_TOKEN と FIREBASE_PROJECT_ID を設定してください');
   log(`対象：${period.week}の週、${period.asOf}まで（月間は${period.month}）${dry ? '　DRY_RUNのため書き込みません' : ''}`);
 
+  const db = await openStore(store, env, fetchImpl, now);
+  // Cookie の中のログインは短い時間で切れるので、使う前に更新する（共有データを読めない環境では、今までどおり固定の Cookie を使う）
+  if (env.MV_NIPPO_COOKIE && !String(env.MV_NIPPO_AUTH_TOKEN ?? '').trim() && db?.session) {
+    const live = await liveCookie({ cookie: env.MV_NIPPO_COOKIE, store: db.session, fetchImpl, wait, now, log, key: String(env.MV_NIPPO_SUPABASE_KEY ?? '').trim() });
+    if (live) headers = { ...headers, cookie: live };
+  }
+  const api = createApi({ headers, fetchImpl, wait });
   const lists = {};
   for (const m of period.months) lists[m] = await api.members(m);
   const uniq = (ms) => [...new Map(ms.flatMap((m) => lists[m]).map((x) => [x.id, x])).values()];
@@ -605,7 +641,6 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     return { code: EXIT.ok };
   }
 
-  const db = await openStore(store, env, fetchImpl, now);
   let doc = db ? await db.read() : null;
   if (doc && !doc.state.master.blank) log('注意：週次面談は試作データのままです。画面から登録した新人だけを対象にします');
   if (!doc) log('注意：共有データを読んでいないため、週次面談への登録は確かめていません');
@@ -652,7 +687,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   for (let i = 0; i < 4; i++) {
     if (i) { await wait(1000 * i); doc = await db.read(); }
     const state = structuredClone(doc.state), live = new Set(traineesOf(state).map((t) => t.tid)), lines = [];
-    let n = 0, keptCount = 0;
+    let n = 0, nd = 0, keptCount = 0; // n：保存する人数（日時だけの人も含む）、nd：数値か明細が変わった人数
     const touched = Object.fromEntries(past.map((m) => [m, new Set()]));
     for (const r of results) {
       if (!live.has(r.tid)) continue;
@@ -667,10 +702,11 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       add(applyValues(state, r.tid, period, r, now));
       const detail = applyDetail(state, r.tid, r.detail, now);
       for (const m of r.months) { const k = `${r.tid}|${m}`, a = mvWas[k], b = (state.master.mv || {})[k]; if (!same({ d: a?.days, s: a?.sum }, { d: b?.days, s: b?.sum })) touched[m].add(r.tid); }
-      if (changed.length || detail) { n++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
+      if (changed.length || detail.saved) n++;
+      if (changed.length || detail.data) { nd++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
       if (labels(kept)) { keptCount++; lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`); }
     }
-    if (quiet) lines.splice(0, lines.length, ...(n ? [`更新${dry ? '予定' : ''}：${n}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
+    if (quiet) lines.splice(0, lines.length, ...(nd ? [`更新${dry ? '予定' : ''}：${nd}名`] : []), ...(n > nd ? [`数値の変化なし（取得時刻だけ更新${dry ? '予定' : ''}）：${n - nd}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
     // 過去分は、月ごとの人数だけを出す
     for (const m of past) {
       const inMonth = results.filter((r) => r.months.includes(m)).length, away = results.filter((r) => !r.months.includes(m)).map(() => ({ kind: 'absent' })).concat(skipped);
@@ -680,7 +716,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     if (queue) settleQueue(state, queue, missed);
     else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now) };
     if ((!n && !queue) || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
-    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(queue && !n ? '変わった数値はありません。依頼を片付けました' : `${n}名の数値を保存しました`); return done(true); }
+    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(queue && !n ? '変わった数値はありません。依頼を片付けました' : nd ? `${nd}名の数値を保存しました` : '取得時刻を保存しました'); return done(true); }
     log('ほかの人の保存と重なったため、読み直します');
   }
   throw new SyncError('network', 'ほかの人の保存と重なり続けたため、書き込みませんでした');

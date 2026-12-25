@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
+import { buildCookie, liveCookie, parseCookie, publicKey, seal, unseal } from './mv-session.mjs';
 
 const NOW = new Date('2026-12-16T22:00:00Z'); // 日本時間 12/17(木) 07:00
 const fields = { day: { date: 'm_date', worked: 'm_work', wins: 'm_wins' }, totals: { wins: 'm_wins', worked: 'm_days', planned: 'm_plan', face: 'm_face', inHome: 'm_home' } };
@@ -113,12 +114,14 @@ test('反映：数値・生産性・着地予測・目標を入れ、ほかの�
   assert.deepEqual(db.doc.com, state().com); assert.deepEqual(db.doc.master.added, state().master.added);
   assert.equal(db.doc.wk[week].log.length, 1);
 });
-test('重複書き込み防止：同じ内容の2回目は書かず、履歴も増やさない', async () => {
+test('重複書き込み防止：同じ内容の2回目は取得時刻だけをまとめて1回で書き、数値も履歴も変えない', async () => {
   const db = mockStore(); await go({ store: db }); const before = JSON.stringify(db.doc);
   await go({ store: db, now: new Date('2026-12-16T23:00:00Z') });
-  assert.equal(db.writes, 1); assert.equal(JSON.stringify(db.doc), before);
+  const flat = (t) => t.replace(/"(at|allAt)":"[^"]*"/g, '');
+  assert.equal(db.writes, 2); assert.equal(flat(JSON.stringify(db.doc)), flat(before));
+  await go({ store: db, now: new Date('2026-12-16T23:00:30Z') }); assert.equal(db.writes, 2); // 同じ分の中の重複は書かない
   await go({ store: db, now: new Date('2026-12-17T22:00:00Z') });
-  assert.equal(db.writes, 2); assert.equal(db.doc.master.metrics[week].wins, 10); assert.equal(db.doc.wk[week].log.length, 1);
+  assert.equal(db.writes, 3); assert.equal(db.doc.master.metrics[week].wins, 10); assert.equal(db.doc.wk[week].log.length, 1);
 });
 test('手入力の保護：人が入れた値・手動の印・消した値は上書きしない', async () => {
   const s = state(); s.master.metrics = { [week]: { wins: 9, prod: 0.5, manual: { prod: true } } }; s.master.targets['a1|2026-12'] = 20;
@@ -196,13 +199,14 @@ test('日別明細：設定した項目だけを1日1行で入れ、未設定と
   assert.deepEqual(d.sum, { work: 11, wins: 7, visits: 1700, face: 142, inTalk: 9, rest: 9 }); assert.equal(d.asOf, '2026-12-16');
   f.day.main = 'm_none'; assert.throws(() => buildDetail({ '2026-12': m }, f, periodOf('2026-12-17')), kind('schema'));
 });
-test('日別明細：集計日時を残し、同じ日の2回目は変えず、翌日は日時だけでも更新する。6か月分だけ残す', () => {
+test('日別明細：集計日時を残し、中身が同じでも日時は最新にする。6か月分だけ残す', () => {
   const s = state(), e = { asOf: '2026-12-16', days: [[1, 1]], sum: { wins: 1 } };
   s.master.mv = Object.fromEntries(['04', '05', '06', '07', '08', '09'].map((x) => [`a1|2026-${x}`, {}])); s.master.mv['a2|2026-01'] = {};
-  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, NOW), true); assert.equal(s.master.mvSync.at, '2026-12-17T07:00');
+  assert.deepEqual(applyDetail(s, 'a1', { '2026-12': e }, NOW), { saved: true, data: true }); assert.equal(s.master.mvSync.at, '2026-12-17T07:00');
   assert.ok(!s.master.mv['a1|2026-04'] && s.master.mv['a2|2026-01'] && s.master.mv['a1|2026-05']);
-  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, NOW), false);
-  assert.equal(applyDetail(s, 'a1', { '2026-12': e }, new Date(NOW.getTime() + 864e5)), true); assert.equal(s.master.mv['a1|2026-12'].at, '2026-12-18T07:00');
+  assert.deepEqual(applyDetail(s, 'a1', { '2026-12': e }, NOW), { saved: false, data: false });
+  assert.deepEqual(applyDetail(s, 'a1', { '2026-12': e }, new Date(NOW.getTime() - 60000)), { saved: false, data: false }); // 古い時刻には戻さない
+  assert.deepEqual(applyDetail(s, 'a1', { '2026-12': e }, new Date(NOW.getTime() + 9e6)), { saved: true, data: false }); assert.equal(s.master.mv['a1|2026-12'].at, '2026-12-17T09:30');
 });
 test('画面の氏名紐付け：対応表に無い人も集計し、両方にあるときは画面を優先する。終了した人は外す', async () => {
   const s = state(); s.master.mvMap = { a1: { name: '見本太郎', id: 'p1' }, a2: { name: '対象外 次郎', id: '' }, zz: { name: '不明', id: '' } };
@@ -500,4 +504,111 @@ test('過去分：ログは件数だけで、氏名・番号・数値の内訳�
   const q = state(); q.master.mvQueue = [{ tid: 'a1', at: 'x' }]; const api = papi();
   await go({ config: pconf(), store: mockStore(q), fetchImpl: api.f, env: { ...env, QUEUE_ONLY: '1', BACKFILL_MONTHS: '3' } });
   assert.deepEqual([...new Set(api.calls.map((c) => c.url.searchParams.get('month')))], ['2026-12']);
+});
+test('取得時刻：同じ日の2回目で数値が変わった人も変わらない人も、同じ最新の時刻にそろう。取得できなかった人は前のまま', async () => {
+  const db = mockStore(); await go({ store: db, now: new Date('2026-12-17T08:14:00Z') });
+  const at = (id) => db.doc.master.mv[`${id}|2026-12`].at; assert.deepEqual([at('a1'), at('a2')], ['2026-12-17T17:14', '2026-12-17T17:14']);
+  const second = (bad) => mockApi((u) => { const id = u.searchParams.get('personId'); if (id === 'p1') return reply(monthly({ totals: { ...monthly().totals, m_wins: 8 } })); return id === 'p2' && bad ? reply({}, 500) : null; }).f;
+  const r = await go({ store: db, now: new Date('2026-12-17T10:44:00Z'), fetchImpl: second(false), env: { ...env, MV_NIPPO_QUIET_LOGS: '1' } });
+  assert.deepEqual([at('a1'), at('a2')], ['2026-12-17T19:44', '2026-12-17T19:44']); assert.equal(db.writes, 2);
+  assert.match(r.lines.join('\n'), /更新：1名/); assert.match(r.lines.join('\n'), /取得時刻だけ更新）：1名/);
+  await go({ store: db, now: new Date('2026-12-17T11:00:00Z'), fetchImpl: second(true) });
+  assert.deepEqual([at('a1'), at('a2')], ['2026-12-17T20:00', '2026-12-17T19:44']);
+});
+test('生産性：稼働があって獲得0件なら0.00。月末まで済んだ週は、獲得が空の稼働日があっても月の合計で出す', () => {
+  const p = periodOf('2026-12-24'), at = (r, w) => r.find((x) => x.week === w)?.values;
+  const zero = buildPast({ '2026-12': monthly({ days: [day('2026-12-07', 1, 0), day('2026-12-08', 1, 0)] }) }, fields, ['2026-12'], p);
+  const s = state(), z = zero.find((x) => x.week === '2026-12-07'); applyValues(s, 'a1', z, z, NOW);
+  assert.deepEqual([z.values.cum, z.values.worked, s.master.metrics['a1|2026-12-07'].prod], [0, 2, 0]);
+  const nov = monthly({ days: [day('2026-11-16', 1, 1), day('2026-11-17', 1, 1), day('2026-11-30', 1, null)], totals: { ...monthly().totals, m_wins: 3 } }), dec = monthly({ days: [day('2026-12-01', 1, 1)] });
+  const r = buildPast({ '2026-11': nov, '2026-12': dec }, fields, ['2026-11', '2026-12'], p);
+  assert.deepEqual([at(r, '2026-11-30').cum, at(r, '2026-11-30').worked], [3, 3]);
+  // 月の途中の週は、合計が確定しないので入れない
+  const mid = buildPast({ '2026-11': monthly({ days: [day('2026-11-09', 1, null), day('2026-11-10', 1, 2)] }) }, fields, ['2026-11'], p);
+  assert.ok(!('cum' in at(mid, '2026-11-09')));
+});
+
+/* ---------- ログインの自動更新（値はすべて架空） ---------- */
+const REF = 'sample-ref', NAME = `sb-${REF}-auth-token`;
+const jwt = (sec, id) => `h.${Buffer.from(JSON.stringify({ exp: Math.floor(NOW.getTime() / 1000) + sec, id })).toString('base64url')}.s`;
+const sess = (n, sec = 3600) => ({ access_token: jwt(sec, n), refresh_token: `refresh-${n}`, token_type: 'bearer', user: { id: 'u', memo: 'あ'.repeat(1500) } });
+const cookieOf = (s) => buildCookie({ name: NAME, rest: [['theme', 'light']] }, s);
+function mockSession() {
+  const d = { enc: '', lock: 0, ver: 0, log: [], fail: 0 };
+  d.read = async () => ({ enc: d.enc, lock: d.lock, version: d.ver ? String(d.ver) : null });
+  d.write = async (x, v) => { if (v !== (d.ver ? String(d.ver) : null)) return false; if (x.enc !== d.enc && d.fail-- > 0) throw new Error('down'); Object.assign(d, x); d.ver++; d.log.push(x.lock ? 'lock' : 'save'); return String(d.ver); };
+  return d;
+}
+/** 更新用トークンは1回だけ使える。MV日報は、最後に渡したアクセストークンだけを通す */
+function mockAuth(first) {
+  const a = { cur: first, n: 0, posts: 0, down: 0, status: 0 }, api = mockApi().f;
+  a.f = async (url, init) => {
+    const u = new URL(url);
+    if (u.hostname === `${REF}.supabase.co`) {
+      a.posts++; assert.equal(init.headers.apikey, 'sb_publishable_dummykey0000'); assert.equal(u.search, '?grant_type=refresh_token');
+      if (a.down-- > 0) throw new Error('down');
+      if (a.status || JSON.parse(init.body).refresh_token !== a.cur.refresh_token) return reply({ error_code: 'refresh_token_not_found' }, a.status || 400);
+      a.cur = sess(`new${++a.n}`); return reply(a.cur);
+    }
+    assert.equal(u.origin, API);
+    if (u.pathname === '/login') return reply('<script src="/_next/static/chunks/a.js"></script><script src="/_next/static/chunks/b.js"></script>', 200, { 'content-type': 'text/html' });
+    if (u.pathname.endsWith('/a.js')) return reply('x()', 200, {});
+    if (u.pathname.endsWith('/b.js')) return reply(`c("https://${REF}.supabase.co","sb_publishable_dummykey0000")`, 200, {});
+    return parseCookie(init.headers.cookie)?.session.access_token === a.cur.access_token ? api(url, init) : reply({}, 401);
+  };
+  return a;
+}
+test('ログインの更新：Cookie の形を読み書きし、長いときは分ける。違う形は固定の Cookie のまま使う', () => {
+  const c = cookieOf(sess('a')), p = parseCookie(`Cookie: ${c}; ${NAME}-code-verifier=x`);
+  assert.ok(c.includes(`${NAME}.0=base64-`) && c.includes(`${NAME}.1=`) && c.split('; ').every((x) => x.length < 3300));
+  assert.deepEqual([p.ref, p.session, p.rest], [REF, sess('a'), [['theme', 'light']]]); assert.equal(buildCookie(p, p.session), c);
+  assert.equal(parseCookie(`${NAME}=${encodeURIComponent(JSON.stringify(sess('b')))}`).session.refresh_token, 'refresh-b');
+  for (const x of ['', 'dummy-cookie', 'a=b; c=d', `${NAME}=base64-xxxx`, `${NAME}=%`, `sb-evil.example.com/-auth-token=1`]) assert.equal(parseCookie(x), null);
+  const e = seal('k1', { a: 1 }); assert.deepEqual(unseal('k1', e), { a: 1 }); assert.equal(unseal('k2', e), null); assert.equal(unseal('k1', ''), null); assert.ok(!e.includes('"a"'));
+});
+test('ログインの更新：切れた Cookie からでも毎回つながる。残りがあれば更新せず、日が変わっても続く', async () => {
+  const seed = sess('seed', -7200), cookie = cookieOf(seed), a = mockAuth(seed), db = mockStore(); db.session = mockSession();
+  const e = { MV_NIPPO_COOKIE: cookie, MV_NIPPO_QUIET_LOGS: '1' }, all = [];
+  const day1 = await go({ env: e, store: db, fetchImpl: a.f }); all.push(...day1.lines);
+  assert.equal(day1.code, EXIT.ok); assert.equal(a.posts, 1); assert.deepEqual(db.session.log, ['lock', 'save']); assert.equal(db.session.lock, 0);
+  await go({ env: e, store: db, fetchImpl: a.f, now: new Date(NOW.getTime() + 600000) }); assert.equal(a.posts, 1);
+  for (let i = 1; i <= 3; i++) { const r = await go({ env: e, store: db, fetchImpl: a.f, now: new Date(NOW.getTime() + i * 864e5) }); assert.equal(r.code, EXIT.ok); all.push(...r.lines); }
+  assert.equal(a.posts, 4);
+  for (const x of ['refresh-', a.cur.access_token, 'base64-', 'sb_publishable']) { assert.ok(!all.join('\n').includes(x), x); assert.ok(!db.session.enc.includes(x)); assert.ok(!JSON.stringify(db.doc).includes(x)); }
+  // Cookie を入れ替えると、前の保存ではなく新しいログインから始まる
+  const s2 = sess('again'); a.cur = s2; assert.equal((await go({ env: { ...e, MV_NIPPO_COOKIE: cookieOf(s2) }, store: db, fetchImpl: a.f })).code, EXIT.ok);
+});
+test('ログインの更新：DRY_RUN でもログインは保存し、共有データには書かない。即時取得は依頼が無ければ更新しない', async () => {
+  const seed = sess('seed'), a = mockAuth(seed), db = mockStore(); db.session = mockSession(); const e = { MV_NIPPO_COOKIE: cookieOf(seed) };
+  await go({ env: { ...e, QUEUE_ONLY: '1' }, store: db, fetchImpl: a.f }); assert.equal(a.posts, 0);
+  await go({ env: { ...e, DRY_RUN: '1' }, store: db, fetchImpl: a.f }); assert.equal(a.posts, 1); assert.equal(db.writes, 0); assert.deepEqual(db.session.log, ['lock', 'save']);
+});
+test('ログインの更新：同時に2つ動いても更新は1回だけ', async () => {
+  const seed = sess('seed', -10), a = mockAuth(seed), store = mockSession(), cookie = cookieOf(seed), wait = () => new Promise((ok) => setTimeout(ok, 5));
+  const r = await Promise.all([1, 2].map(() => liveCookie({ cookie, store, fetchImpl: a.f, wait, now: NOW })));
+  assert.equal(a.posts, 1); assert.equal(r[0], r[1]);
+});
+test('ログインの更新：断られたらログイン切れで止め、印を外す。通信と保存の一時的な失敗はやり直す', async () => {
+  const seed = sess('seed', -10), a = mockAuth(seed), db = mockStore(), cookie = cookieOf(seed); db.session = mockSession(); a.status = 400;
+  await assert.rejects(go({ env: { MV_NIPPO_COOKIE: cookie }, store: db, fetchImpl: a.f }), (e) => e.kind === 'auth' && !e.message.includes('refresh-seed'));
+  assert.equal(db.writes, 0); assert.equal(db.session.lock, 0); assert.equal(db.session.enc, '');
+  a.status = 0; a.down = 1; db.session.fail = 1;
+  assert.equal((await go({ env: { MV_NIPPO_COOKIE: cookie }, store: db, fetchImpl: a.f })).code, EXIT.ok); assert.ok(db.session.enc);
+  await assert.rejects(publicKey('other-ref', a.f, async () => {}), kind('config'));
+});
+test('ログインの保存先：画面から読めない専用の文書に、読んだ版のままのときだけ書く', async () => {
+  let doc = null, body, status = 'FAILED_PRECONDITION', bad = false;
+  const f = async (url, init) => {
+    if (init.method === 'POST') { body = JSON.parse(init.body); return bad ? reply({ error: { status } }, 409) : reply({ writeResults: [{ updateTime: 'T2' }] }); }
+    assert.ok(url.endsWith('/documents/syncPrivate/mvNippoSession')); return doc ? reply(doc) : reply({}, 404);
+  };
+  const s = createStoreWithToken('t', 'demo-project', { fetchImpl: f }).session;
+  assert.deepEqual(await s.read(), { enc: '', lock: 0, version: null });
+  assert.equal(await s.write({ enc: 'x', lock: 5 }, null), 'T2'); assert.deepEqual(body.writes[0].currentDocument, { exists: false });
+  doc = { fields: { enc: { stringValue: 'x' }, lock: { integerValue: '5' } }, updateTime: 'T2' }; assert.deepEqual(await s.read(), { enc: 'x', lock: 5, version: 'T2' });
+  await s.write({ enc: 'y', lock: 0 }, 'T2'); assert.deepEqual(body.writes[0].currentDocument, { updateTime: 'T2' });
+  bad = true; for (status of ['FAILED_PRECONDITION', 'ALREADY_EXISTS']) assert.equal(await s.write({ enc: 'y', lock: 0 }, 'T1'), false);
+  status = 'PERMISSION_DENIED'; await assert.rejects(s.write({ enc: 'y', lock: 0 }, 'T1'), kind('network'));
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.ok(!rules.includes('syncPrivate') && /match \/\{document=\*\*\} \{\s*allow read, write: if false;/.test(rules));
 });
