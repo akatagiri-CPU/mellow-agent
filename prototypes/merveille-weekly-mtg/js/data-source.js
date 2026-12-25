@@ -13,10 +13,11 @@
   // local.blank が true のときは「空から始めた」実運用：試作の新人・日報・目標は使わず、今日と週は端末の日付から決める
   let local = { added: {}, edits: {}, targets: {} };
   const blank = () => !!local.blank;
+  // 画面で削除した人（master.deleted に印がある人）は、試作データの人も追加した人も、どこにも出さない
   const merged = () => [
     ...(blank() ? [] : X.trainees.map((t) => Object.assign({}, t, (local.edits || {})[t.id] || {}))),
     ...Object.values(local.added || {}).map((t) => Object.assign({}, t, (local.edits || {})[t.id] || {})),
-  ];
+  ].filter((t) => !Object.hasOwn(local.deleted || {}, t.id));
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   /** その日を含む週の月曜 */
   const monday = (s) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };

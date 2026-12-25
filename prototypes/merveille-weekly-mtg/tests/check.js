@@ -1898,7 +1898,7 @@ async function weekReport(b, width) {
   ok('前の週を見るときは、その週までの日別だけで計算する。無い数字は0にしない', calc.past.join() === '13,10,' && calc.none.every((x) => x === null) && calc.over.includes('超えています'));
   // 廃止した取り込みと、左上の表示
   ok('日報の貼り付けと「日報を取り込む」が無い', !(await H.has('日報を取り込む')) && !(await H.has('日報から取り込む')) && (await pg.locator('#impta').count()) === 0);
-  ok('左上に「人を追加」「氏名紐付け」と連携状態', (await pg.locator('.side .addrow button').allInnerTexts()).join() === '人を追加,氏名紐付け' && (await pg.locator('#mvst').innerText()).includes('MV日報'));
+  ok('左上に「人を追加」「氏名紐付け」「人を削除」と連携状態', (await pg.locator('.side .addrow button').allInnerTexts()).join() === '人を追加,氏名紐付け,人を削除' && (await pg.locator('#mvst').innerText()).includes('MV日報'));
   // 上段
   ok('主要数値が8枚、1段の横並び', await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp')]; return a.length === 8 && a.every((e) => e.offsetTop === a[0].offsetTop); }) && (await pg.locator('.kp span').allInnerTexts()).join() === '稼働日数,獲得合計,月間生産性,訪問,総対面,主権対面,商談（内/外）,契約（内/外）');
   const rt = await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp small')].slice(6).map((e) => e.textContent.replace('率 ', '').split(' / ')), b = [...document.querySelectorAll('#mvp_act tbody tr')[2].cells].slice(4).map((e) => e.textContent); return [a.flat().join(), b.join()]; });
@@ -2208,6 +2208,79 @@ async function trendLabel(b, width) {
   ok('空から始めた実運用では、消した t04 が開き直し・保存のあとも戻らない', [p1, p2].every((y) => y.ds === 'z1,z2' && y.add === 'z1,z2' && !y.name));
   await H.go('#id=t04&tab=now'); ok('消した人のURLを開いても、その人は出ない', !(await H.text()).includes('土屋') && (await people()).add === 'z1,z2');
   await H.ctx.close();
+}
+
+/* 人を削除：複数選んで確認してからまとめて消す。試作データの人も追加した人も、開き直し・保存・同期のあとに戻らない */
+async function delPeopleT(b, width) {
+  const H = await open(b, width, `人を削除${width}`), { pg, ok } = H, K = 'merveille-weekly-mtg:v2', mobile = width < 500;
+  const M = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)).master, K), ids = () => pg.evaluate(() => window.MV.DataSource.trainees().map((t) => t.id).sort().join());
+  const openDl = async () => { await pg.locator('[data-a="delPpl"]').click(); await H.w(200); }, okB = '#delpplm [data-dla="ok"]';
+  await H.reset(); await H.w(400);
+  // 試作データの人（t04）を、管理終了にした人（t15）と一緒に消す
+  await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.master.ended.t15 = { reason: 'quit', end: '2026-12-01' }; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, K);
+  await pg.reload(); await H.w(400);
+  const btn = await pg.locator('.addrow .addt').evaluateAll((a) => a.map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left >= 0 && r.right <= innerWidth && r.width > 0 && e.scrollWidth <= e.clientWidth + 1]; }));
+  ok(`「追加・箱の整理」に「人を削除」が出て、はみ出さない（${btn.map((x) => x[0]).join('・')}）`, btn.some((x) => x[0] === '人を削除') && btn.every((x) => x[1]) && await H.noHScroll());
+  await openDl();
+  const n0 = (await ids()).split(',').length, d = await pg.evaluate(() => { const m = document.querySelector('#delpplm .mdl'), r = m.getBoundingClientRect(); return { n: m.querySelectorAll('[data-dl]').length, btns: m.querySelectorAll('.dll button').length, in: r.left >= 0 && r.right <= innerWidth && m.scrollWidth <= m.clientWidth, h: Math.min(...[...m.querySelectorAll('.dlr')].map((e) => e.getBoundingClientRect().height)), t: m.innerText }; });
+  ok(`全員がチェック欄つきで並び、行ごとの削除ボタンは無い（${d.n}名）`, d.n === n0 && d.btns === 0 && d.in && d.h >= 44 && d.t.includes('・管理終了'));
+  ok('選ぶまで削除ボタンは押せない', await pg.locator(okB).isDisabled());
+  await pg.locator('[data-dl="t04"]').check(); await pg.locator('[data-dl="t15"]').check();
+  ok('選んだ人数が出る', (await pg.innerText('#delpplm [role="status"]')) === '2名を選択中');
+  await pg.locator(okB).click(); await H.w(150);
+  ok('確認に人数と氏名が出る', (await pg.locator('.mdl h2').last().innerText()) === '2名を削除しますか' && (await pg.locator('.mdlist li').allInnerTexts()).join() === '土屋 莉子,' + (await pg.locator('[data-dl="t15"] + b').innerText()));
+  await pg.click('[data-m="no"]'); await H.w(150);
+  ok('「やめる」では消えず、選んだ状態に戻る', (await ids()).split(',').length === n0 && (await pg.locator('#delpplm [data-dl]:checked').count()) === 2 && !Object.keys((await M()).deleted || {}).length);
+  if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/dl_${width}.png` });
+  await pg.locator(okB).click(); await H.w(150); await pg.click('[data-m="ok"]'); await H.w(400);
+  const gone = async () => { const l = (await ids()).split(','); return l.length === n0 - 2 && !l.includes('t04') && !l.includes('t15') && !(await H.has('土屋')); };
+  ok('一覧から消え、削除の印が番号ごとに残る', await gone() && Object.keys((await M()).deleted).sort().join() === 't04,t15' && (await pg.locator('.modal').count()) === 0);
+  ok('管理終了の人数と一覧からも外れる', (await pg.locator('.side a[href="#ended"] span').textContent()) === '0名'); await H.go('#ended'); ok('管理終了の画面にも出ない', (await pg.locator('.mainc').innerText()).includes('0名') || !(await pg.locator('.mainc [data-tid="t15"]').count()));
+  await H.go('#targets'); ok('月間目標と基準の一覧にも出ない', !(await H.has('土屋')));
+  await H.go('#id=t04&tab=now'); ok('URLを直接開いても出ない', await gone() && !!(await pg.locator('.bh h1').count()));
+  await pg.reload(); await H.w(500); ok('開き直しても戻らない', await gone());
+  // 空になった箱を「箱を整理」で消す
+  const boxOf = await pg.evaluate(() => { const s = window.MV.app.state(), used = window.MV.DataSource.trainees().map((t) => t.dept); return s.master.opts.dept.filter((x) => !used.includes(x))[0]; });
+  await H.go('#id=t21&tab=info'); await pg.click('.osel [data-a="boxOrg"]'); await H.w(200);
+  const del = pg.locator(`#boxorgm [data-bx="del"][data-v="${boxOf}"]`); ok(`削除した人だけがいた箱（${boxOf}）は、箱を整理で削除できる`, !!boxOf && await del.isEnabled());
+  await del.click(); await H.w(300); ok('箱が消える', !(await pg.locator(`#boxorgm [data-bx="del"][data-v="${boxOf}"]`).count()) && !(await M()).opts.dept.includes(boxOf)); await pg.keyboard.press('Escape'); await H.w(150);
+  // 空から始めた実運用：追加した人として残った t04 だけを消し、ほかの人と blank・since・数値は変えない
+  await pg.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), cur = window.MV.DataSource.monday(window.MV.DataSource.realToday()), p = (id, name, dept) => ({ id, name, main: '片桐', dept, label: '' });
+    Object.assign(s.master, { blank: true, since: cur, deleted: {}, ended: {}, edits: {}, added: { t04: p('t04', '土屋 莉子', '見本テスト箱'), z1: p('z1', '見本 一郎', '見本課'), z2: p('z2', '見本 次郎', '見本課') }, metrics: { [`z1|${cur}`]: { wins: 2, prod: 0.4 }, [`t04|${cur}`]: { wins: 9, prod: 0.9 } }, targets: {}, mv: {}, mvQueue: [{ tid: 't04', at: 'x' }, { tid: 'z2', at: 'y' }], opts: { dept: ['見本課', '見本テスト箱'], label: [], main: ['片桐'] } });
+    addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s)));
+  }, K);
+  await pg.reload(); await H.w(500); const keep = (m) => JSON.stringify([m.blank, m.since, m.added.z1, m.added.z2, m.metrics, m.targets, m.people]), b0 = keep(await M());
+  await openDl(); await pg.locator('[data-dl="t04"]').check(); await pg.locator(okB).click(); await H.w(150); await pg.click('[data-m="ok"]'); await H.w(400);
+  const m1 = await M(); ok('実運用でも t04 だけが消え、ほかの人の登録・数値・開始日は変わらない', (await ids()) === 'z1,z2' && keep(m1) === b0 && m1.mvQueue.map((x) => x.tid).join() === 'z2');
+  await pg.reload(); await H.w(500); ok('実運用で開き直しても戻らない', (await ids()) === 'z1,z2' && !(await H.has('土屋')));
+  if (!mobile) { await pg.click('.side [data-a="boxOrg"]'); await H.w(200); const d2 = pg.locator('#boxorgm [data-bx="del"][data-v="見本テスト箱"]'); ok('テスト用の箱も空になり削除できる', await d2.isEnabled()); await d2.click(); await H.w(300); ok('テスト用の箱が一覧から消える', !(await M()).opts.dept.includes('見本テスト箱') && (await M()).opts.dept.includes('見本課')); await pg.keyboard.press('Escape'); }
+  await H.ctx.close();
+}
+/* 人を削除（共有）：削除前の画面を開いていた人の保存で戻らない。招待メンバーは使えない。初期データに戻すと削除の印も消える */
+async function delShared(b) {
+  const ok = okf('人を削除・共有'), { ctx, pg: pa } = await page(b, { user: 'akatagiri@mellow-jp.biz', tag: '人を削除・片桐' });
+  await pa.goto(`${ORIGIN}/index.html`); await pa.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/hara@example.com': { email: 'hara@example.com', name: '原' } })));
+  await pa.reload(); await pa.waitForTimeout(1200);
+  const { pg: ph } = await page(b, { ctx, user: 'hara@example.com', tag: '人を削除・原' }); await ph.goto(`${ORIGIN}/index.html`); await ph.waitForTimeout(1200);
+  const has = (p) => p.evaluate(() => window.MV.DataSource.trainees().some((t) => t.id === 't04')), mst = async () => JSON.parse((await fsGet(pa))['appState/main'].data).master;
+  ok('招待メンバーの画面には「人を削除」が出ない', !(await ph.locator('[data-a="delPpl"]').count()) && (await pa.locator('[data-a="delPpl"]').count()) === 1);
+  // 原が書いている途中に、片桐が削除する。原の保存は後から届く
+  await ph.fill('#memo textarea', '原の書きかけ');
+  await pa.click('[data-a="delPpl"]'); await pa.locator('[data-dl="t04"]').check(); await pa.click('#delpplm [data-dla="ok"]'); await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(1200);
+  ok('削除の印が共有データに入る', !!(await mst()).deleted.t04 && !(await has(pa)));
+  await ph.click('#memo [data-a="addCom"]'); await ph.waitForTimeout(1400);
+  const st = JSON.parse((await fsGet(pa))['appState/main'].data);
+  ok('書いている途中だった人が保存しても、削除した人は戻らず、書いた内容も残る', !!st.master.deleted.t04 && Object.values(st.com).some((c) => c.text === '原の書きかけ') && !(await has(pa)) && !(await has(ph)));
+  // 以前の画面が、削除の印の無い古い内容で丸ごと上書きした場合
+  await ph.evaluate(() => { const f = JSON.parse(localStorage.getItem('__fakefs')), s = JSON.parse(f['appState/main'].data); delete s.master.deleted; s.com.zz = { id: 'zz', tid: 't21', wk: '2026-12-14', text: '古い画面の保存', name: '原', at: '2026-12-18' }; window.__old = JSON.stringify(s); });
+  await ph.evaluate(async () => { const f = JSON.parse(localStorage.getItem('__fakefs')); f['appState/main'] = Object.assign({}, f['appState/main'], { data: window.__old }); localStorage.setItem('__fakefs', JSON.stringify(f)); });
+  await pa.waitForTimeout(1600); const s2 = JSON.parse((await fsGet(pa))['appState/main'].data);
+  ok('古い内容で上書きされても、開いている画面が削除の印を戻し、ほかの変更は残す', !!(s2.master.deleted || {}).t04 && !!s2.com.zz && !(await has(pa)));
+  await pa.reload(); await pa.waitForTimeout(1200); ok('同期と開き直しのあとも戻らない', !(await has(pa)));
+  await pa.evaluate(() => { location.hash = '#invites'; }); await pa.waitForTimeout(400); await pa.click('#datasec [data-a="reset"]'); await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(1400);
+  ok('「初期データに戻す」では、削除の印を持ち越さず、相手の画面もそろう', !Object.keys((await mst()).deleted || {}).length && await has(pa) && await has(ph));
+  await ctx.close();
 }
 
 /* 実績の見出し行で予定稼働日数を直接入れる・基準値の表示・左枠の「月間目標と基準」 */
@@ -2741,6 +2814,7 @@ async function t30(b, width) {
     await noOldNums(b, w);
     await trendBack(b, w);
     await trendLabel(b, w);
+    await delPeopleT(b, w);
     await planCard(b, w);
     await t22(b, w);
     await t24(b, w);
@@ -2766,6 +2840,7 @@ async function t30(b, width) {
   await t32login(b);
   for (const w of [1280, 390]) await t32(b, w);
   await t32csp(b);
+  await delShared(b);
   await labels(b);
   await migrate(b);
   await migrateV2(b);
