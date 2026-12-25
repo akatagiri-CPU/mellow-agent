@@ -84,6 +84,8 @@
     keep(M.added, byId);
     ['edits', 'nx', 'log'].forEach((f) => keep(M[f], okId));
     keep(M.ended, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['indep', 'transfer', 'quit', 'other'].includes(x.reason)) x.reason = 'other'; return true; });
+    if (M.deleted != null && !isObj(M.deleted)) M.deleted = {};
+    keep(M.deleted, (k, x) => okId(k) && isObj(x));
     keep(M.cls, (k, v) => okId(k) && ['focus', 'watch', 'normal'].includes(v));
     keep(M.targets, (k) => okKey(k, /^\d{4}-\d{2}$/));
     keep(M.metrics, (k, x) => { if (!okKey(k, /^\d{4}-\d{2}-\d{2}$/) || !isObj(x)) return false; if (x.month && !/^\d{4}-\d{2}$/.test(x.month)) delete x.month; return true; });
@@ -121,7 +123,8 @@
     ['prom', 'pres', 'wk', 'com', 'recBoxes'].forEach((k) => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
     if (!num(S.seq)) S.seq = 1000;
     // nx：来週の重点（新人ごと。外すまで続く）、tgdef：全員共通の月間目標（月ごと）、blank・since：空から始めた実運用とその開始日
-    S.master = Object.assign({ added: {}, edits: {}, targets: {}, targetManual: {}, tgdef: {}, people: [], pstd: { per: {} }, cls: {}, ended: {}, log: {}, nx: {} }, S.master || {});
+    // deleted：画面で削除した人の印（番号ごと）
+    S.master = Object.assign({ added: {}, edits: {}, deleted: {}, targets: {}, targetManual: {}, tgdef: {}, people: [], pstd: { per: {} }, cls: {}, ended: {}, log: {}, nx: {} }, S.master || {});
     DS.useLocal(S.master);
     clock();
     S.ui = Object.assign(uiDefault(), S.ui || {});
@@ -241,13 +244,26 @@
   const editing = () => { const a = document.activeElement; return !!(a && root.contains(a) && a.matches('input,textarea,select,[contenteditable]')); };
   function tryRemote() {
     if (!remoteWait || saveTimer || editing() || document.querySelector('.modal')) return;
-    const ui = S.ui;
+    const ui = S.ui, was = S;
     S = remoteWait; remoteWait = null; S.ui = ui;
     normalize();
     if (Store.adopt) Store.adopt(S);
+    if (carryDeleted(was, S)) save(); // 届いた内容から削除の印が抜けていたら、足して保存し直す
     render();
   }
-  function applyRemote(shared) { remoteWait = shared; tryRemote(); }
+  function applyRemote(shared) { carryDeleted(shared, S); remoteWait = shared; tryRemote(); }
+  /**
+   * 人の削除の印を引き継ぐ。共有データは後から保存した方が残るため、削除前の画面を開いていた人が保存しても、削除した人が戻らないようにする。
+   * 全消去や初期データへの戻しをまたいでは引き継がない（gen が変わる）。足した印があれば true
+   */
+  function carryDeleted(from, to) {
+    const a = from && from.master, b = to && to.master;
+    if (!isObj(a) || !isObj(b) || !isObj(a.deleted) || (a.gen || '') !== (b.gen || '')) return false;
+    const add = Object.keys(a.deleted).filter((k) => okId(k) && isObj(a.deleted[k]) && !(isObj(b.deleted) && Object.hasOwn(b.deleted, k)));
+    if (add.length) b.deleted = Object.assign({}, b.deleted, Object.fromEntries(add.map((k) => [k, a.deleted[k]])));
+    return add.length > 0;
+  }
+  const newGen = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   /* ---------- 値の出し入れ ---------- */
   function getP(path) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), S); }
@@ -594,7 +610,7 @@
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
-    const nEnd = Object.keys(S.master.ended).length, act = activeAt(w).length > 0;
+    const nEnd = DS.trainees().filter((t) => endOf(t.id)).length, act = activeAt(w).length > 0;
     // 絞り込みは共有している主担当の選択肢のうち、担当している人がいる人から作る（2人以上のとき）。来週の重点の人だけを見る「重点のみ」はいつでも出す
     const ms = optsOf('main').filter((x) => mains(w).includes(x)), f = mfOf(w);
     const fl = [['', '全員'], ...(ms.length >= 2 ? ms.map((m) => [m, m]) : []), [NXF, '重点のみ']];
@@ -610,7 +626,7 @@ ${mvStat()}
 ${act ? `<label class="sfind"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="sideq" maxlength="60" value="${esc(SN)}" placeholder="名前でさがす..." aria-label="名前でさがす" autocomplete="off"></label>
 <div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>
 ${sacc('filter', '絞り込み（区分・重点）', [lf && (ll.find(([k]) => k === lf) || [])[1], f && (fl.find(([k]) => k === f) || [])[1]].filter(Boolean).join('・'), lfil + filt)}` : ''}
-${sacc('add', '追加・箱の整理', '', `<div class="addrow"><button type="button" class="addt" data-a="addT">人を追加</button>${SES.owner ? '<button type="button" class="addt" data-a="mvMap">氏名紐付け</button>' : ''}</div>${act ? `<div class="boxrow"><button type="button" class="addt boxadd" data-a="gAdd">箱を追加</button><button type="button" class="addt boxorg" data-a="boxOrg">箱を整理</button></div>${GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}` : ''}`)}
+${sacc('add', '追加・箱の整理', '', `<div class="addrow"><button type="button" class="addt" data-a="addT">人を追加</button>${SES.owner ? '<button type="button" class="addt" data-a="mvMap">氏名紐付け</button>' : ''}${SES.owner && DS.trainees().length ? '<button type="button" class="addt" data-a="delPpl">人を削除</button>' : ''}</div>${act ? `<div class="boxrow"><button type="button" class="addt boxadd" data-a="gAdd">箱を追加</button><button type="button" class="addt boxorg" data-a="boxOrg">箱を整理</button></div>${GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}` : ''}`)}
 <div class="plist">${plistBody(w, g, cur, row, f, empty, lf)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav>
 ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`, '', `<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.owner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}</div>
@@ -972,6 +988,41 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
         boxDone(); return;
       }
     });
+  }
+
+  /* ---------- 人を削除（管理者だけ）：複数選んでまとめて消す ---------- */
+  function openDelPpl() {
+    if (!ownerOnly() || document.querySelector('.modal')) return;
+    const sel = new Set(), m = document.createElement('div');
+    m.className = 'modal'; m.id = 'delpplm';
+    const ppl = () => DS.trainees();
+    const rows = ppl().map((t) => `<li><label class="dlr"><input type="checkbox" data-dl="${esc(t.id)}"><b>${esc(t.name)}</b><span class="mut sm">${esc(t.dept || '箱は未設定')}${endOf(t.id) ? '・管理終了' : ''}</span></label></li>`).join('');
+    m.innerHTML = `<div class="mdl bxm" role="dialog" aria-modal="true" aria-labelledby="dlt"><div class="bxhd"><h2 id="dlt">人を削除</h2><button type="button" class="lnk" data-dla="close">閉じる</button></div><p class="mut sm bxlead">間違えて登録した人やテスト用の人を、一覧・集計・管理終了から外します。面談を終えた人は、削除ではなく「管理終了」を使ってください。</p><ul class="dll" aria-label="削除する人を選ぶ">${rows}</ul><div class="dlf"><span class="mut sm" role="status"></span><button type="button" class="btn danger" data-dla="ok" disabled>選んだ人を削除</button></div></div>`;
+    document.body.appendChild(m);
+    const onKey = (e) => { if (e.key === 'Escape' && document.querySelectorAll('.modal').length === 1) close(); };
+    const close = () => { document.removeEventListener('keydown', onKey); m.remove(); setTimeout(tryRemote, 0); };
+    document.addEventListener('keydown', onKey);
+    const draw = () => { m.querySelector('[role="status"]').textContent = sel.size ? `${sel.size}名を選択中` : '削除する人にチェックを入れてください'; m.querySelector('[data-dla="ok"]').disabled = !sel.size; };
+    draw();
+    m.addEventListener('change', (e) => { const id = e.target.dataset.dl; if (!id) return; if (e.target.checked) sel.add(id); else sel.delete(id); draw(); });
+    m.addEventListener('click', (e) => {
+      if (e.target === m) return close();
+      const b = e.target.closest('[data-dla]'); if (!b) return;
+      if (b.dataset.dla === 'close') return close();
+      const ts = ppl().filter((t) => sel.has(t.id)); if (!ts.length) return;
+      modal(`${ts.length}名を削除しますか`, `<ul class="mdlist">${ts.map((t) => `<li>${esc(t.name)}</li>`).join('')}</ul><span class="mdn">管理者全員の画面から消えます。この画面からは元に戻せません。MV日報のデータは変わりません。</span>`, '削除する', () => { close(); tryRemote(); delPeople(ts); }, 1); // 開いている間に届いた相手の変更を取り込んでから消す
+    });
+  }
+  function delPeople(ts) {
+    if (!ownerOnly()) return;
+    const at = nowTs(), ids = new Set(ts.map((t) => t.id)), D = Object.assign({}, S.master.deleted);
+    ids.forEach((id) => { D[id] = { at, by: ME }; });
+    S.master.deleted = D;
+    if (Array.isArray(S.master.mvQueue)) S.master.mvQueue = S.master.mvQueue.filter((x) => !ids.has(x.tid));
+    undoSnap = null; // 前の操作の「元に戻す」で、削除した人が戻らないようにする
+    if (ids.has(vtid)) setNav({});
+    DS.useLocal(S.master); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render();
+    toast(`${ts.length}名を削除しました。空になった箱は「箱を整理」で消せます`);
   }
 
   function topbar(tid, w) {
@@ -2174,6 +2225,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
     boxOrg(el) { openBoxOrg(el.dataset.k); },
+    delPpl() { openDelPpl(); },
     sideGroup(el) { S.ui.sideGroup = el.dataset.v === 'main' ? 'main' : 'dept'; save(); render(); },
     gRen(el) { const key = el.dataset.g, md = sgOf(), name = key.slice(md.length + 1); GREN = { key, md, name }; GADD = false; render(); const i = root.querySelector('.grin'); if (i) { i.focus(); i.select(); } },
     gAdd() { GADD = !GADD; GREN = null; render(); const i = document.getElementById('gaddn'); if (i) i.focus(); },
@@ -2438,7 +2490,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       // 主担当の候補は招待メンバーの表示名だけを引き継ぐ（試作の担当者名は持ち込まない）
       const ppl = [...new Set(IV.list.map((x) => String(x.name || '').trim()).filter(Boolean))];
       const nx = blankState(ppl);
-      Store.clear(); S = nx; S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
+      Store.clear(); S = nx; S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
       doSave(); if (Store.flush) Store.flush();
       nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
     },
@@ -2503,7 +2555,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
     reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
-    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
+    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
@@ -2654,7 +2706,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (Store.pending && Store.pending()) { e.preventDefault(); e.returnValue = ''; }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  if (Store.cloud) Store.onRemote = applyRemote;
+  if (Store.cloud) { Store.onRemote = applyRemote; Store.onPeek = (x) => { if (carryDeleted(x, S)) save(); }; }
 
   /* 録音データ：箱の表題・面談実施者・課・メモの変更（編集履歴を残す）、ファイルの選択とドラッグ */
   root.addEventListener('change', (e) => {

@@ -237,7 +237,7 @@
     const UIK = 'merveille-weekly-mtg:ui:' + email;
     // mine：画面が今持っている共有部分（最後に保存した内容か、取り込んだ相手の内容）。seen：最後に受け取った相手の内容
     let shared = null, mine = null, seen = null, wait = null, timer = null, inflight = 0, status = 'saved';
-    const on = { status: null, remote: null };
+    const on = { status: null, remote: null, peek: null };
     const setStatus = (s) => { status = s; if (on.status) on.status(s); };
     const busy = () => wait != null || !!timer || inflight > 0;
     let lastErr = '';
@@ -269,6 +269,7 @@
       get lastError() { return lastErr; },
       set onStatus(f) { on.status = f; },
       set onRemote(f) { on.remote = f; },
+      set onPeek(f) { on.peek = f; },
       load() {
         if (!shared) return null;
         let ui = null;
@@ -305,7 +306,7 @@
         if (first) { first = false; shared = j; mine = j; seen = j; resolve(store); return; }
         if (snap.metadata && snap.metadata.hasPendingWrites) return; // 自分の書き込みの反映
         if (!j || j === mine || j === seen) return;
-        if (busy()) return; // 自分の変更を送る途中は、自分の変更を優先する（後勝ち）
+        if (busy()) { if (on.peek) on.peek(JSON.parse(j)); return; } // 自分の変更を送る途中は、自分の変更を優先する（後勝ち）。人の削除だけは引き継ぐ
         seen = j; shared = j;
         if (on.remote) on.remote(JSON.parse(j), d.updatedBy || '');
       }, (e) => {

@@ -528,6 +528,14 @@ test('生産性：稼働があって獲得0件なら0.00。月末まで済んだ
   assert.ok(!('cum' in at(mid, '2026-11-09')));
 });
 
+test('削除した人：画面で削除の印を付けた人は取得も更新もせず、印と登録は変えない', async () => {
+  const s = state(); s.master.deleted = { a2: { at: '2026-12-17T06:00', by: '見本' } }; s.master.mvQueue = [{ tid: 'a2', at: 'x' }];
+  const db = mockStore(s), a = mockApi(), r = await go({ store: db, fetchImpl: a.f });
+  assert.deepEqual(r.results.map((x) => x.tid), ['a1']); assert.ok(!a.calls.some((c) => c.url.searchParams.get('personId') === 'p2'));
+  assert.deepEqual(db.doc.master.deleted, s.master.deleted); assert.ok(db.doc.master.added.a2 && !db.doc.master.mv['a2|2026-12']);
+  const n = a.calls.length; await go({ store: db, fetchImpl: a.f, env: { ...env, QUEUE_ONLY: '1' } }); assert.equal(a.calls.length, n); assert.deepEqual(db.doc.master.mvQueue, []);
+});
+
 /* ---------- ログインの自動更新（値はすべて架空） ---------- */
 const REF = 'sample-ref', NAME = `sb-${REF}-auth-token`;
 const jwt = (sec, id) => `h.${Buffer.from(JSON.stringify({ exp: Math.floor(NOW.getTime() / 1000) + sec, id })).toString('base64url')}.s`;

@@ -143,11 +143,11 @@ export function createApi({ headers, fetchImpl = fetch, wait = sleep }) {
 }
 
 /* ---------- 氏名の紐付け ---------- */
-/** 週次面談に登録されていて、管理終了ではない新人 */
+/** 週次面談に登録されていて、管理終了でも削除済みでもない新人 */
 export function traineesOf(state) {
   const M = isObj(state?.master) ? state.master : {};
   return Object.entries(M.added || {})
-    .filter(([id, t]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && isObj(t) && !(M.ended || {})[id])
+    .filter(([id, t]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && isObj(t) && !(M.ended || {})[id] && !(M.deleted || {})[id])
     .map(([id, t]) => ({ tid: id, name: String((M.edits || {})[id]?.name ?? t.name ?? '') }));
 }
 /** 画面の「氏名紐付け」（master.mvMap）を対応表に足す。同じ新人が両方にいるときは画面の内容を使う。どちらにも無い新人は氏名で自動照合する */
