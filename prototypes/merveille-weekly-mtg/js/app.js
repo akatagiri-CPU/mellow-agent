@@ -515,8 +515,7 @@
   /** 推移に出す週：生産性か獲得件数がある最初の週から、見ている週まで。途中の空の週も、空のまま並べる */
   const weeksOf = (tid, upto) => { const ws = WEEKS.filter((w) => w <= upto), i = ws.findIndex((w) => { const m = met(tid, w) || {}; return num(m.prod) || num(m.wins); }); return i < 0 ? [] : ws.slice(i); };
   const NOSTD = '基準未設定（月間目標と基準で予定稼働日数を入力）';
-  function trendText(tid, w, ws) {
-    const v = ws.map((x) => (met(tid, x) || {}).prod).filter(num);
+  function trendText(tid, w, v) {
     const std = stdOf(tid, w);
     if (v.length < 2) return '推移を出すには2週分の数字が必要です';
     if (std != null && v.every((y) => y >= std)) return `${v.length}週とも基準を上回っています`;
@@ -587,11 +586,11 @@
   function sidebar(w, cur) {
     const g = groups(w);
     // 今週の状態：問題なし（報告なし）で完了、または面談を確定した人は、一覧でも済んだことが分かるようにする
-    const stOf = (tid) => { const r = rec(tid, w); return r.quiet ? ['q', '問題なし'] : r.done ? ['d', '確定済'] : null; };
-    // 1人ずつのカード（2行）：区分の点・氏名・差、区分ラベル・進み具合と次にやること・期限。左枠を広げると、次にやることと期限を詳しく出す
+    const stOf = (tid) => { const r = rec(tid, w); return r.quiet ? ['q', '問題なし'] : r.done ? ['d', '確定済'] : null; }; // 確定した人は、カードでは2行目の「済」だけにする（人を選ぶ欄には出す）
+    // 1人ずつのカード（2行）：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）・確認の進み具合・未確定か済。次にやることと面談日の残りは右の画面に出す
     const row = (x) => {
-      const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), mn = mainOf(x.t), who = `主担当 ${mn ? `<span class="mn">${esc(mn)}</span>` : '未設定'}`;
-      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　${g5.side}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st ? `<span class="fk ${st[0]}">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${lblTag(x.t)}<span class="pl3"><span class="pn5">${g5.done}/5</span> <span class="nxs">${esc(g5.short)}</span><span class="nxl">${esc(g5.side)}（${who}）</span></span><span class="pdue ${du.cls}">${du.cls === 'ok' ? '' : `<span class="pdd">${md(du.d)}</span> `}<span class="pdl">${esc(du.side)}</span></span></span></a>`;
+      const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), mn = mainOf(x.t);
+      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st && st[0] === 'q' ? `<span class="fk q">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${labelOf(x.t) ? lblTag(x.t) : ''}${st ? '' : `<span class="pn5">確認 ${g5.done}/5</span>`}<span class="pdue${st ? ' ok' : ''}">${st ? '済' : '未確定'}</span></span></a>`;
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
@@ -1001,9 +1000,9 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   /** 面談の期限：その週の面談日（木曜）。完了・あとN日・今日まで・N日超過 */
   function dueOf(t, w) {
     const r = rec(t.id, w), d = mtgOf(w), n = Math.round((pd(d) - pd(TODAY)) / 864e5);
-    if (r.done || r.quiet) return { d, txt: mdw(d), left: '完了', side: '完了', cls: 'ok' };
+    if (r.done || r.quiet) return { d, txt: mdw(d), left: '完了', cls: 'ok' };
     const left = n > 0 ? 'あと' + n + '日' : n === 0 ? '今日まで' : (-n) + '日超過';
-    return { d, txt: mdw(d), left, side: n < 0 ? left : left, cls: n < 0 ? 'late' : n <= 1 ? 'soon' : '' };
+    return { d, txt: mdw(d), left, cls: n < 0 ? 'late' : n <= 1 ? 'soon' : '' };
   }
   function stepsOf(t, w) {
     const tid = t.id, m = metP(tid, w) || {}, r = rec(tid, w), base = 'wk.' + tid + '|' + w, lt = light(tid, w);
@@ -1047,12 +1046,12 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   /** 一覧と見出しで使う要約：完了数、次にやること */
   function guideOf(t, w) {
     const r = rec(t.id, w), st = stepsOf(t, w), done = st.filter((x) => x.done).length, nx = st.filter((x) => !x.done).sort((a, b) => (a.wait ? 1 : 0) - (b.wait ? 1 : 0)); // 反映待ちは自分で進められないので最後に回す
-    let side; const short = r.done || r.quiet ? '確認完了' : '次：' + (nx.length ? { num: '実績', last: '約束判定', ana: '課題', refl: '振り返り', prom: '約束' }[nx[0].k] : '確定');
+    let side;
     if (r.quiet) side = '今週は問題なしで完了しています';
     else if (r.done) side = '今週の確認は完了しています';
     else if (!nx.length) side = '次：面談を確定する';
     else side = '次：' + nx[0].side;
-    return { st, done, nx, side, short };
+    return { st, done, nx, side };
   }
   const STL = { ok: '完了', mid: '進行中', no: 'まだ' };
   /** 今週の次の一手（いま何をするか1つ）と、5項目の確認リスト */
@@ -1088,7 +1087,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const f = root.querySelector('.foot');
     if (f) { root.querySelector('#fblk')?.remove(); const nb = mk(footer(t, w)).querySelector('#fblk'); if (nb) f.before(nb); }
     const c = root.querySelector('.plist .pp[data-tid="' + t.id + '"]');
-    if (c) { const g5 = guideOf(t, w); const put = (q, v) => { const e = c.querySelector(q); if (e) e.textContent = v; }; put('.pn5', g5.done + '/5'); put('.nxs', g5.short); put('.nxl', g5.side + '（主担当 ' + (mainOf(t) || '未設定') + '）'); }
+    if (c) { const g5 = guideOf(t, w); const put = (q, v) => { const e = c.querySelector(q); if (e) e.textContent = v; }; put('.pn5', '確認 ' + g5.done + '/5'); }
   }
   // 次の一手やカードを押している途中は描き直さない（押した場所が消えて押せなくなるのを防ぐ）
   let gHold = false;
@@ -1618,7 +1617,7 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
     const c = r.cls || clsOf(t.id, sel).c;
     return `<div class="past"><div class="wl"><h6>週を選ぶ</h6>${list}</div><div class="wd">
 <div class="sh"><h2>${md(sel)}の週</h2>${r.done ? `<span class="chip">${md(r.done)} 確定</span>` : '<span class="chip">未確定</span>'}</div>
-<div class="stats"><div><span>生産性</span><b>${num(m.prod) ? m.prod.toFixed(2) : '未入力'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) || num(m.solo) || num(m.assist) ? `<div><span>今週の出勤日数</span><b>${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</b><small class="mut">今週ベース</small></div>` : ''}${num(m.winDays) ? `<div><span>獲得日率（今週）</span><b>${num(m.wkWorked) && m.wkWorked ? (int(m.winDays) / int(m.wkWorked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</small></div>` : ''}${soloOf(m) != null || assistOver(m) ? `<div><span>単独</span><b>${soloOf(m) != null ? `${soloOf(m)}件` : '未算出'}</b>${assistOver(m) ? '<small class="mut">上司サポートが超過</small>' : soloOf(m) != null && num(m.wkWorked) && m.wkWorked ? `<small class="mut">単独生産性 ${(soloOf(m) / int(m.wkWorked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>上司サポートあり</span><b>${int(m.assist)}件</b>${num(m.wkWorked) && m.wkWorked ? `<small class="mut">サポートあり生産性 ${(int(m.assist) / int(m.wkWorked)).toFixed(2)}</small>` : ''}${(soloOf(m) != null && (int(m.assist) > soloOf(m) || (soloOf(m) === 0 && int(m.assist) > 0))) ? '<small class="dep">サポート依存に注意</small>' : ''}</div>` : ''}</div>
+<div class="stats"><div><span>生産性</span><b>${num(prodOf(t, sel).y) ? prodOf(t, sel).y.toFixed(2) : '未算出'}</b></div><div><span>獲得件数</span><b>${num(m.wins) ? int(m.wins) + '件' : '未入力'}</b></div><div><span>区分</span><b>${CLS[c]}</b></div>${num(m.winDays) || num(m.solo) || num(m.assist) ? `<div><span>今週の出勤日数</span><b>${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</b><small class="mut">今週ベース</small></div>` : ''}${num(m.winDays) ? `<div><span>獲得日率（今週）</span><b>${num(m.wkWorked) && m.wkWorked ? (int(m.winDays) / int(m.wkWorked)).toFixed(2) : '未算出'}</b><small class="mut">${int(m.winDays)}日 / ${num(m.wkWorked) ? int(m.wkWorked) + '日' : '未入力'}</small></div>` : ''}${soloOf(m) != null || assistOver(m) ? `<div><span>単独</span><b>${soloOf(m) != null ? `${soloOf(m)}件` : '未算出'}</b>${assistOver(m) ? '<small class="mut">上司サポートが超過</small>' : soloOf(m) != null && num(m.wkWorked) && m.wkWorked ? `<small class="mut">単独生産性 ${(soloOf(m) / int(m.wkWorked)).toFixed(2)}</small>` : ''}</div>` : ''}${num(m.assist) ? `<div><span>上司サポートあり</span><b>${int(m.assist)}件</b>${num(m.wkWorked) && m.wkWorked ? `<small class="mut">サポートあり生産性 ${(int(m.assist) / int(m.wkWorked)).toFixed(2)}</small>` : ''}${(soloOf(m) != null && (int(m.assist) > soloOf(m) || (soloOf(m) === 0 && int(m.assist) > 0))) ? '<small class="dep">サポート依存に注意</small>' : ''}</div>` : ''}</div>
 <section class="sec"><div class="sh"><h3>この週の一番の課題</h3></div>${r.issue ? `<p class="issue ro">${esc(r.issue)}</p>` : '<p class="empty-note">この週の一番の課題は書かれていません。</p>'}</section>
 ${r.pre || String(r.mtgMemo || '').trim() ? anaSec(t, sel, { ro: 1, noHead: 1 }).replace('<section class="sec" id="anasec">', '<section class="sec" id="anasec"><div class="sh"><h3>この週の分析</h3><span class="mut sm">教育担当者から見た課題・解決策</span></div>') : ''}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
@@ -1629,6 +1628,18 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
   }
 
   /* ---------- 推移 ---------- */
+  /**
+   * その週の生産性。週の記録に無いときは、日別の記録から実績のカードと同じ式（累計の獲得 ÷ 累計の稼働日数）で出す。
+   * { y: 値か null, note: 値の補足, why: 出せない理由 }
+   */
+  function prodOf(t, w) {
+    const m = met(t.id, w);
+    if (!m) return { y: null, why: '日報の記録なし' };
+    if (num(m.prod)) return { y: m.prod };
+    const o = mvCalc(t, w);
+    if (num(o.prod)) return { y: o.prod, note: o.days.some((r) => r.work > 0 && !num(r.wins)) ? '獲得件数が空の稼働日あり' : '' };
+    return { y: null, why: o.work === 0 ? '稼働が0日' : !num(o.work) ? '稼働日数が未入力' : '獲得件数が未入力' };
+  }
   function tabTrend(t, w) {
     const all = weeksOf(t.id, w);
     const ws = S.ui.range === '4' ? all.slice(-4) : S.ui.range === '8' ? all.slice(-8) : all;
@@ -1637,7 +1648,7 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     if (!ws.length) return `<div class="pad"><p class="empty-note">日報の数字がまだありません。</p></div>`;
     // 生産性の折れ線
     const W0 = 1000, H0 = 190, L = 48, R = 40;
-    const pv = ws.map((x) => (met(t.id, x) || {}).prod);
+    const po = ws.map((x) => prodOf(t, x)), pv = po.map((x) => x.y);
     const vs = pv.filter(num).concat(std != null ? [std] : []);
     const lo = vs.length ? Math.max(0, Math.min(...vs) - 0.06) : 0, hi = vs.length ? Math.max(...vs) + 0.06 : 1;
     const every = (n) => { const s = Math.ceil(ws.length / n); return (i) => (ws.length - 1 - i) % s === 0; }, xl1 = every(16), xl2 = every(12); // 週が多いときは日付を間引く（右端の週は必ず出す）
@@ -1648,13 +1659,26 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     const segs = pts.reduce((a, p) => { const g = a[a.length - 1]; if (g && g[g.length - 1][4] === p[4] - 1) g.push(p); else a.push([p]); return a; }, []);
     const path = (g) => g.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
     const line = segs.map(path).join(''), area = segs.map((g) => path(g) + `L${g[g.length - 1][0].toFixed(1)} 150L${g[0][0].toFixed(1)} 150Z`).join('');
-    const svg1 = `<svg class="lc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="生産性の推移">${area ? `<path class="ar" d="${area}"/>` : ''}${std != null ? `<line class="sd" x1="${L}" x2="${W0 - R}" y1="${Y(std).toFixed(1)}" y2="${Y(std).toFixed(1)}"/><text class="sdl" x="${W0 - R}" y="${(Y(std) - 6).toFixed(1)}" text-anchor="end">基準 ${std.toFixed(2)}</text>` : ''}<path class="ln" d="${line}"/>${pts.map((p, i) => `<g class="pt"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}"${i === pts.length - 1 ? ' class="last"' : ''}/><text x="${p[0].toFixed(1)}" y="${(p[1] - 12).toFixed(1)}" text-anchor="middle"${i === pts.length - 1 ? ' class="b"' : ''}>${p[2].toFixed(2)}</text><title>${md(p[3])}の週 生産性 ${p[2].toFixed(2)}</title></g>`).join('')}${ws.map((x, i) => (xl1(i) ? `<text class="xl" x="${X(i).toFixed(1)}" y="180" text-anchor="middle">${md(x)}</text>` : '')).join('')}</svg>`;
+    // 値の文字：点の上を基本に、基準の点線や前後の折れ線と重なるときは点の下に出す
+    const lineY = (i, x) => { const g = segs.find((q) => q.some((p) => p[4] === i)), k = g.findIndex((p) => p[4] === i), q = g[x < g[k][0] ? k - 1 : k + 1]; return q ? g[k][1] + ((q[1] - g[k][1]) * (x - g[k][0])) / (q[0] - g[k][0]) : null; };
+    const lab = pts.map((p) => {
+      const bad = (c) => (std != null && Math.abs(Y(std) - c) < 9 ? 2 : 0) + [-14, 14].filter((d) => { const y = lineY(p[4], p[0] + d); return y != null && Math.abs(y - c) < 9; }).length;
+      return p[1] + 28 < 164 && bad(p[1] + 18) < bad(p[1] - 16) ? p[1] + 22 : p[1] - 12;
+    });
+    // 基準の文字：値の文字と点に重ならない場所（右端の上、右端の下、左端の上、左端の下の順）に置く
+    const SB = 78, sl = std == null ? null : [[1, -6], [1, 15], [0, -6], [0, 15]].map(([end, d]) => {
+      const y = Y(std) + d, x1 = end ? W0 - R - SB : L, hit = pts.filter((p, i) => p[0] + 18 > x1 && p[0] - 18 < x1 + SB && (Math.abs(lab[i] - y) < 14 || Math.abs(p[1] - (y - 4)) < 11)).length;
+      return { end, y, hit };
+    }).reduce((a, c) => (c.hit < a.hit ? c : a));
+    const none = po.map((x, i) => [x, i]).filter(([x]) => x.y == null), part = po.map((x, i) => [x, i]).filter(([x]) => x.note);
+    const svg1 = `<svg class="lc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="生産性の推移">${area ? `<path class="ar" d="${area}"/>` : ''}${std != null ? `<line class="sd" x1="${L}" x2="${W0 - R}" y1="${Y(std).toFixed(1)}" y2="${Y(std).toFixed(1)}"/>` : ''}<path class="ln" d="${line}"/>${sl ? `<text class="sdl" x="${sl.end ? W0 - R : L}" y="${sl.y.toFixed(1)}" text-anchor="${sl.end ? 'end' : 'start'}">基準 ${std.toFixed(2)}</text>` : ''}${pts.map((p, i) => `<g class="pt"><circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${i === pts.length - 1 ? 5 : 3.5}"${i === pts.length - 1 ? ' class="last"' : ''}/><text x="${p[0].toFixed(1)}" y="${lab[i].toFixed(1)}" text-anchor="middle"${i === pts.length - 1 ? ' class="b"' : ''}>${p[2].toFixed(2)}</text><title>${md(p[3])}の週 生産性 ${p[2].toFixed(2)}${po[p[4]].note ? `（${po[p[4]].note}）` : ''}</title></g>`).join('')}${none.map(([x, i]) => `<text class="nap" x="${X(i).toFixed(1)}" y="146" text-anchor="middle">未算出<title>${md(ws[i])}の週 ${x.why}</title></text>`).join('')}${ws.map((x, i) => (xl1(i) ? `<text class="xl" x="${X(i).toFixed(1)}" y="180" text-anchor="middle">${md(x)}</text>` : '')).join('')}</svg>`;
+    const why = [none.length ? `未算出の週：${none.map(([x, i]) => `${md(ws[i])}（${x.why}）`).join('、')}` : '', part.length ? `獲得件数が空の稼働日がある週：${part.map(([, i]) => md(ws[i])).join('、')}（入っている日の合計で計算）` : ''].filter(Boolean).map((x) => `<p class="mut sm nwhy">${x}</p>`).join('');
     // 下がった週と、その後の流れ
     let cap = std != null ? `点線は${mLabel(monthOf(w))}の基準 ${std.toFixed(2)}。` : `${NOSTD}　`;
     const last = segs[segs.length - 1] || [], v = last.map((p) => p[2]); // 空の週をまたいで「続けて」とは数えない
     let up = 0; for (let i = v.length - 1; i > 0 && v[i] > v[i - 1]; i--) up++;
     const dip = v.length - 1 - up;
-    cap += up >= 2 && dip > 0 ? `${md(last[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(t.id, w, last.map((p) => p[3]));
+    cap += up >= 2 && dip > 0 ? `${md(last[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(t.id, w, v);
     // 週ごとの獲得件数
     const wv = ws.map((x) => { const y = (met(t.id, x) || {}).wins; return num(y) ? int(y) : null; });
     const paceOf = (x) => { const g = tgOf(t.id, x); return num(g) ? int(int(g) / 4) : null; };
@@ -1669,7 +1693,7 @@ ${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h
     const pws = ws.filter((x) => x < w && promsOf(t.id, x).length);
     const ach = pws.map((x) => `<div class="ar2"><b>${md(x)}の週</b><span class="dots lg">${promsOf(t.id, x).map((p) => { const r = resOf(p); return `<i class="dot ${r ? r.v : 'none'}" title="${esc(p.what)}：${r ? EXEC[r.v] : '未入力'}"></i>`; }).join('')}</span></div>`).join('');
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
-<div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}</div>
+<div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}${why}</div>
 <div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${mos.length ? `週の目安（月間目標 ÷ 4）：${mos.map(([m, g]) => `${mLabel(m)} ${int(int(g) / 4)}件（目標${int(g)}件）`).join('、')}` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
 <div class="card"><h3>約束の達成</h3><p class="mut sm">緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>${ach || '<p class="empty-note">この期間の約束はありません。</p>'}</div></div></div>${monthCal(t, w)}`;
   }

@@ -60,7 +60,10 @@ jobs:
 
       - name: MV日報を集計して週次面談に反映
         env:
+          # Cookie は最初のログインとしてだけ使い、以後は実行のたびにログインを更新して Firestore に暗号化して置く（scripts/mv-session.mjs）
           MV_NIPPO_COOKIE: ${{ secrets.MV_NIPPO_COOKIE }}
+          # 公開用のキー（任意）。空なら MV日報のログイン画面から読む
+          MV_NIPPO_SUPABASE_KEY: ${{ vars.MV_NIPPO_SUPABASE_KEY }}
           MV_NIPPO_AUTH_TOKEN: ${{ secrets.MV_NIPPO_AUTH_TOKEN }}
           FIREBASE_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
           FIREBASE_PROJECT_ID: merveille-weekly-mtg
