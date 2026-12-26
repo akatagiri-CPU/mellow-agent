@@ -1100,7 +1100,7 @@ async function t24(b, width) {
   await H.go('#id=t22&tab=now');
   // 3) 初めてでも迷わない：今週の次の一手
   const meta = await pg.locator('#hero .hmeta').innerText();
-  ok('今週の次の一手：確認 X/5 完了・担当・面談日（木曜・曜日つき・あとN日など）が出る', /確認 \d\/5 完了/.test(meta) && meta.includes('担当 原') && new RegExp('面談日 \\d{1,2}/\\d{1,2}\\(' + WD.slice(1, -1).split('').join('|').replace(/^/, '(?:').replace(/$/, ')') + '\\)・(あと\\d+日|今日まで|\\d+日超過)').test(meta.replace(/\s+/g, ' ')));
+  ok('今週の次の一手：入力完了 X/5（○○%）・担当・面談日（木曜・曜日つき・あとN日など）が出る', /入力完了 \d\/5（\d+%）/.test(meta) && meta.includes('担当 原') && new RegExp('面談日 \\d{1,2}/\\d{1,2}\\(' + WD.slice(1, -1).split('').join('|').replace(/^/, '(?:').replace(/$/, ')') + '\\)・(あと\\d+日|今日まで|\\d+日超過)').test(meta.replace(/\s+/g, ' ')));
   ok('次の一手は1行の行動と「その次：」と青いボタン1つ', (await pg.locator('#htitle').innerText()).startsWith('先週の約束の結果を聞き、○か×を選ぶ（未判定1件）') && (await pg.locator('#hero .hnext').innerText()).startsWith('その次：') && (await pg.locator('#hero .hact .btn').count()) === 1 && (await pg.locator('#hero .hact .btn').innerText()) === '先週の約束を開く');
   ok('次の一手は実績より上にある', await pg.evaluate(() => document.querySelector('#hero').getBoundingClientRect().top < document.querySelector('#mvsec').getBoundingClientRect().top));
   // 2) 完了条件の見やすさ：5項目すべてに、何で完了か・いま何が足りないか
@@ -1131,7 +1131,7 @@ async function t24(b, width) {
   await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
   ok('振り返りが空のままでは確定できず、振り返りの欄へ移る', (await pg.locator('#toast').innerText()).includes('教育担当者の振り返り') && (await pg.locator('.okd').count()) === 0 && (await act()).refl);
   for (const k of ['chg', 'lack', 'next']) { await pg.locator('[data-b="wk.t22|2026-12-14.refl.' + k + '"]').click(); await pg.keyboard.type('同行の回数を週2回に増やした'); await H.blur(); }
-  ok('振り返りを書くと5項目がそろい、次の一手は「確定の欄へ進む」になる', (await pg.locator('#hero .gpill').innerText()) === '確認 5/5 完了' && (await pg.locator('#hero .hact .btn').innerText()) === '確定の欄へ進む' && (await pg.locator('#fblk').count()) === 0);
+  ok('振り返りを書くと5項目がそろい、次の一手は「確定の欄へ進む」になる', (await pg.locator('#hero .gpill').innerText()) === '入力完了 5/5（100%）' && (await pg.locator('#hero .hact .btn').innerText()) === '確定の欄へ進む' && (await pg.locator('#fblk').count()) === 0);
   await pg.locator('.foot [data-a="confirm"]').click(); await H.w(300);
   ok('5項目がそろえば確定でき、次の一手は「確定しています」になる', (await pg.locator('.okd').count()) === 1 && (await pg.locator('#htitle').innerText()).startsWith('この週の面談は確定しています'));
   // 問題なしで完了：先週の約束に未判定があれば、件数を出して確かめる
@@ -1172,7 +1172,7 @@ async function t24(b, width) {
   // 左のカード
   if (!mobile) {
     const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => { const t = (q) => (a.querySelector(q) || {}).textContent || ''; return { lbl: t('.lbl'), dot: !!a.querySelector('.pl1 .dot'), n: t('.pn5'), l2: a.querySelector('.pl2').innerText.replace(/\s+/g, ' ').trim(), due: t('.pdue'), late: !!a.querySelector('.pdue.late,.pdue.soon'), h: a.getBoundingClientRect().height, gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height }; }));
-    ok('左のカード：2行で、2行目は区分ラベル（設定した人だけ）と「確認 X/5」だけ、済んだ人は「済」だけ。「未確定」・次にやること・超過は出さない', cards.length >= 4 && cards.every((c) => c.dot && c.h <= 56 && !c.late && c.lbl !== '未設定' && (c.due === '済' ? c.n === '' : /^確認 \d\/5$/.test(c.n) && c.due === '') && c.l2 === [c.lbl, c.n, c.due].filter(Boolean).join(' ')) && !/未確定|次：|超過|あと\d/.test(await pg.locator('.plist').innerText()));
+    ok('左のカード：2行で、2行目は区分ラベル（設定した人だけ）と「入力 X/5（○○%）」だけ、済んだ人は「済」だけ。「未確定」・次にやること・超過は出さない', cards.length >= 4 && cards.every((c) => c.dot && c.h <= 56 && !c.late && c.lbl !== '未設定' && (c.due === '済' ? c.n === '' : /^入力 \d\/5（\d+%）$/.test(c.n) && c.due === '') && c.l2 === [c.lbl, c.n, c.due].filter(Boolean).join(' ')) && !/未確定|次：|超過|あと\d/.test(await pg.locator('.plist').innerText()));
     ok('左のカードの差（未算出を含む）は折り返さない', cards.every((c) => c.gp === 'nowrap' && c.gph < 24));
     await pg.fill('#srchq', '河村'); await H.w(200);
     const vis = await pg.locator('.plist .pp:not([hidden])').count();
@@ -1206,7 +1206,7 @@ async function t25(b, width) {
   if (!mobile) {
     ok('上の週の切り替えに「面談日 12/17(木)」が出る（週の見出しはそのまま）', (await txt('.appbar .wmtg')) === '面談日 12/17(木)' && (await txt('.wsw b')) === '12/14(月) の週');
     const dues = await pg.locator('.plist .pp').evaluateAll((a) => a.map((e) => [e.classList.contains('fin'), [...e.querySelectorAll('.pdue')].map((x) => x.textContent).join(), !!e.querySelector('.pn5')]));
-    ok(`左のカードは、未完了なら「確認」だけ、完了なら「済」だけ（${dues.length}名）`, dues.length >= 4 && dues.every(([fin, d, n]) => (fin ? d === '済' && !n : d === '' && n)));
+    ok(`左のカードは、未完了なら「入力」だけ、完了なら「済」だけ（${dues.length}名）`, dues.length >= 4 && dues.every(([fin, d, n]) => (fin ? d === '済' && !n : d === '' && n)));
     await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await wt(300);
     ok(`前の週に切り替えると面談日は12/10(木)（${await txt('.appbar .wmtg')}）`, (await txt('.appbar .wmtg')) === '面談日 12/10(木)');
     await pg.locator('[data-a="week"][data-d="1"]').first().click(); await wt(300);
@@ -2283,6 +2283,43 @@ async function delShared(b) {
   await ctx.close();
 }
 
+/* 入力の進み具合：完了数と％、未完了の項目をすべて上の帯に出す。押すとその欄へ移り、書くとその場で減る */
+async function inputProg(b, width) {
+  const H = await open(b, width, `入力の進み具合${width}`), { pg, ok } = H, mobile = width < 500; await H.reset();
+  const look = () => pg.evaluate(() => {
+    const t = (e) => (e ? e.textContent : ''), g = document.getElementById('guide'), c = document.querySelector('.plist .pp.on'), done = [...g.querySelectorAll('#gchk .gr')].filter((r) => r.querySelector('.gst').textContent === '完了').length;
+    const left = [...g.querySelectorAll('#gchk .gr')].filter((r) => r.querySelector('.gst').textContent !== '完了').map((r) => r.querySelector('.gnm').lastChild.textContent);
+    return { done, left, pill: t(g.querySelector('.gline .gpill')), gl1: t(g.querySelector('.gl1')), chips: [...g.querySelectorAll('.gmc')].map(t), btn: t(g.querySelector('.gline .gl2')), sum: t(g.querySelector('summary')).trim(), h: t(g.querySelector('.gch')), pn: t(c && c.querySelector('.pn5')), pok: !!(c && c.querySelector('.pn5.ok')), title: c ? c.title : '', due: t(c && c.querySelector('.pdue')) };
+  });
+  const p5 = (n) => `${n}/5（${n * 20}%）`, W = '2026-12-14';
+  const same = (v) => v.pill === `入力完了 ${p5(v.done)}` && v.gl1 === `未完了（${v.left.length}項目）` && v.chips.join() === v.left.join() && v.h.includes(`入力完了 ${p5(v.done)}　押すとその欄へ移ります`) && (mobile || (v.pn === `入力 ${p5(v.done)}` && !v.pok && v.title.endsWith(`　未完了：${v.left.join('・')}`)));
+  await H.go('#id=t22&tab=now'); let v = await look(); const n0 = v.done;
+  ok(`上の帯に完了数と％、未完了の全項目が出る（${v.pill}／${v.chips.join('・')}）`, v.chips.length > 1 && same(v) && !v.btn);
+  ok('折りたたみの見出しは「入力項目の内訳を見る」と「今週の入力項目」', v.sum === '入力項目の内訳を見る' && v.h.startsWith('今週の入力項目'));
+  ok('以前の「確認 X/5」「次：」は残っていない', !/確認 \d\/5|確認項目|次：/.test(await pg.locator('.gline').innerText() + v.sum + v.h + (mobile ? '' : await pg.locator('.plist').innerText())));
+  ok('未完了の項目は枠の中で折り返し、文字が切れない', await H.noHScroll() && await pg.evaluate((m) => { const r = document.querySelector('.gline').getBoundingClientRect(); return [...document.querySelectorAll('.gmc')].every((e) => { const x = e.getBoundingClientRect(); return x.left >= r.left - 1 && x.right <= r.right + 1 && x.height >= (m ? 40 : 30) && e.scrollWidth <= e.clientWidth + 1; }); }, mobile));
+  if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/ip_${width}.png` });
+  await pg.locator('.gmc', { hasText: '教育担当者の振り返り' }).click(); await H.w(900);
+  ok('項目を押すと、その欄の最初の空欄に入る', await pg.evaluate(() => !!document.activeElement.closest('#reflsec, [data-b*=".refl."]') || /\.refl\./.test(document.activeElement.dataset.b || '')));
+  for (const k of ['chg', 'lack', 'next']) { await pg.locator(`[data-b="wk.t22|${W}.refl.${k}"]`).click(); await pg.keyboard.type('見本の記入'); await H.blur(); }
+  await H.w(300); v = await look(); ok('書くと、その場で完了数・％・未完了の項目が変わる', v.done > n0 && !v.chips.includes('教育担当者の振り返り') && same(v));
+  // 残りを入れて5項目そろえる
+  await pg.locator('#lastsec .rr', { has: pg.locator('.rseg') }).first().locator('.rseg button', { hasText: '○ できた' }).click(); await H.w(300); v = await look();
+  ok('5項目そろうと「全5項目の入力が完了しました」と「確定の欄へ進む」になる', v.done === 5 && v.gl1 === '全5項目の入力が完了しました' && v.btn === '確定の欄へ進む' && !v.chips.length && v.pill === `入力完了 ${p5(5)}` && (mobile || (v.pn === `入力 ${p5(5)}` && v.pok && !v.title.includes('未完了'))));
+  if (!mobile) {
+    const fit = () => pg.evaluate(() => [...document.querySelectorAll('.plist .pp .pl2')].every((l) => { const r = l.getBoundingClientRect(), k = [...l.children].map((e) => e.getBoundingClientRect()); return r.height < 24 && k.every((x) => x.right <= r.right + 1 && Math.abs((x.top + x.height / 2) - (k[0].top + k[0].height / 2)) < 3) && [...l.querySelectorAll('.pn5,.lbl')].every((e) => e.scrollWidth <= e.clientWidth + 1); }));
+    ok('カードの2行目は1行に収まる（幅272px）', await fit());
+    if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/ip5_${width}.png` });
+    await pg.locator('.sgrip').focus(); for (let i = 0; i < 8; i++) await pg.keyboard.press('ArrowLeft'); await H.w(150);
+    ok('一番狭い232pxでも1行に収まる', (await pg.evaluate(() => Math.round(document.querySelector('.side').getBoundingClientRect().width))) === 232 && await fit());
+  }
+  await pg.locator('.gline .gl2').click(); await H.w(900); ok('「確定の欄へ進む」で確定の欄が見える', await pg.evaluate(() => { const r = document.querySelector('.foot').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }));
+  await pg.locator('.foot [data-a="confirm"]').click(); await H.w(400); v = await look();
+  ok('確定すると完了の表示と「次の人の面談へ」になり、カードは「済」だけ', v.gl1 === '今週の入力・面談は完了しています' && v.btn === '次の人の面談へ' && !v.chips.length && (mobile || (v.due === '済' && !v.pn && !v.title.includes('未完了'))));
+  await pg.locator('.gline .gl2').click(); await H.w(300); ok('「次の人の面談へ」で次の人に移る', !(await H.nav()).startsWith('t22/'));
+  await H.ctx.close();
+}
+
 /* 実績の見出し行で予定稼働日数を直接入れる・基準値の表示・左枠の「月間目標と基準」 */
 async function planCard(b, width) {
   const H = await open(b, width, `実績の見出し${width}`, '', { sideClosed: 1 }), { pg, ok } = H, KEY = 'merveille-weekly-mtg:v2';
@@ -2354,7 +2391,7 @@ async function noOldNums(b, width) {
   ok('押すとサポートありの獲得の欄に入る', await pg.evaluate(() => document.activeElement.dataset.sup === 'wins'));
   await pg.keyboard.type('1'); await pg.keyboard.press('Tab'); await H.w(500);
   ok('入れると実績の項目が完了になる', (await txt('#gr_num .gcnt')) === '4/4' && (await txt('#gr_num .gst')) === '完了');
-  if (width > 820) ok('入力のあとも左のカードの2行目は「確認 X/5」だけのまま', await pg.evaluate(() => { const c = document.querySelector('.pp[data-tid="t22"]'); return /^確認 \d\/5$/.test(c.querySelector('.pn5').textContent) && !c.querySelector('.pdue'); }));
+  if (width > 820) ok('入力のあとも左のカードの2行目は「入力 X/5（○○%）」だけのまま', await pg.evaluate(() => { const c = document.querySelector('.pp[data-tid="t22"]'); return /^入力 \d\/5（\d+%）$/.test(c.querySelector('.pn5').textContent) && !c.querySelector('.pdue'); }));
   // MV日報がまだの人：自分で進められないので、次の一手は先にほかの項目を出す
   await edit("s.master.metrics['t22|2026-12-14'] = { month: '2026-12', assist: 0, wkWorked: null, wins: null, winDays: null }; s.master.sup = { 't22|2026-12': { wins: 0 } };");
   await H.go('#id=t22&tab=now');
@@ -2602,7 +2639,7 @@ async function t28(b, width) {
   await H.person('土屋 莉子');
   const st = () => pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')));
   const names = await pg.locator('#gchk .gr .gnm').allInnerTexts();
-  ok(`今週の確認項目は上からの並びと同じ（${names.join(' / ')}）`, names.map((x) => x.replace(/\s/g, '')).join(',') === '1月間・週次の実績,2先週の約束,3課題・解決策,4教育担当者の振り返り,5今週の約束');
+  ok(`今週の入力項目は上からの並びと同じ（${names.join(' / ')}）`, names.map((x) => x.replace(/\s/g, '')).join(',') === '1月間・週次の実績,2先週の約束,3課題・解決策,4教育担当者の振り返り,5今週の約束');
   ok('「課題・MTGメモ」の表記は残っていない', !(await pg.locator('#guide').innerText()).includes('MTGメモ'));
   ok('教育担当者の振り返りが今週の約束のすぐ上', await pg.evaluate(() => { const a = document.getElementById('reflsec').getBoundingClientRect(), p = document.getElementById('promsec').getBoundingClientRect(), s = document.getElementById('sharesec').getBoundingClientRect(); return a.bottom <= p.top + 1 && p.bottom <= s.top + 1; }));
   ok('課題・解決策の5項目と今週の一番の課題に意図・背景が出る', (await pg.locator('#anasec .why2').count()) === 6 && (await pg.locator('#anasec .why2').first().innerText()).startsWith('抽象的な言葉'));
@@ -2815,6 +2852,7 @@ async function t30(b, width) {
     await trendBack(b, w);
     await trendLabel(b, w);
     await delPeopleT(b, w);
+    await inputProg(b, w);
     await planCard(b, w);
     await t22(b, w);
     await t24(b, w);

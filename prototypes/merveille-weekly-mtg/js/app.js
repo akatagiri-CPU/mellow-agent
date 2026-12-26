@@ -603,10 +603,10 @@
     const g = groups(w);
     // 今週の状態：問題なし（報告なし）で完了、または面談を確定した人は、一覧でも済んだことが分かるようにする
     const stOf = (tid) => { const r = rec(tid, w); return r.quiet ? ['q', '問題なし'] : r.done ? ['d', '確定済'] : null; }; // 確定した人は、カードでは2行目の「済」だけにする（人を選ぶ欄には出す）
-    // 1人ずつのカード（2行）：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）・確認の進み具合。済んだ人は、確認の代わりに「済」だけを出す。次にやることと面談日の残りは右の画面に出す
+    // 1人ずつのカード（2行）：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）・入力の進み具合。済んだ人は、進み具合の代わりに「済」だけを出す。次にやることと面談日の残りは右の画面に出す
     const row = (x) => {
       const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), mn = mainOf(x.t);
-      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st && st[0] === 'q' ? `<span class="fk q">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${labelOf(x.t) ? lblTag(x.t) : ''}${st ? '' : `<span class="pn5">確認 ${g5.done}/5</span>`}${st ? '<span class="pdue ok">済</span>' : ''}</span></a>`;
+      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}${st ? '' : esc(missTitle(g5))}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st && st[0] === 'q' ? `<span class="fk q">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${labelOf(x.t) ? lblTag(x.t) : ''}${st ? '' : `<span class="pn5${g5.done === 5 ? ' ok' : ''}">入力 ${prog5(g5.done)}</span>`}${st ? '<span class="pdue ok">済</span>' : ''}</span></a>`;
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
@@ -1099,16 +1099,21 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const r = rec(t.id, w), st = stepsOf(t, w), done = st.filter((x) => x.done).length, nx = st.filter((x) => !x.done).sort((a, b) => (a.wait ? 1 : 0) - (b.wait ? 1 : 0)); // 反映待ちは自分で進められないので最後に回す
     let side;
     if (r.quiet) side = '今週は問題なしで完了しています';
-    else if (r.done) side = '今週の確認は完了しています';
+    else if (r.done) side = '今週の入力・面談は完了しています';
     else if (!nx.length) side = '次：面談を確定する';
     else side = '次：' + nx[0].side;
     return { st, done, nx, side };
   }
+  /** 入力の進み具合。例：1/5（20%） */
+  const prog5 = (n) => n + '/5（' + Math.round((n / 5) * 100) + '%）';
+  /** 未完了の入力項目（画面の並び順） */
+  const missOf = (g) => g.st.filter((x) => !x.done);
+  const missTitle = (g) => (g.nx.length ? '　未完了：' + missOf(g).map((x) => x.name).join('・') : '');
   const STL = { ok: '完了', mid: '進行中', no: 'まだ' };
-  /** 今週の次の一手（いま何をするか1つ）と、5項目の確認リスト */
+  /** 今週の次の一手（いま何をするか1つ）と、5項目の入力リスト */
   function guideCard(t, w) {
     const r = rec(t.id, w), g = guideOf(t, w), du = dueOf(t, w), mn = mainOf(t), fin = r.done || r.quiet;
-    const pill = '<span class="gpill' + (g.done === 5 || fin ? ' ok' : '') + '">確認 ' + g.done + '/5 完了</span>';
+    const pill = '<span class="gpill' + (g.done === 5 || fin ? ' ok' : '') + '">入力完了 ' + prog5(g.done) + '</span>';
     const owner = '<span class="gown">担当 ' + (mn ? '<span class="mn">' + esc(mn) + '</span>' : '未設定') + '</span>';
     const due = '<span class="gdue ' + du.cls + '">面談日 <b>' + du.txt + '</b>・' + du.left + '</span>';
     let head, next, btn;
@@ -1124,10 +1129,14 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     };
     const loop = '<span class="gloop" title="先週の結果を振り返りに生かし、来週変える行動を今週の約束に入れます"><span>先週の約束の結果</span>' + CHEV(1) + '<span>教育担当の振り返り</span>' + CHEV(1) + '<span>今週の約束</span></span>';
     const bk = blk.length ? '<p class="gblk" id="gblk" role="status"><b>振り返りが残っています</b>' + blk.map((x) => '<span>' + x.name + '：' + esc(x.bmiss) + '</span>').join('') + '</p>' : '';
-    const cur1 = !fin && g.nx[0], go1 = cur1 ? '<button type="button" class="btn sec sm gl2" data-a="jump" data-k="' + cur1.k + '" data-tid="' + t.id + '">' + cur1.name + 'へ</button>' : '';
+    // 上の帯：未完了の項目を隠さず全部並べる。そろったら確定へ、済んだら次の人へ
+    const ms = missOf(g), gl2 = (a, k, x) => '<button type="button" class="btn sm gl2" data-a="' + a + '"' + (k ? ' data-k="' + k + '"' : '') + ' data-tid="' + t.id + '">' + x + '</button>';
+    const band = fin ? '<b class="gl1">' + esc(g.side) + '</b>' + gl2('nextP', '', '次の人の面談へ')
+      : !ms.length ? '<b class="gl1 ok">全5項目の入力が完了しました</b>' + gl2('jump', 'foot', '確定の欄へ進む')
+      : '<div class="gmis" role="group" aria-label="未完了の入力項目"><b class="gl1">未完了（' + ms.length + '項目）</b>' + ms.map((x) => '<button type="button" class="gmc" data-a="jump" data-k="' + x.k + '" data-tid="' + t.id + '" title="' + esc(x.miss) + '">' + x.name + '</button>').join('') + '</div>';
     const gk = 'guide_all', gopen = S.ui.open[gk] ? ' open' : '';
-    return '<section class="guide" id="guide"><div class="gline">' + pill + '<b class="gl1">' + esc(fin ? head : g.side) + '</b>' + go1 + '</div><details class="cmp gd" data-k="' + gk + '"' + gopen + '><summary>確認項目を見る' + DOWN + '</summary><p class="eguide" id="eguide">枠のある欄を押すとそのまま編集でき、外を押すと自動保存されます</p><p class="glab">今週の次の一手' + (REC ? '<button type="button" class="lnk recj" data-a="recJump">録音データ</button>' : '') + '</p><div class="hero" id="hero"><p class="hmeta">' + pill + owner + due + '</p><p class="htitle" id="htitle">' + esc(head) + '</p><p class="hnext">' + esc(next) + '</p><div class="hact">' + btn + '</div></div>'
-      + '<div class="gchk" id="gchk"><p class="gch"><b>今週の確認項目</b><span class="mut sm">5項目中' + g.done + '項目完了　押すとその欄へ移ります</span>' + loop + '</p>' + g.st.map(row).join('') + bk + '</div></details></section>';
+    return '<section class="guide" id="guide"><div class="gline">' + pill + band + '</div><details class="cmp gd" data-k="' + gk + '"' + gopen + '><summary>入力項目の内訳を見る' + DOWN + '</summary><p class="eguide" id="eguide">枠のある欄を押すとそのまま編集でき、外を押すと自動保存されます</p><p class="glab">今週の次の一手' + (REC ? '<button type="button" class="lnk recj" data-a="recJump">録音データ</button>' : '') + '</p><div class="hero" id="hero"><p class="hmeta">' + pill + owner + due + '</p><p class="htitle" id="htitle">' + esc(head) + '</p><p class="hnext">' + esc(next) + '</p><div class="hact">' + btn + '</div></div>'
+      + '<div class="gchk" id="gchk"><p class="gch"><b>今週の入力項目</b><span class="mut sm">入力完了 ' + prog5(g.done) + '　押すとその欄へ移ります</span>' + loop + '</p>' + g.st.map(row).join('') + bk + '</div></details></section>';
   }
   /** 書いた内容に合わせて、次の一手・確認リスト・確定の前の残り・左のカードだけを描き直す（入力中の欄はそのまま） */
   function refreshGuide() {
@@ -1138,7 +1147,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const f = root.querySelector('.foot');
     if (f) { root.querySelector('#fblk')?.remove(); const nb = mk(footer(t, w)).querySelector('#fblk'); if (nb) f.before(nb); }
     const c = root.querySelector('.plist .pp[data-tid="' + t.id + '"]');
-    if (c) { const g5 = guideOf(t, w); const put = (q, v) => { const e = c.querySelector(q); if (e) e.textContent = v; }; put('.pn5', '確認 ' + g5.done + '/5'); }
+    if (c) { const g5 = guideOf(t, w), e = c.querySelector('.pn5'); if (e) { e.textContent = '入力 ' + prog5(g5.done); e.classList.toggle('ok', g5.done === 5); c.title = c.title.replace(/　未完了：.*$/, '') + missTitle(g5); } }
   }
   // 次の一手やカードを押している途中は描き直さない（押した場所が消えて押せなくなるのを防ぐ）
   let gHold = false;
