@@ -3,7 +3,7 @@
  * 保存先は共有データの master.mv["新人の番号|YYYY-MM"] = { asOf, days, sum }。scripts/sync-mv-nippo.mjs が毎朝入れる。
  *   days：1日1行の並び [日, 稼働, 計画, 獲得, 訪問, インターホン, 総対面, 主権対面, 宅内商談, 宅外商談, 宅内契約, 宅外契約]。空は null（0とは区別する）
  *         稼働は 1（稼働）・0（休み）・'研修'・null。研修は稼働日数に数えない
- *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか「未取得」と出す
+ *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか、「未入力」（つながっていない人は「未連携」）と出す
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -13,7 +13,9 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const WD = '日月火水木金土';
   const wdOf = (s) => new Date(s + 'T00:00').getDay();
-  const n0 = (v, u = '') => (num(v) ? Math.round(v).toLocaleString('ja-JP') + u : '<span class="na">未取得</span>');
+  /** 値の状態。未連携（MV日報とつながっていない）・未入力（つながっているが値が空）・0（記録があって0）を分けて見せる */
+  const NOLINK = '<em class="na nolink" title="MV日報とまだつながっていません">未連携</em>', BLANK = '<em class="na blank" title="値がまだ入っていません">未入力</em>';
+  const n0 = (v, u = '', na = BLANK) => (num(v) ? (Math.round(v) === 0 ? `<em class="z0">0${u}</em>` : Math.round(v).toLocaleString('ja-JP') + u) : na);
   const pct = (a, b) => (num(a) && b > 0 ? ((a / b) * 100).toFixed(2) + '%' : '-');
   const rate = (a, b) => (num(a) && b > 0 ? Math.round((a / b + Number.EPSILON) * 100) / 100 : null);
   const r2 = (v) => (num(v) ? v.toFixed(2) : '<span class="na">未算出</span>');
@@ -75,9 +77,11 @@
 
   const DH = ['日', '曜', '出勤', '計画', '獲得', '訪問', 'インターホン', '総対面', '主権', '宅内商談', '宅外商談', '宅内契約', '宅外契約'];
   function dayTable(o) {
-    const c = (v) => (num(v) ? Math.round(v).toLocaleString('ja-JP') : '-');
-    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ` class="${r.training ? 'trn' : 'off'}"`}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.training ? '<i class="att t">研修</i>' : r.work > 0 ? '<i class="att w">稼働</i>' : r.work === 0 ? '<i class="att h">休み</i>' : '-'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k])}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+    // 稼働の日の空欄は「未入力」、記録があって0の日は「0」。休み・研修の日は、値が無ければ「-」（0件とは出さない）
+    const c = (v, r) => (num(v) && (v > 0 || r.work > 0) ? n0(v) : r.work > 0 || r.work == null ? BLANK : '-');
+    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ` class="${r.training ? 'trn' : r.work === 0 ? 'off' : 'unk'}"`}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.training ? '<i class="att t">研修</i>' : r.work > 0 ? '<i class="att w">稼働</i>' : r.work === 0 ? '<i class="att h">休み</i>' : '<i class="att n">未入力</i>'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k], r)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   }
+  const LEGEND = '<p class="mvleg" aria-label="表の見方"><i class="att w">稼働</i><i class="att t">研修</i><i class="att h">休み</i><i class="att n">未入力</i><span><b class="z0">0</b> 記録があって0件</span><span>- 休み・研修で記録なし</span></p>';
   const none = (t) => `<p class="mvnone">${t}</p>`;
   function actTable(o) {
     const K = [['visits', '訪問'], ['face', '対面'], ['main', '主権対面'], ['inTalk', '宅内商談'], ['outTalk', '宅外商談'], ['inDeal', '宅内契約'], ['outDeal', '宅外契約']];
@@ -104,20 +108,20 @@
   /** 週報ページの一番上の欄。x = { o, sup, tid, tab, tag, ro, planned（予定稼働日数）, std（基準値） } */
   function section(x) {
     const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
-    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : n0(null)), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`);
+    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : l === '計画' ? `${l} ${BLANK}` : `${l} -`), na = o.has ? BLANK : NOLINK;
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
     const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '未入力' : `<strong>${x.planned}</strong>日`}</p>`
       : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="未入力" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
-    const kpi = [k('稼働日数', n0(o.work, '日'), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件'), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
-      k('総対面', n0(o.face), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.main)} / ${pct(o.outTalk, o.main)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
+    const kpi = [k('稼働日数', n0(o.work, '日', na), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件', na), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits, '', na), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
+      k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.main)} / ${pct(o.outTalk, o.main)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
     return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3><div class="mvbar">${plan}${std}</div>${x.tag}</div><div class="kpis">${kpi}</div>
 <div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>
 <div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
-${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}</section>`;
+${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}</section>`;
   }
   /** 日別明細の拡大表示。閉じるとボタンに戻る */
   function openBig(name, o, month, back) {
@@ -138,5 +142,5 @@ ${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がま
     m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-m="no"]')) close(); });
     m.querySelector('[data-m="no"]').focus();
   }
-  MV.nippo = { COL, rowsOf, calc, support, supportHtml, section, openBig };
+  MV.nippo = { NOLINK, BLANK, COL, rowsOf, calc, support, supportHtml, section, openBig };
 })();

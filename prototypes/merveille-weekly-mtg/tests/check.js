@@ -1395,7 +1395,7 @@ async function shareNote(b, width) {
   ok('今週の約束の例（何を・誰が・いつまで・完了条件）と判断基準', (await ph('#promsec [aria-label="何を"]')) === '例：最初の質問3つを決めて、火・木の同行で5件ずつ使う' && (await ph('#promsec [aria-label="完了条件"]')) === '例：対面30件中20件以上で質問3つを聞き切れたら○' && ['何を：', '誰が：', 'いつまで：', '完了条件：'].every((x, i, a) => pexT.includes(x)) && (await ph('#promsec [aria-label="判断基準"]')) === 'どの数字・行動が変われば効果ありとするか');
   // 共有事項：配置・初期データ・記入者・編集履歴
   const sec = pg.locator('#sharesec');
-  ok('課題・解決策のあとに今週の約束、共有事項が続く', await pg.evaluate(() => { const a = document.querySelector('#anasec'), s = document.querySelector('#sharesec'); return a.nextElementSibling.id === 'promsec' && s.previousElementSibling.id === 'promsec'; }));
+  ok('課題・解決策のあとに今週の約束、AIの壁打ち、共有事項が続く', await pg.evaluate(() => { const a = document.querySelector('#anasec'), s = document.querySelector('#sharesec'); return a.nextElementSibling.id === 'promsec' && s.previousElementSibling.id === 'aisec' && s.previousElementSibling.previousElementSibling.id === 'promsec'; }));
   ok('共有事項の見出し・説明・プレースホルダー', (await sec.locator('h3').innerText()) === '共有事項' && (await sec.locator('.sh .mut').innerText()) === '数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）' && (await ph(`[data-b="${B}.share"]`)) === '遅刻が多い、伝えてもやらない、報連相が抜けるなど、事実ベースで残す。例：水曜の朝礼に8分遅刻／前回指摘した商談メモの修正が2件未反映');
   const sv = pg.locator(`[data-b="${B}.share"]`);
   const v0 = await sv.innerText();
@@ -1773,8 +1773,8 @@ async function teamTotals(b, width) {
     await pg.click('.sgrp button:has-text("課ごと")'); await H.w(200);
     // 未取得の人が混ざる・全員未取得・来週の重点・計画を超えた箱
     await boot(`s.master.added = { n1: { id: 'n1', name: '試験 一', dept: '合同', label: '', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '未取得の箱', label: '', join: '', start: '', main: '' } }; s.master.opts.dept.push('未取得の箱'); s.master.targets['t22|2026-12'] = 1;`);
-    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}|集計済み2名分（未取得1名）`);
-    ok('全員が未取得なら、0ではなく未取得と出す', (await sum('dept:未取得の箱')) === '計画 未取得 / 獲得 未取得 / 差 未算出' && !/185, 28, 28|21, 128, 61/.test(await look('dept:未取得の箱')));
+    ok(`未取得の人は足さず、人数を添える（${await sum('dept:合同')}）`, (await sum('dept:合同')) === `計画 ${P}件 / 獲得 ${W}件 / ${gap(P, W)}|集計済み2名分（計画 未入力1名）`);
+    ok('全員に値が無ければ、0ではなく計画は未入力、獲得は未連携と出す', (await sum('dept:未取得の箱')) === '計画 未入力 / 獲得 未連携 / 差 未算出' && !/185, 28, 28|21, 128, 61/.test(await look('dept:未取得の箱')));
     ok(`不足は赤の太字（${await sum('dept:合同')}）`, P > W && (await look('dept:合同')) === RED);
     ok(`計画を超えた箱は「上振れ」を緑の太字で出す（${await sum('dept:新人B')}）`, /^計画 1件 \/ 獲得 (\d+)件 \/ 上振れ \d+件/.test(await sum('dept:新人B')) && (await sum('dept:新人B')).startsWith(`計画 1件 / 獲得 ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1]}件 / 上振れ ${+/獲得 (\d+)/.exec(await sum('dept:新人B'))[1] - 1}件`) && (await look('dept:新人B')) === GRN);
     const bw = +/獲得 (\d+)/.exec(await sum('dept:新人B'))[1];
@@ -1939,7 +1939,7 @@ async function weekReport(b, width) {
   // 縦の長さ
   if (!mobile) {
     const box = await pg.evaluate(() => ({ last: document.querySelector('#lastsec').getBoundingClientRect().top + scrollY, a: document.querySelector('#anasec').getBoundingClientRect().top, w: document.querySelector('#anasec').offsetWidth / document.querySelector('#promsec').offsetWidth, all: document.documentElement.scrollHeight }));
-    ok(`課題・解決策が横幅いっぱいで、週報が長くなりすぎない（全体 ${box.all}px、先週の約束まで ${Math.round(box.last)}px）`, box.w === 1 && box.all <= 2900 && box.last <= 860);
+    ok(`課題・解決策が横幅いっぱいで、週報が長くなりすぎない（全体 ${box.all}px、先週の約束まで ${Math.round(box.last)}px）`, box.w === 1 && box.all <= 3100 && box.last <= 860);
   } else ok(`スマホの上部が200px以下（${await pg.evaluate(() => Math.round(document.querySelector('.side').offsetHeight))}px）、絞り込み・保存の状態・ログアウト・メールアドレスが切れず重ならない`, await pg.evaluate(() => {
     const q = (s) => document.querySelector('.side ' + s), r = (s) => q(s).getBoundingClientRect(), f = q('.mfil'), y = q('.sync');
     return document.querySelector('.side').offsetHeight <= 200 && f.scrollWidth <= f.clientWidth + 1 && y.scrollWidth <= y.clientWidth + 1 && y.textContent.includes('保存済み') && r('.mfil').right <= r('.sync').left && r('.sync').right <= r('.lo').left && r('.lo').right <= innerWidth && r('.em').right + 8 <= r('.snav a').left;
@@ -2351,6 +2351,106 @@ async function weekOver(b, width) {
   const d = await pg.evaluate(() => { const a = [...document.querySelectorAll('#mvsec table.day .att')]; return { t: a.map((e) => e.textContent).join(), c: new Set(a.map((e) => getComputedStyle(e).backgroundColor)).size, days: window.MvNippo ? 1 : 0 }; });
   ok(`日別明細に稼働・研修・休みが別々の色で出る（${d.t}）`, /稼働/.test(d.t) && /研修/.test(d.t) && /休み/.test(d.t) && d.c === 3);
   if (process.env.SHOT) await pg.locator('#mvsec').screenshot({ path: `${process.env.SHOT}/wo_day_${width}.png` });
+  await H.ctx.close();
+}
+
+/* AIに壁打ちする・自動アラート・値の区別・月次まとめの印刷 */
+async function coachEtc(b, width) {
+  const H = await open(b, width, `AIと注意${width}`), { pg, ok } = H, mobile = width < 500; await H.reset();
+  const URL0 = 'https://merveille-weekly-mtg-ai.onrender.com/api/ai-coach', reqs = [], KEYL = 'merveille-weekly-mtg:v2';
+  const st = () => pg.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEYL);
+  const put = async (f, a) => { await H.w(400); await pg.evaluate(([k, src, x]) => { const s = Object.assign(window.MV.initialState(), JSON.parse(localStorage.getItem(k) || '{}')); (new Function('s', 'x', src))(s, x); localStorage.setItem(k, JSON.stringify(s)); }, [KEYL, f, a]); await pg.reload(); await H.w(300); };
+  const shot = (n, o = { fullPage: true }) => (process.env.SHOT ? pg.screenshot({ path: `${process.env.SHOT}/co_${n}_${width}.png`, ...o }) : null);
+  let mode = 'ok', gate;
+  const GOOD = { facts: ['M-05は稼働11日で獲得5件', '<img src=x onerror=alert(1)>'], questions: ['原因は何で確かめましたか', '打ち手は課題のどこに効きますか'], options: [{ action: '最初の質問を3つ決める', aim: '困りごとを先に聞く', verify: '5件中3件で聞き切れたら○' }, { action: '録音を2件聞く', aim: '詰まる場面を特定する', verify: '場面を1つ書き出せたら○' }] };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST' };
+  await pg.route('https://merveille-weekly-mtg-ai.onrender.com/**', async (r) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+    reqs.push({ u: r.request().url(), b: r.request().postData() });
+    if (gate) await gate.p;
+    if (mode === 'down') return r.abort();
+    return r.fulfill(mode === 'ok' ? { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(GOOD) } : { status: 429, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: '今月のAI壁打ちは上限の300回に達しました。来月また使えます' }) });
+  });
+  const B = pg.locator('#aibtn'), W = 'wk.t22|2026-12-14.pre.';
+  const set = async (sel, v) => { await pg.locator(sel).click(); await pg.keyboard.press('Control+A'); await pg.keyboard.press('Delete'); if (v) await pg.keyboard.type(v); };
+  // 1) 自分で書いてから押せる
+  await put("Object.values(s.prom).filter((p) => p.tid === 't22' && p.wk === '2026-12-14').forEach((p) => delete s.prom[p.id]);"); await H.go('#id=t22&tab=now');
+  ok('「AIに壁打ちする」は今週の約束のすぐ下にあり、課題と打ち手があれば押せる', await pg.evaluate(() => document.querySelector('#aisec').previousElementSibling.id === 'promsec') && await B.isEnabled() && !(await pg.locator('#aihint').isVisible()));
+  await set(`[data-b="${W}plan"]`, '');
+  ok('打ち手も約束も空にすると、その場で押せなくなり、理由を1行で出す', await B.isDisabled() && (await pg.locator('#aihint').innerText()) === '先に課題と打ち手を自分の言葉で入力すると押せます');
+  await pg.locator('#promsec .emptyrow').click(); await H.w(250); await pg.keyboard.type('原さんが白石さんに質問を見せる');
+  ok('打ち手が空でも、今週の約束が1件あれば押せる', await B.isEnabled());
+  await set(`[data-b="${W}gap"]`, '');
+  ok('課題が空なら押せない', await B.isDisabled());
+  await set(`[data-b="${W}gap"]`, '白石が商談で止まる。原因は聞く順番。sample@example.com'); await H.blur();
+  // 2) 送る内容と待機の表示
+  const hold = () => { let go; const p = new Promise((r) => { go = r; }); gate = { p, go }; };
+  await H.w(400); const before = JSON.stringify((await st()).wk['t22|2026-12-14'].pre); hold();
+  await B.click(); await H.w(200);
+  ok('待っている間は「AIサーバーを起動して分析しています」と出て、二重に押せない', (await pg.locator('.aiw').innerText()).trim() === 'AIサーバーを起動して分析しています' && await B.isDisabled());
+  await shot('busy', {}); gate.go(); gate = null; await pg.waitForSelector('.aic');
+  const body = JSON.parse(reqs[0].b), all = await pg.evaluate(() => [...window.MV.DataSource.trainees().flatMap((t) => [t.name, ...t.name.split(' ')]), '河村', '片桐', '原さん', 'example.com', 'メモ']);
+  ok('決めた接続先に1回だけ送り、氏名・担当者名・メールアドレス・メモを送らない', reqs.length === 1 && reqs[0].u === URL0 && all.filter((x) => x.length > 1).every((x) => !reqs[0].b.includes(x)) && /^M-\d{2}$/.test(body.memberId) && Object.keys(body).join() === 'memberId,kpi,days,recent,input');
+  ok('課題・約束・今月の数字・日別・直近の結果を送り、「原因」の文字は壊さない', body.input.issue.includes('原因は聞く順番') && body.input.issue.startsWith(body.memberId) && body.input.promises.length === 1 && body.kpi.wins === 5 && body.kpi.plan === 10 && body.days.length === 17 && body.days.some((d) => d.kind === '休み') && body.recent.length >= 1 && body.recent[0].results.length >= 1);
+  const cards = await pg.locator('.aic h4').allInnerTexts();
+  ok('返答を「事実の整理・リーダーへの問いかけ・打ち手の候補と検証方法」の3段で出す', cards.map((x) => x.replace(/^\d\s*/, '')).join() === '事実の整理,リーダーへの問いかけ,打ち手の候補と検証方法' && (await pg.locator('.aic ol li').count()) === 2 && (await pg.locator('.aic').innerText()).includes('検証方法') && (await pg.locator('.ain').innerText()) === '参考にした視点を自分の言葉で上の欄に反映してください');
+  ok('返答の中のHTMLは文字のまま出し、入力欄にも保存にも書き込まない', (await pg.locator('.aic img').count()) === 0 && JSON.stringify((await st()).wk['t22|2026-12-14'].pre) === before && !JSON.stringify(await st()).includes('onerror'));
+  ok('AIの欄に時間の表現と禁止記号がなく、横スクロールも出ない', !/\d+\s*分|\d+\s*秒|時間|[★→■▶※⇒●◆＋]/.test(await pg.locator('#aisec').innerText()) && await H.noHScroll());
+  await shot('ai');
+  // 3) 失敗の表示と、別の人に移ったとき
+  mode = 'limit'; await B.click(); await pg.waitForSelector('.aie'); const e1 = await pg.locator('.aie').innerText();
+  mode = 'down'; await B.click(); await H.w(400); const e2 = await pg.locator('.aie').innerText();
+  ok('上限や接続の失敗は日本語で知らせ、もう一度押せる', e1.includes('上限の300回') && e2 === 'AIサーバーにつながりませんでした。もう一度押してください' && await B.isEnabled());
+  mode = 'ok'; hold(); await B.click(); await H.w(100); await H.go('#id=t04&tab=now'); gate.go(); gate = null; await H.w(300);
+  ok('待っている間に別の人へ移っても、その人の欄には出ない', (await pg.locator('.aic, .aiw').count()) === 0);
+  await H.go('#id=t22&tab=now'); ok('元の人に戻ると、返答が見られる', (await pg.locator('.aic').count()) === 1);
+  ok('通信の上限は60000msで、window.AI_API_URL で接続先を変えられる', await pg.evaluate(async () => { window.AI_API_URL = 'https://ai.example/'; const u = window.MV.coach.url(); const f = window.fetch, s = window.setTimeout; let ms; window.setTimeout = (g, n) => { ms = n; return s(g, n); }; window.fetch = async () => ({ ok: false, json: async () => ({}) }); await window.MV.coach.ask({}).catch(() => 0); window.fetch = f; window.setTimeout = s; delete window.AI_API_URL; return u === 'https://ai.example/api/ai-coach' && ms === 60000; }));
+  // 4) 自動アラート
+  await H.reset();
+  const D = (rows) => rows.map(([d, w, g]) => [d, w, 1, g, 100, 50, 30, 10, 4, 2, g, 0]);
+  const mv = async (days, sum, plan, planned, extra = '') => { await put(`const k='t24|2026-12'; s.master.mv = s.master.mv || {}; s.master.mv[k] = { asOf: '2026-12-17', days: x.days, sum: x.sum }; s.master.targets = s.master.targets || {}; s.master.targets[k] = x.plan; s.master.metrics = s.master.metrics || {}; s.master.metrics['t24|2026-12-14'] = { planned: x.planned }; ${extra}`, { days, sum, plan, planned }); await H.go('#id=t24&tab=now'); return pg.evaluate(() => [...document.querySelectorAll('#alerts [data-k]')].map((e) => [e.dataset.k, e.textContent])); };
+  const fine = D([[14, 1, 1], [15, 1, 1], [16, 1, 0], [17, 1, 1]]);
+  const a0 = await mv(fine, { work: 10, wins: 10 }, 18, 18);
+  ok(`計画どおりのペースなら注意を出さない（稼働が半分を超えて獲得が計画の70%未満でも）`, a0.length === 0 && (await pg.locator('.alb').count()) === 0);
+  const a1 = await mv(fine, { work: 10, wins: 7 }, 18, 18), a1b = await mv(fine, { work: 10, wins: 8 }, 18, 18), a1c = await mv(fine, { work: 10, wins: 9 }, 18, 18);
+  ok(`A1：生産性が基準の80%未満なら根拠つきで出し、ちょうど80%は当てはめない（${a1.map((x) => x[1])}／${a1b.map((x) => x[1])}）`, a1.length === 1 && a1[0][0] === 'A1' && a1[0][1] === '目標未達ペース生産性0.70は基準1.00の70.00%' && a1b.length === 1 && a1b[0][1] === '目標未達ペース稼働10日／予定18日で、獲得8件は計画18件の44.44%');
+  ok('A1：稼働が予定の半分に届かなければ、進み具合では出さない', a1c.length === 1 && (await mv(fine, { work: 8, wins: 7 }, 18, 18)).length === 0);
+  const np = await mv(fine, { work: 10, wins: 1 }, null, null); ok('計画も基準も無い人には、目標未達を出さない', !np.some((x) => x[0] === 'A1'));
+  const zero = D([[11, 1, 0], [12, '研修', 0], [13, 0, 0], [14, 1, 0], [15, 1, 0]]);
+  const a5 = await mv(zero, { work: 10, wins: 10 }, 10, 18);
+  ok(`A5：直近の稼働3日で獲得0件なら出し、研修と休みは数えない（${a5.map((x) => x[1])}）`, a5.length === 1 && a5[0][1] === '稼働あり獲得012/9から12/15は稼働3日・獲得0件');
+  ok('A5：獲得が未入力の日や、稼働2日だけなら出さない', (await mv(D([[11, 1, 0], [14, 1, null], [15, 1, 0]]), { work: 10, wins: 10 }, 10, 18)).length === 0 && (await mv(D([[14, 1, 0], [15, 1, 0]]), { work: 10, wins: 10 }, 10, 18)).length === 0);
+  const pr = "s.prom.z1 = { id: 'z1', tid: 't24', wk: '2026-12-07', what: '質問を3つ聞き切る', who: 'self', due: '2026-12-11', at: '2026-12-07', cn: 2 }; s.pres.z1 = { v: 'no', why: 'a', next: 'b' };";
+  const a3 = await mv(fine, { work: 10, wins: 10 }, 10, 18, pr); await shot('alert', {});
+  ok(`A3：継続2週目以上の約束が×なら出す（${a3.map((x) => x[1])}）`, a3.length === 1 && a3[0][1] === '約束の連続未達継続2週目「質問を3つ聞き切る」が×');
+  if (!mobile) { await H.openAll(); const c = await pg.evaluate(() => { const p = document.querySelector('.pp[data-tid="t24"]'), g = p.querySelector('.wal'), l = p.querySelector('.pl1').getBoundingClientRect(), r = p.querySelector('.gp').getBoundingClientRect(); return { t: g.textContent, h: g.title, in: r.right <= l.right + 1 && g.getBoundingClientRect().right <= r.left + 1 }; }); ok('左のカードに控えめな「注意」が出て、理由を持ち、差と重ならない', c.t === '注意' && c.h.includes('約束の連続未達') && c.in); }
+  await pg.locator('#lastsec .rr[data-pid="z1"] .rw').click(); await pg.locator('#lastsec .rr[data-pid="z1"] .rseg button', { hasText: '○ できた' }).click(); await H.w(300);
+  ok('○に変えると、帯とカードの注意が消える', (await pg.locator('.alb').count()) === 0 && (mobile || (await pg.locator('.pp[data-tid="t24"] .wal').count()) === 0));
+  ok('継続1週目の×では出さない', (await mv(fine, { work: 10, wins: 10 }, 10, 18, pr.replace('cn: 2', 'cn: 1'))).length === 0);
+  // 5) 未連携・未入力・0件・休み・研修
+  await mv([[11, 1, 1, 0, 100, 50, 30, 10, 4, 2, 0, 0], [14, '研修', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [16, 1, 1, null, null, 50, 30, 10, 4, 2, null, null], [17, null, null, null, null, null, null, null, null, null, null, null]], { work: 2, wins: 0 }, 10, 18);
+  await pg.click('#mvt_day'); await H.w(200);
+  const v = await pg.evaluate(() => { const r = [...document.querySelectorAll('#mvp_day tbody tr')].map((e) => [...e.children].slice(2).map((x) => x.textContent)), c = [...document.querySelectorAll('#mvp_day tbody .att')].map((e) => getComputedStyle(e).backgroundColor); return { r, c: new Set(c).size, leg: document.querySelector('.mvleg').innerText, win: document.querySelectorAll('.kp')[1].querySelector('b').textContent, over: [...document.querySelectorAll('#mvp_day td')].some((e) => e.scrollWidth > e.clientWidth + 1) }; });
+  ok(`日別明細：稼働・研修・休み・未入力を色分けし、稼働の0は「0」、空欄は「未入力」、休みと研修は「-」（${v.r.map((x) => x.slice(0, 3).join()).join('／')}）`, v.r.map((x) => x[0]).join() === '稼働,研修,休み,稼働,未入力' && v.c === 4 && v.r.map((x) => x[2]).join() === '0,-,-,未入力,未入力' && ['稼働', '研修', '休み', '未入力', '0件'].every((x) => v.leg.includes(x)));
+  ok('獲得0件はカードに「0件」と出る', v.win === '0件'); await shot('day', {});
+  await put("s.master.added = { n1: { id: 'n1', name: '試験 一', dept: '', label: '', join: '', start: '', main: '' } };"); await H.go('#id=n1&tab=now');
+  const k = await pg.evaluate(() => ({ kp: [...document.querySelectorAll('.kp b')].map((e) => e.textContent), c: getComputedStyle(document.querySelector('.kp .nolink')).backgroundColor, pill: document.querySelector('.mvpl').textContent, plan: document.querySelectorAll('.kp')[1].querySelector('small').textContent }));
+  ok(`MV日報とつながっていない人は、0件でも未入力でもなく「未連携」と出す（${k.kp.join('・')}、${k.plan}）`, k.kp.filter((x) => x === '未連携').length === 7 && k.pill === 'MV日報 未連携' && !(await H.has('未取得'))); await shot('nolink', {});
+  // 6) 月次まとめ
+  await H.reset(); await H.go('#id=t04&tab=now');
+  await put("const w = s.wk['t04|2026-12-07']; w.pre.plan = '見本の打ち手'.repeat(60);"); await H.go('#id=t04&tab=now');
+  await pg.evaluate(() => { window.__p = 0; window.print = () => { window.__p++; }; }); await pg.click('[data-a="prMonth"]');
+  await pg.emulateMedia({ media: 'print' });
+  const q = await pg.evaluate(() => { const e = document.getElementById('prt'); return { n: window.__p, t: e.innerText, app: getComputedStyle(document.getElementById('app')).display, h: [...e.querySelectorAll('h2')].map((x) => x.textContent).join(), wk: [...e.querySelectorAll('tbody th')].map((x) => x.textContent).join(), nan: /NaN|undefined|null/.test(e.innerText) }; });
+  ok(`印刷では月次まとめだけを出す（${q.h}／${q.wk}）`, q.n === 1 && q.app === 'none' && q.h === '今月の実績,約束の達成状況,課題・打ち手・結果' && q.wk === '12/7の週,12/14の週' && q.t.includes('土屋 莉子') && q.t.includes('2026年12月 月次まとめ') && /達成率\s*\d+\.\d{2}%/.test(q.t) && !q.nan);
+  if (!mobile) {
+    await pg.setViewportSize({ width: 703, height: 1000 });
+    ok('A4の幅からはみ出さず、文字が切れない', await pg.evaluate(() => { const e = document.getElementById('prt'), r = e.getBoundingClientRect(); return e.scrollWidth <= e.clientWidth + 1 && [...e.querySelectorAll('td,th,.prk div')].every((x) => x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= r.right + 1); }));
+    const pdf = await pg.pdf({ preferCSSPageSize: true, printBackground: true, ...(process.env.SHOT ? { path: `${process.env.SHOT}/month_${width}.pdf` } : {}) }), box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(pdf.toString('latin1'));
+    ok(`A4縦（${box && box.slice(1).join(' x ')}pt）で出る`, !!box && Math.abs(box[1] - 595) < 2 && Math.abs(box[2] - 842) < 2);
+  }
+  await pg.emulateMedia({ media: null }); await pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  ok('印刷のあとは元の画面に戻る', (await pg.locator('#prt').count()) === 0 && (await pg.locator('#app').isVisible()));
   await H.ctx.close();
 }
 
@@ -2882,6 +2982,7 @@ async function t30(b, width) {
     await delPeopleT(b, w);
     await inputProg(b, w);
     await weekOver(b, w);
+    await coachEtc(b, w);
     await planCard(b, w);
     await t22(b, w);
     await t24(b, w);
