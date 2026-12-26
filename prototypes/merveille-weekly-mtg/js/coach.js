@@ -45,6 +45,7 @@
     const m = c.al.mask, n = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'number' && isFinite(v)));
     return {
       memberId: c.memberId, kpi: n(c.kpi),
+      comparison: Object.fromEntries(Object.entries(c.comparison || {}).map(([k, v]) => [k, { ...(v.from ? { from: v.from, to: v.to } : {}), ...n(v) }])),
       days: c.days.map((d) => ({ date: d.date, kind: d.kind, ...n(d.v) })),
       recent: c.recent.map((r) => ({ week: r.week, issue: m(r.issue), plan: m(r.plan), results: r.results.map((x) => ({ what: m(x.what), judge: x.judge, note: m(x.note), why: m(x.why) })) })),
       input: { issue: m(c.input.issue), cause: m(c.input.cause), evidence: m(c.input.evidence), plan: m(c.input.plan), goal: m(c.input.goal), promises: c.input.promises.map((p) => ({ what: m(p.what), who: m(p.who), cond: m(p.cond) })) },

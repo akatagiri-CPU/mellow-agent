@@ -57,7 +57,7 @@
     const grp = (f) => { const x = days.filter((r) => f(wdOf(r.date) % 6 === 0)), w = x.length ? workDays(x) : null, g = total(x, 'wins'); return { work: w, wins: g, prod: rate(g, w) }; };
     o.wd = grp((h) => !h); o.we = grp((h) => h); o.all = grp(() => true);
     // 今週と先週
-    const wk = (from) => { const x = c.rows.filter((r) => r.date >= from && r.date <= add(from, 6)), z = { n: x.length, from, to: x.length ? x[x.length - 1].date : null, work: x.length ? workDays(x) : null }; ['visits', 'face', 'main', 'wins'].forEach((k) => { z[k] = total(x, k); }); z.talk = add2(total(x, 'inTalk'), total(x, 'outTalk')); z.prod = rate(z.wins, z.work); return z; };
+    const wk = (from) => { const x = c.rows.filter((r) => r.date >= from && r.date <= add(from, 6)), z = { n: x.length, from, to: x.length ? x[x.length - 1].date : null, work: x.length ? workDays(x) : null }; ['visits', 'face', 'main', 'wins'].forEach((k) => { z[k] = total(x, k); }); z.talk = add2(total(x, 'inTalk'), total(x, 'outTalk')); z.deal = add2(total(x, 'inDeal'), total(x, 'outDeal')); z.prod = rate(z.wins, z.work); return z; };
     o.w0 = wk(c.week); o.w1 = wk(add(c.week, -7));
     return o;
   }
@@ -68,6 +68,23 @@
     if (num(wins) && num(o.wins) && wins > o.wins) return { err: `獲得${wins}件が、獲得合計${o.wins}件を超えています` };
     const solo = num(wins) && num(o.wins) ? o.wins - wins : null;
     return { solo, ratio: num(solo) && o.wins > 0 ? Math.round((solo / o.wins) * 100) : null, sp: num(solo) && num(o.work) ? rate(solo, o.work) : null, ap: num(wins) && num(o.work) ? rate(wins, o.work) : null };
+  }
+  /** AIに壁打ちするときに送る指標。画面の表と同じ計算にそろえる。率は%（小数2桁）、出せないものは null */
+  function coachKpi(o, sup) {
+    const p = (a, b) => (num(a) && b > 0 ? +((a / b) * 100).toFixed(2) : null), x = support(o, sup);
+    return { visitsPerDay: num(o.visits) && o.work > 0 ? Math.round(o.visits / o.work) : null, talkIn: o.inTalk, talkOut: o.outTalk, dealIn: o.inDeal, dealOut: o.outDeal,
+      faceRate: p(o.face, o.visits), mainRate: p(o.main, o.face), talkInRate: p(o.inTalk, o.main), talkOutRate: p(o.outTalk, o.main), dealInRate: p(o.inDeal, o.inTalk), dealOutRate: p(o.outDeal, o.outTalk),
+      ...(x.err || !num(val((sup || {}).wins)) ? {} : { supportWins: sup.wins, soloWins: x.solo, soloRate: x.ratio, soloProd: x.sp, supportProd: x.ap }) };
+  }
+  /** 今週と先週、平日と土日の比較。日別の記録がない側は入れない。diff は両方そろった項目だけ（今週から先週を引いた数） */
+  function coachComparison(o) {
+    const K = ['work', 'wins', 'visits', 'talk', 'deal'], keep = (x, ks) => Object.fromEntries(ks.filter((k) => num(x[k])).map((k) => [k, x[k]])), out = {};
+    const md = (s) => `${+s.slice(5, 7)}/${+s.slice(8)}`, wk = (x) => ({ from: md(x.from), to: md(x.to), ...keep(x, K) });
+    if (o.w0.n) out.thisWeek = wk(o.w0);
+    if (o.w1.n) out.lastWeek = wk(o.w1);
+    if (o.w0.n && o.w1.n) out.diff = Object.fromEntries(K.filter((k) => num(o.w0[k]) && num(o.w1[k])).map((k) => [k, o.w0[k] - o.w1[k]]));
+    [['weekday', o.wd], ['weekend', o.we]].forEach(([k, x]) => { const v = keep(x, ['work', 'wins', 'prod']); if (Object.keys(v).length) out[k] = v; });
+    return out;
   }
   function supportHtml(o, sup) {
     const x = support(o, sup), na = '<span class="na" title="サポートありの獲得を入れると計算します">-</span>';
@@ -142,5 +159,5 @@ ${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がま
     m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-m="no"]')) close(); });
     m.querySelector('[data-m="no"]').focus();
   }
-  MV.nippo = { NOLINK, BLANK, COL, rowsOf, calc, support, supportHtml, section, openBig };
+  MV.nippo = { NOLINK, BLANK, COL, rowsOf, calc, support, coachKpi, coachComparison, supportHtml, section, openBig };
 })();
