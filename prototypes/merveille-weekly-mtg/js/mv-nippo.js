@@ -2,6 +2,7 @@
  * MV日報の実績の計算と表示（週報ページの一番上の欄、日別明細の拡大表示）。
  * 保存先は共有データの master.mv["新人の番号|YYYY-MM"] = { asOf, days, sum }。scripts/sync-mv-nippo.mjs が毎朝入れる。
  *   days：1日1行の並び [日, 稼働, 計画, 獲得, 訪問, インターホン, 総対面, 主権対面, 宅内商談, 宅外商談, 宅内契約, 宅外契約]。空は null（0とは区別する）
+ *         稼働は 1（稼働）・0（休み）・'研修'・null。研修は稼働日数に数えない
  *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか「未取得」と出す
  */
 (function () {
@@ -25,6 +26,7 @@
     return (e && Array.isArray(e.days) ? e.days : []).filter((a) => Array.isArray(a) && Number.isInteger(a[0]) && a[0] >= 1 && a[0] <= 31).map((a) => {
       const o = { date: month + '-' + String(a[0]).padStart(2, '0') };
       COL.slice(1).forEach((k, i) => { o[k] = val(a[i + 1]); });
+      if (a[1] === '研修') { o.work = 0; o.training = true; }
       return o;
     }).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
@@ -74,7 +76,7 @@
   const DH = ['日', '曜', '出勤', '計画', '獲得', '訪問', 'インターホン', '総対面', '主権', '宅内商談', '宅外商談', '宅内契約', '宅外契約'];
   function dayTable(o) {
     const c = (v) => (num(v) ? Math.round(v).toLocaleString('ja-JP') : '-');
-    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ' class="off"'}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '-'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k])}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ` class="${r.training ? 'trn' : 'off'}"`}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.training ? '<i class="att t">研修</i>' : r.work > 0 ? '<i class="att w">稼働</i>' : r.work === 0 ? '<i class="att h">休み</i>' : '-'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k])}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   }
   const none = (t) => `<p class="mvnone">${t}</p>`;
   function actTable(o) {
