@@ -173,3 +173,12 @@ test('具体性チェック：記号と所要時間の入った文を除き、1�
 test('以前の画面が送る形（誰が・完了条件つき）も受け取り、誰がは使わない', () => {
   assert.deepEqual(parseRequest({ ...REQ, input: { ...REQ.input, promises: [{ what: '同行する', who: '本人', cond: '2回できたら○' }, { what: '訪問する', who: '本人', cond: '' }] } }).input.promises, [{ what: '同行する', cond: '2回できたら○' }, { what: '訪問する' }]);
 });
+
+test('先週×のアクションプランと理由を受け取り、同じ原因で止まらないかを両方の指示で確かめさせる', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+  await ask({ ...PREQ, lastMisses: [{ what: '質問を3つ聞く', why: '値段の話で止まった sample@example.com', note: '', extra: 'x' }, { what: '' }, 1] });
+  assert.deepEqual(JSON.parse(calls[0].b.messages[1].content).lastMisses, [{ what: '質問を3つ聞く', why: '値段の話で止まった （連絡先）', note: '' }]);
+  await ask(REQ); assert.equal(calls.length, 2);
+  for (const c of calls) { const p = c.b.messages[0].content; for (const w of ['lastMisses', '先週×だったアクションプラン', '同じ原因で止まらない', '原因を推測しない']) assert.ok(p.includes(w), w); }
+  assert.deepEqual(parseRequest(REQ).lastMisses, []); // 以前の画面は送らない
+  assert.equal((await ask({ ...PREQ, lastMisses: [{ what: 'a', name: '見本' }] })).status, 400);
+}));
