@@ -43,18 +43,18 @@
     return {
       onChange: (f) => fns.push(f),
       watch,
-      /** その人・週の記録（古い順）。kind は coach か plan、gen は初期データに戻すたびに変わる印 */
-      get(kind, tid, week, gen) {
+      /** その人・週の記録（古い順）。以前は課題（coach）とアクションプラン（plan）を分けて残していたので、両方を時系列で並べる。gen は初期データに戻すたびに変わる印 */
+      get(tid, week, gen) {
         const c = cur && cur.key === tid + '|' + week ? cur : null, by = new Map();
-        const hit = (x) => x.kind === kind && x.traineeId === tid && x.week === week && x.gen === gen;
+        const hit = (x) => ['coach', 'plan'].includes(x.kind) && x.traineeId === tid && x.week === week && x.gen === gen;
         mine.forEach((m, id) => { if (hit(m.log)) by.set(id, Object.assign({}, m.log, { id, before: owner ? parse(m.bef.before) : null, res: parse(m.log.res) })); });
         ((c && c.logs) || []).filter(hit).forEach((x) => by.set(x.id, Object.assign({}, x, { res: parse(x.res), before: owner ? c.before[x.id] || (by.get(x.id) || {}).before || null : null })));
         const ng = [...mine].filter(([, m]) => m.state === 'error' && hit(m.log));
         return { logs: [...by.values()].sort((a, b) => (a.id < b.id ? -1 : 1)), loading: !c || c.logs == null, err: c ? c.err || c.errB : '', unsaved: ng.length, saveErr: ng.length ? ng[ng.length - 1][1].err : '' };
       },
-      /** 1回分を残す。log = { kind, traineeId, week, gen, at, by, res, before } */
+      /** 1回分を残す。log = { traineeId, week, gen, at, by, res, before } */
       add(log) {
-        const id = newId(), base = { kind: log.kind, traineeId: log.traineeId, week: log.week, gen: log.gen, at: log.at, by: String(log.by || '').slice(0, 60), byEmail: session.email };
+        const id = newId(), base = { kind: 'coach', traineeId: log.traineeId, week: log.week, gen: log.gen, at: log.at, by: String(log.by || '').slice(0, 60), byEmail: session.email };
         mine.set(id, { log: Object.assign({}, base, { res: JSON.stringify(log.res) }), bef: Object.assign({}, base, { before: JSON.stringify(log.before) }), state: '', err: '' });
         return send(id);
       },

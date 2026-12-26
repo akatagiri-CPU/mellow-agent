@@ -69,7 +69,7 @@
     const solo = num(wins) && num(o.wins) ? o.wins - wins : null;
     return { solo, ratio: num(solo) && o.wins > 0 ? Math.round((solo / o.wins) * 100) : null, sp: num(solo) && num(o.work) ? rate(solo, o.work) : null, ap: num(wins) && num(o.work) ? rate(wins, o.work) : null };
   }
-  /** AIに壁打ちするときに送る指標。画面の表と同じ計算にそろえる。率は%（小数2桁）、出せないものは null */
+  /** AIと壁打ちするときに送る指標。画面の表と同じ計算にそろえる。率は%（小数2桁）、出せないものは null */
   function coachKpi(o, sup) {
     const p = (a, b) => (num(a) && b > 0 ? +((a / b) * 100).toFixed(2) : null), x = support(o, sup);
     return { visitsPerDay: num(o.visits) && o.work > 0 ? Math.round(o.visits / o.work) : null, talkIn: o.inTalk, talkOut: o.outTalk, dealIn: o.inDeal, dealOut: o.outDeal,
