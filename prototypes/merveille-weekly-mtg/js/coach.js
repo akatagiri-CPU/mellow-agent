@@ -1,7 +1,7 @@
 /*
  * AIに壁打ちする：送る内容の匿名化、ai-server への送信、返答の表示。
  * 登録済みの氏名は端末の中で仮ID（新人は M-01、担当者は L-01 の形）に置き換え、氏名のまま外へ出さない。
- * 返答と、押す直前に書いてあった内容は、その週の記録（壁打ちは aiLogs、具体性チェックは planLogs。新しい回が末尾）に残す。入力欄には書き込まない。
+ * 返答と、押す直前に書いてあった内容は、1回ずつ別の保存先に残す（js/ai-logs.js）。入力欄には書き込まない。
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -67,7 +67,7 @@
       throw new Error(e.shown ? e.message : 'AIサーバーにつながりませんでした。もう一度押してください');
     } finally { clearTimeout(tm); }
   }
-  /* ---------- 壁打ちの記録（週の記録の aiLogs。新しい回が末尾） ---------- */
+  /* ---------- 壁打ちの記録（保存は js/ai-logs.js。新しい回が末尾） ---------- */
   const ITEMS = [['issue', '課題と事実'], ['cause', '本当の原因'], ['evidence', '根拠'], ['plan', '解決策'], ['goal', '合格基準'], ['promises', '翌週のアクションプラン']];
   const clip = (v) => String(v ?? '').slice(0, 2000), obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
   const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
@@ -87,11 +87,11 @@
   const cleanBefore = (kind, b) => { b = obj(b) ? b : {}; return Object.fromEntries(KIND[kind].items.map(([k]) => [k, k === 'promises' ? (Array.isArray(b.promises) ? b.promises : []).filter(obj).slice(0, 20).map((p) => ({ what: clip(line(p.what, p.cond)) })) : clip(b[k])])); };
   /** 1回分の記録。仮IDは氏名に戻してから残す */
   const makeLog = (kind, at, by, res, al, before) => ({ at, by: clip(by), res: KIND[kind].res(res, (s) => clip(al.unmask(s))), before: cleanBefore(kind, before) });
-  /** 共有データから読んだ記録のうち、形の正しいものだけを使う */
-  const cleanLogs = (kind, a) => (Array.isArray(a) ? a : []).filter((x) => obj(x) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.at) && KIND[kind].ok(x.res)).map((x) => ({ at: x.at, by: clip(x.by), res: KIND[kind].res(x.res, clip), before: cleanBefore(kind, x.before) }));
+  /** 保管先から読んだ記録のうち、形の正しいものだけを使う。直前の入力（before）は管理者の画面にだけ届く */
+  const cleanLogs = (kind, a) => (Array.isArray(a) ? a : []).filter((x) => obj(x) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.at) && KIND[kind].ok(x.res)).map((x) => ({ id: String(x.id || x.at), at: x.at, by: clip(x.by), res: KIND[kind].res(x.res, clip), before: obj(x.before) ? cleanBefore(kind, x.before) : null }));
 
   const fold = (h, k, cls, sum, body, def) => `<details class="${cls}" data-k="${esc(k)}"${(h.open[k] ?? def) ? ' open' : ''}><summary>${sum}</summary>${body}</details>`;
-  const head = (h, i) => `第${h.cut + i + 1}回${i === h.logs.length - 1 ? '（最新）' : ''}<span>${esc(h.fmt(h.logs[i].at))}　${esc(h.logs[i].by)}</span>`;
+  const head = (h, i) => `第${i + 1}回${i === h.logs.length - 1 ? '（最新）' : ''}<span>${esc(h.fmt(h.logs[i].at))}　${esc(h.logs[i].by)}</span>`;
   const textOf = (v) => (Array.isArray(v) ? v.map((p) => line(p.what, p.cond)).join('\n') : String(v || ''));
   /** 前後で同じ書き出しと終わりを除いた、変わったところだけに印を付ける */
   function marks(a, b) {
@@ -105,22 +105,25 @@
   function compare(h) {
     const K = KIND[h.kind];
     return h.logs.map((l, i) => {
+      if (!l.before) return fold(h, `${K.id}c_${h.key}_${l.id}`, 'aicr', `${head(h, i)}<b>${K.was}の入力を読み込めていません</b>`, '');
       const rows = K.items.map(([k, name]) => { const a = textOf(l.before[k]), b = textOf(h.now[k]), st = a === b ? '変更なし' : !a ? '追加' : !b ? '削除' : '変更あり', [p, q] = marks(a, b); return { name, st, html: `<div class="aid${a === b ? '' : ' ch'}"><h5>${name}<em>${st}</em></h5><div><p><small>${K.was}</small>${p || '-'}</p><p><small>今の入力</small>${q || '-'}</p></div></div>` }; });
       const ch = rows.filter((r) => r.st !== '変更なし');
-      return fold(h, `${K.id}c_${h.key}_${l.at}_${h.cut + i}`, 'aicr', `${head(h, i)}<b>${ch.length ? `変わった項目 ${ch.length}件：${ch.map((r) => r.name).join('・')}` : '変わった項目はありません'}</b>`, rows.map((r) => r.html).join(''), i === h.logs.length - 1);
+      return fold(h, `${K.id}c_${h.key}_${l.id}`, 'aicr', `${head(h, i)}<b>${ch.length ? `変わった項目 ${ch.length}件：${ch.map((r) => r.name).join('・')}` : '変わった項目はありません'}</b>`, rows.map((r) => r.html).join(''), i === h.logs.length - 1);
     }).reverse().join('');
   }
-  /** st = { busy, err }、ready = 押せるだけの入力があるか、h = { kind, logs, cut, key, open, fmt, owner, now } */
+  /** st = { busy, err }、ready = 押せるだけの入力があるか、h = { kind, logs, loading, err, saveErr, unsaved, key, open, fmt, owner, now } */
   function view(st, ready, h) {
     st = st || {};
     const K = KIND[h.kind], n = h.logs.length, last = h.logs[n - 1];
     const btn = `<div class="aib"><button type="button" class="btn${h.kind === 'plan' ? ' sec' : ''}" id="${K.id}btn" data-a="aiAsk" data-kind="${h.kind}"${ready && !st.busy ? '' : ' disabled'}>${last ? K.again : K.btn}</button><span id="${K.id}hint" class="mut sm"${ready ? ' hidden' : ''}>${K.hint}</span>${K.note ? `<span class="mut sm">${K.note}</span>` : ''}</div>`;
     const msg = st.busy ? '<p class="aiw" role="status"><i aria-hidden="true"></i>AIサーバーを起動して分析しています</p>' : st.err ? `<p class="aie" role="alert">${esc(st.err)}</p>` : '';
-    if (st.busy || !last) return btn + msg;
-    const past = h.logs.slice(0, -1).map((l, i) => fold(h, `${K.id}p_${h.key}_${l.at}_${h.cut + i}`, 'aipr', head(h, i), K.card(l.res))).reverse().join('');
-    const cut = h.cut ? `<p class="mut sm">保存容量を守るため、古い${h.cut}回分は消えています</p>` : '';
-    return btn + msg + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${K.card(last.res)}</div><p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>`
-      + (n + h.cut > 1 ? fold(h, `${K.id}h_${h.key}`, 'aif', `${K.past}（全${n + h.cut}回）`, past + cut) : '')
+    // 保存や読み込みに失敗したとき。返答は画面に残し、閉じる前にやり直せるようにする（読み込みの失敗は、2つの欄に重ねず壁打ちの欄にだけ出す）
+    const warn = (h.unsaved ? `<div class="aie aiu" role="alert"><p>${esc(h.saveErr)}</p><p>この画面を閉じると、保存できていない${h.unsaved}回分は消えます。</p><button type="button" class="btn sec sm" data-a="aiSave">もう一度保存する</button></div>` : '')
+      + (h.err && !h.unsaved && h.kind === 'coach' ? `<p class="aie" role="alert">${esc(h.err)}</p>` : '');
+    if (st.busy || !last) return btn + msg + warn + (h.loading && !st.busy && h.kind === 'coach' ? '<p class="mut sm ail">これまでの履歴を読み込んでいます</p>' : '');
+    const past = h.logs.slice(0, -1).map((l, i) => fold(h, `${K.id}p_${h.key}_${l.id}`, 'aipr', head(h, i), K.card(l.res))).reverse().join('');
+    return btn + msg + warn + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${K.card(last.res)}</div><p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>`
+      + (n > 1 ? fold(h, `${K.id}h_${h.key}`, 'aif', `${K.past}（全${n}回）`, past) : '')
       + (h.owner ? fold(h, `${K.id}a_${h.key}`, 'aif aia', K.cmp, `<div id="${K.id}cmp">${compare(h)}</div>`) : '');
   }
   MV.coach = { alias, line, payload, ask, view, compare, makeLog, cleanLogs, url };

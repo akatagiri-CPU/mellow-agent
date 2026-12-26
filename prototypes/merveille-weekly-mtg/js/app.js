@@ -11,7 +11,7 @@
   const MV = window.MV, DS = MV.DataSource, Store = opts.store;
   const SES = opts.session || { email: '', owner: false };
   const INV = opts.invites || null;
-  const REC = opts.recordings || null;
+  const REC = opts.recordings || null, AILOG = opts.aiLogs;
   const root = document.getElementById('app');
 
   /* ---------- 基本 ---------- */
@@ -79,10 +79,6 @@
     keep(st.pres, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['done', 'partial', 'no'].includes(x.v)) x.v = ''; if (x.ev && !['wait', 'good', 'some', 'none', 'hold'].includes(x.ev)) delete x.ev; return true; });
     keep(st.wk, (k, x) => {
       if (!okKey(k, /^\d{4}-\d{2}-\d{2}$/) || !isObj(x)) return false;
-      [['aiLogs', 'aiCut', 'coach'], ['planLogs', 'planCut', 'plan']].forEach(([l, c, kind]) => {
-        if (x[l] != null) x[l] = MV.coach.cleanLogs(kind, x[l]);
-        if (x[c] != null && !(Number.isInteger(x[c]) && x[c] > 0)) delete x[c];
-      });
       return logs(x);
     });
     keep(st.recBoxes, (k, x) => byId(k, x) && okId(String(x.traineeId)) && logs(x));
@@ -125,19 +121,8 @@
     // 以前の選択肢に入っていた区分の名前は、箱として使っている人がいなければ箱の一覧から外す
     O.dept = O.dept.filter((v) => !base.includes(String(v).trim()) || DS.trainees().some((t) => String(t.dept || '').trim() === String(v).trim()));
   }
-  /**
-   * 共有データは1つの文書に入れていて、大きさの上限（約1MB）を超えると何も保存できなくなる。
-   * 近づいたら、AI壁打ちの古い回から消す（人・週ごとの最新の回は残す）。消した回数は aiCut・planCut に持つ
-   */
-  const AIMAX = 800000, bytes = (o) => new TextEncoder().encode(JSON.stringify(o)).length;
-  function aiTrim() {
-    const old = Object.values(S.wk || {}).flatMap((r) => [['aiLogs', 'aiCut'], ['planLogs', 'planCut']].flatMap(([k, c]) => (r[k] || []).slice(0, -1).map((l) => [r, l, k, c]))); if (!old.length) return;
-    let n = bytes(Object.assign({}, S, { ui: null }));
-    old.sort((a, b) => (a[1].at < b[1].at ? -1 : 1));
-    for (const [r, l, k, c] of old) { if (n <= AIMAX) break; n -= bytes(l) + 1; r[k].splice(r[k].indexOf(l), 1); r[c] = (r[c] || 0) + 1; }
-  }
   function normalize() {
-    cleanShared(S); aiTrim();
+    cleanShared(S);
     ['prom', 'pres', 'wk', 'com', 'recBoxes'].forEach((k) => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
     if (!num(S.seq)) S.seq = 1000;
     // nx：来週の重点（新人ごと。外すまで続く）、tgdef：全員共通の月間目標（月ごと）、blank・since：空から始めた実運用とその開始日
@@ -648,9 +633,9 @@
   const alTags = (t, w) => `<span class="als" id="alerts">${alertsOf(t, w).map((x) => `<span class="wal" data-k="${x.k}">${x.t}</span>`).join('')}</span>`;
 
   /* ---------- AIに壁打ちする（送信と匿名化は js/coach.js） ---------- */
-  // 種類は2つ。coach：課題と打ち手の壁打ち（aiLogs）、plan：翌週のアクションプランの具体性チェック（planLogs）
-  const AIK = { coach: { logs: 'aiLogs', cut: 'aiCut', box: 'aibox', id: 'ai' }, plan: { logs: 'planLogs', cut: 'planCut', box: 'pabox', id: 'pa' } };
-  const AIST = {}; // 待っている間と失敗の表示だけ。返答は週の記録に保存する
+  // 種類は2つ。coach：課題と打ち手の壁打ち、plan：翌週のアクションプランの具体性チェック。どちらも js/ai-logs.js が1回ずつ別に保存する
+  const AIK = { coach: { box: 'aibox', id: 'ai' }, plan: { box: 'pabox', id: 'pa' } };
+  const AIST = {}; // 待っている間と失敗の表示だけ
   const aiKey = (kind, t, w) => `${kind}|${t.id}|${w}`;
   const aiInput = (t, w) => {
     const r = rec(t.id, w), p = r.pre || {}, al = (v) => String(v ?? '').trim();
@@ -658,8 +643,11 @@
   };
   const aiReady = (kind, t, w) => { const i = aiInput(t, w); return kind === 'plan' ? i.promises.length > 0 : !!i.issue && !!(i.plan || i.promises.length); };
   /** 保存した記録と、管理者向けの見比べに使う今の入力 */
-  const aiHist = (kind, t, w) => { const r = rec(t.id, w), K = AIK[kind]; return { kind, logs: r[K.logs] || [], cut: r[K.cut] || 0, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
+  const aiHist = (kind, t, w) => { const g = AILOG.get(kind, t.id, w, S.master.gen || ''); return { kind, logs: MV.coach.cleanLogs(kind, g.logs), loading: g.loading, err: g.err, saveErr: g.saveErr, unsaved: g.unsaved, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
   const aiView = (kind, t, w) => MV.coach.view(AIST[aiKey(kind, t, w)], aiReady(kind, t, w), aiHist(kind, t, w));
+  /** 開いている人・週の、AIの2つの欄だけを描き直す */
+  const aiDraw = () => { const t = view === 'box' && tab === 'now' && DS.trainee(vtid); if (t) Object.entries(AIK).forEach(([kind, K]) => { const b = document.getElementById(K.box); if (b) b.innerHTML = aiView(kind, t, S.ui.week); }); };
+  AILOG.onChange(aiDraw);
   const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView('coach', t, w)}</div></section>`);
   /** 入力に合わせて、ボタンを押せるかどうかと、管理者向けの見比べだけを直す */
   function aiGate() {
@@ -682,17 +670,19 @@
       days: o.days.map((r) => ({ date: md(r.date), kind: kind(r), v: { visits: r.visits, face: r.face, main: r.main, talk: num(r.inTalk) || num(r.outTalk) ? (r.inTalk || 0) + (r.outTalk || 0) : null, talkIn: r.inTalk, talkOut: r.outTalk, dealIn: r.inDeal, dealOut: r.outDeal, wins: r.wins } })) };
   }
   async function aiRun(kind, t, w) {
-    const k = aiKey(kind, t, w), K = AIK[kind]; if ((AIST[k] || {}).busy || !aiReady(kind, t, w)) return;
-    const c = aiCtx(t, w), draw = () => { const b = document.getElementById(K.box); if (b && view === 'box' && tab === 'now' && vtid === t.id && S.ui.week === w) b.innerHTML = aiView(kind, t, w); };
+    const k = aiKey(kind, t, w); if ((AIST[k] || {}).busy || !aiReady(kind, t, w)) return;
+    const c = aiCtx(t, w);
     const at = nowTs(), gen = S.master.gen || '';
-    AIST[k] = { busy: 1 }; draw();
+    AIST[k] = { busy: 1 }; aiDraw();
     try {
       const res = await MV.coach.ask(MV.coach.payload(c, kind)); delete AIST[k];
       // 待っている間に全消去や人の削除・管理終了があれば、残さない
-      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) { const r = rec(t.id, w, true); (r[K.logs] = r[K.logs] || []).push(MV.coach.makeLog(kind, at, ME, res, c.al, c.input)); aiTrim(); save(); }
+      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) AILOG.add(Object.assign({ kind, traineeId: t.id, week: w, gen }, MV.coach.makeLog(kind, at, ME, res, c.al, c.input)));
     } catch (e) { AIST[k] = { err: e.message }; }
-    draw();
+    aiDraw();
   }
+  /** 初期データに戻すときだけ、壁打ちの履歴も消す。消し残しがあっても gen が違うので画面には出ない */
+  const aiWipe = () => AILOG.clear().catch(() => toast('AI壁打ちの履歴に消せなかったものがあります。画面には出ませんが、Firebaseの画面で aiCoachLogs と aiBeforeLogs を確認してください'));
 
   /* ---------- 月次まとめ（A4縦の印刷） ---------- */
   function monthReport(t, w) {
@@ -1584,7 +1574,7 @@ ${blankV(r.mtgMemo) ? '' : `<details class="oldmtg"${o.ro ? ' open' : ''}><summa
     return `<section class="sec" id="promsec">${o.noHead ? '' : `<div class="sh"><h3>翌週のアクションプラン${o.opt || ''}</h3>${nc ? `<span class="mut sm">先週からの繰り越し ${nc}件</span>` : ''}</div>`}
 ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).join('') : draftRow(t.id, w)}</div>
 <button type="button" class="btn sec sm addp" data-a="addProm" data-tid="${t.id}" aria-label="アクションプランを追加"><i class="pls" aria-hidden="true"></i>追加</button>
-${endOf(t.id) ? '' : `<div id="pabox">${aiView('plan', t, w)}</div>`}</section>`;
+${endOf(t.id) ? '' : AILOG.watch(t.id, w) || `<div id="pabox">${aiView('plan', t, w)}</div>`}</section>`;
   }
   function footer(t, w) {
     const r = rec(t.id, w), lt = light(t.id, w);
@@ -2329,6 +2319,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   /** 全員のデータを消す操作と招待の管理は、管理者だけが使える（Firestore のルールでも止める） */
   const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
   const A = {
+    aiSave() { AILOG.retry(); },
     aiAsk(el) { const t = DS.trainee(vtid); if (t) aiRun(el.dataset.kind, t, S.ui.week); },
     prMonth(el) { const t = DS.trainee(el.dataset.tid); if (t) printMonth(t, S.ui.week); },
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
@@ -2582,7 +2573,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       MV.nippo.openBig(t.name, mvCalc(t, w), monthOf(w), () => { const b = root.querySelector('.mvbig'); if (b) b.focus({ preventScroll: true }); setTimeout(tryRemote, 0); });
     },
     blank() {
-      if (ownerOnly()) modal('試作データをすべて消して空から始めますか', `架空の新人と、アクションプラン・記入・メモ・編集履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーはそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
+      if (ownerOnly()) modal('試作データをすべて消して空から始めますか', `架空の新人と、アクションプラン・記入・メモ・編集履歴・AI壁打ちの履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーはそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
     },
     doBlank() {
       if (!ownerOnly()) return;
@@ -2591,7 +2582,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const nx = blankState(ppl);
       Store.clear(); S = nx; S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
       doSave(); if (Store.flush) Store.flush();
-      nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
+      aiWipe(); nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
     },
     lf(el) { S.ui.lf = el.dataset.v; A.toFirst(); },
     mf(el) { S.ui.mf = el.dataset.v; A.toFirst(); },
@@ -2654,7 +2645,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
     reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
-    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
+    doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); aiWipe(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
@@ -2815,7 +2806,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   window.addEventListener('beforeunload', (e) => {
     flush();
     // 共有先にまだ届いていない変更があるときは、閉じる前にブラウザの確認を出す
-    if (Store.pending && Store.pending()) { e.preventDefault(); e.returnValue = ''; }
+    if ((Store.pending && Store.pending()) || AILOG.pending()) { e.preventDefault(); e.returnValue = ''; }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   if (Store.cloud) { Store.onRemote = applyRemote; Store.onPeek = (x) => { if (carryDeleted(x, S)) save(); }; }

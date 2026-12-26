@@ -12,7 +12,7 @@
   const root = document.getElementById('app');
   const host = location.hostname;
   const LOCAL = (host === '127.0.0.1' || host === 'localhost') && new URLSearchParams(location.search).get('localtest') === '1';
-  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/app.js'];
+  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/app.js'];
   const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
   const lower = (e) => String(e || '').trim().toLowerCase();
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,7 +95,7 @@
     };
     loadScripts(APP_SCRIPTS).then(() => {
       document.body.className = '';
-      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true, name: MV.OWNER_NAME || '片桐' }, invites, recordings: MV.createLocalRecordings(), signOut: () => { location.href = location.pathname; } });
+      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true, name: MV.OWNER_NAME || '片桐' }, invites, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs({ email: OWNER, owner: true }), signOut: () => { location.href = location.pathname; } });
     });
   }
 
@@ -224,7 +224,7 @@
     }
     started = true;
     document.body.className = '';
-    MV.startApp({ store, session: { email, owner, name }, invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), signOut: logout });
+    MV.startApp({ store, session: { email, owner, name }, invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), signOut: logout });
   }
 
   /* ---------- 共有データ：appState/main ----------
