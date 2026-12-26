@@ -441,6 +441,8 @@
     return S.wk[k] || {};
   }
   const promsOf = (tid, w) => Object.values(S.prom).filter((p) => p.tid === tid && p.wk === w);
+  /** 結果の1行。×は、以前の「動かした結果」が残っていれば先に出し、できなかった理由を続ける */
+  const factOf = (r) => (!r ? '' : isX(r.v) ? [r.note, blankV(r.why) ? '' : '理由：' + r.why].filter((v) => !blankV(v)).join('　') : r.note || '');
   /** アクションプランの1行の文。以前の完了条件が別に残っていれば後ろにつなげる */
   const lineOf = (p) => MV.coach.line(p.what, p.cond);
   const resOf = (p) => (S.pres[p.id] && S.pres[p.id].v ? S.pres[p.id] : null);
@@ -664,7 +666,9 @@
     const al = MV.coach.alias(all.map((x) => x.name), staff), o = mvCalc(t, w);
     const kind = (r) => (r.training ? '研修' : r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '未入力');
     const recent = [-7, -14, -21].map((n) => add(w, n)).map((x) => { const r = rec(t.id, x), p = r.pre || {}; return { week: md(x), issue: p.gap || r.issue || '', plan: p.plan || '', results: promsOf(t.id, x).filter((q) => !blankV(q.what)).map((q) => { const z = resOf(q); return { what: lineOf(q), judge: !z ? '未判定' : isX(z.v) ? '×' : '○', note: (z && z.note) || '', why: (z && z.why) || '' }; }) }; }).filter((r) => r.issue || r.plan || r.results.length);
-    return { al, memberId: al.id(i), recent, input: aiInput(t, w),
+    // 先週×だったアクションプランと、できなかった理由。同じ原因で止まらないかを確かめてもらう
+    const lastMisses = promsOf(t.id, add(w, -7)).filter((q) => !blankV(q.what) && isX((resOf(q) || {}).v)).map((q) => { const z = resOf(q); return { what: lineOf(q), why: z.why || '', note: z.note || '' }; });
+    return { al, memberId: al.id(i), recent, lastMisses, input: aiInput(t, w),
       kpi: { plan: o.plan, wins: o.wins, work: o.work, planned: planOf(metP(t.id, w)), rest: o.rest, prod: o.prod, std: stdOf(t.id, w), fc: o.fc, visits: o.visits, face: o.face, main: o.main, talk: o.talk, deal: o.deal, ...MV.nippo.coachKpi(o, supOf(t.id, w)) },
       comparison: MV.nippo.coachComparison(o),
       days: o.days.map((r) => ({ date: md(r.date), kind: kind(r), v: { visits: r.visits, face: r.face, main: r.main, talk: num(r.inTalk) || num(r.outTalk) ? (r.inTalk || 0) + (r.outTalk || 0) : null, talkIn: r.inTalk, talkOut: r.outTalk, dealIn: r.inDeal, dealOut: r.outDeal, wins: r.wins } })) };
@@ -692,7 +696,7 @@
       ['訪問', n(o.visits)], ['総対面', `${n(o.face)}（${pc(o.face, o.visits)}）`], ['主権対面', `${n(o.main)}（${pc(o.main, o.face)}）`], ['商談', `${n(o.talk)}（${pc(o.talk, o.main)}）`], ['契約', n(o.deal, '件')], ['単独獲得', n(sp.solo, '件', '-')], ['研修', o.days.length ? o.days.filter((r) => r.training).length + '日' : na], ['休み', o.days.length ? o.days.filter((r) => r.work === 0 && !r.training).length + '日' : na]];
     const ps = ws.flatMap((x) => promsOf(t.id, x)).filter((p) => !blankV(p.what)), jd2 = ps.filter(resOf), ok = jd2.filter((p) => !isX(resOf(p).v)).length, go = ps.filter((p) => contOf(p) > 1);
     const tx = (v, e = '未記入') => (blankV(v) ? `<i>${e}</i>` : esc(v));
-    const row = (x) => { const r = rec(t.id, x), p = r.pre || {}, q = ps.filter((a) => a.wk === x); return `<tr><th scope="row">${md(x)}の週</th><td>${tx(blankV(p.gap) ? r.issue : p.gap)}</td><td>${tx(p.plan)}</td><td>${q.length ? `<ul>${q.map((a) => { const z = resOf(a), c = contOf(a); return `<li><b>${z ? (isX(z.v) ? '×' : '○') : '未判定'}</b> ${esc(a.what)}${c > 1 ? `（継続${c}週目）` : ''}${z && !blankV(z.note) ? `<small>結果：${esc(z.note)}</small>` : ''}</li>`; }).join('')}</ul>` : '<i>アクションプランなし</i>'}</td></tr>`; };
+    const row = (x) => { const r = rec(t.id, x), p = r.pre || {}, q = ps.filter((a) => a.wk === x); return `<tr><th scope="row">${md(x)}の週</th><td>${tx(blankV(p.gap) ? r.issue : p.gap)}</td><td>${tx(p.plan)}</td><td>${q.length ? `<ul>${q.map((a) => { const z = resOf(a), c = contOf(a); return `<li><b>${z ? (isX(z.v) ? '×' : '○') : '未判定'}</b> ${esc(a.what)}${c > 1 ? `（継続${c}週目）` : ''}${z && !blankV(z.note) ? `<small>結果：${esc(z.note)}</small>` : ''}${z && isX(z.v) && !blankV(z.why) ? `<small>理由：${esc(z.why)}</small>` : ''}</li>`; }).join('')}</ul>` : '<i>アクションプランなし</i>'}</td></tr>`; };
     return `<header><h1>${esc(t.name)}　${+mo.slice(0, 4)}年${mLabel(mo)} 月次まとめ</h1><p>${esc(t.dept || '箱は未設定')}　主担当 ${esc(mainOf(t) || '未設定')}　${o.asOf ? `実績は${md(o.asOf)}まで` : 'MV日報 未連携'}　印刷日 ${ymd(DS.today())}</p></header>
 <h2>今月の実績</h2><div class="prk">${K.map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>
 <h2>アクションプランの達成状況</h2><div class="prk p5">${[['アクションプラン', ps.length + '件'], ['○ できた', ok + '件'], ['× できなかった', jd2.length - ok + '件'], ['未判定', ps.length - jd2.length + '件'], ['達成率', pc(ok, jd2.length)]].map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div><p class="prn">達成率は、判定済みのアクションプランに占める○の割合です。${go.length ? `継続中を含むアクションプランは${go.length}件あります。` : ''}</p>
@@ -1168,14 +1172,13 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   function stepsOf(t, w) {
     const tid = t.id, r = rec(tid, w), base = 'wk.' + tid + '|' + w, lt = light(tid, w);
     const out = [];
-    // 1) 先週のアクションプラン：○・×の判定と、×の理由・翌週の対策
+    // 1) 先週のアクションプラン：○・×の判定と、×のできなかった理由
     const ps = promsOf(tid, add(w, -7)), un = ps.filter((p) => !resOf(p));
-    const xs = ps.filter((p) => { const x = resOf(p); return x && isX(x.v) && (blankV(x.why) || blankV(x.next)); });
-    const lmiss = [un.length ? '未判定' + un.length + '件' : '', xs.length ? '×の理由・翌週の対策が未記入' + xs.length + '件' : ''].filter(Boolean).join('、');
-    const x0 = xs[0] && resOf(xs[0]);
+    const xs = ps.filter((p) => { const x = resOf(p); return x && isX(x.v) && blankV(x.why); });
+    const lmiss = [un.length ? '未判定' + un.length + '件' : '', xs.length ? '×の理由が未記入' + xs.length + '件' : ''].filter(Boolean).join('、');
     out.push({ k: 'last', name: '先週のアクションプラン', n: ps.length - un.length - xs.length, of: ps.length, none: !ps.length, done: !un.length && !xs.length, blocker: !!(un.length || xs.length),
-      cond: '○・×判定と、×の理由・翌週の対策を入力で完了', miss: !ps.length ? '先週決めたアクションプランはありません' : lmiss || 'すべて判定済み',
-      focus: un[0] ? '#seg_' + un[0].id + ' button' : xs[0] ? '[data-b="pres.' + xs[0].id + '.' + (blankV(x0.why) ? 'why' : 'next') + '"]' : '' });
+      cond: '○・×判定と、×の理由を入力で完了', miss: !ps.length ? '先週決めたアクションプランはありません' : lmiss || 'すべて判定済み',
+      focus: un[0] ? '#seg_' + un[0].id + ' button' : xs[0] ? '[data-b="pres.' + xs[0].id + '.why"]' : '' });
     // 2) 課題・解決策：面談する人は確定と同じ条件（根拠を除く4項目）、通常の人はどれか1つ記入
     const pre = r.pre || {}, iss = PRE.some(([k]) => !blankV(pre[k])), memo = !blankV(r.mtgMemo);
     if (lt) out.push({ k: 'ana', name: '課題・解決策', n: iss || memo ? 1 : 0, of: 1, done: iss || memo, cond: '課題・解決策をどれか1つ記入で完了', miss: '課題：' + (iss ? '記入済み' : '未記入') + (memo ? '　以前のMTGメモ：記入済み' : ''),
@@ -1447,8 +1450,12 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     // 動かした結果と書き添え
     let more = '';
     if (r && !o.simple) {
-      if (!o.verify) more += dl('動かした結果どう変わったか（事実1行）', ro ? roTxt(r.note) : ce(`pres.${p.id}.note`, r.v === 'done' ? 'やった件数と、変わった数字や場面を事実で書く' : 'できた件数と、できなかった場面を事実で書く', { tag: 'span', cls: 'note', single: 1, label: '動かした結果どう変わったか' }), 'rsl');
-      if (r.v !== 'done' && !o.verify) more += ro ? dl('できなかった理由', roTxt(r.why)) + dl('翌週のアクション', roTxt(r.next)) : dl('できなかった理由', ce(`pres.${p.id}.why`, 'なぜできなかったか', { tag: 'span', single: 1, label: 'できなかった理由' })) + dl('翌週のアクション', ce(`pres.${p.id}.next`, 'いつ、どうやり直すか', { tag: 'span', single: 1, label: '翌週のアクション' }));
+      // 書く欄は1つ。○は動かした結果（note）、×はできなかった理由（why）。×に以前の結果や翌週のアクションが残っていれば、読むだけで出す
+      if (!o.verify) {
+        const x = isX(r.v), k = x ? 'why' : 'note', l = x ? 'できなかった理由' : '動かした結果';
+        more += dl(l + '（事実1行）', ro ? roTxt(r[k]) : ce(`pres.${p.id}.${k}`, x ? 'どこまでできたか（回数・件数）と、止まった場面・原因を事実で書く' : '実施した回数・件数と、変わった数字や場面を事実で書く', { tag: 'span', cls: 'note', single: 1, label: l }), 'rsl');
+        if (x) more += [['動かした結果', r.note], ['翌週のアクション', r.next]].filter(([, v]) => !blankV(v)).map(([n, v]) => dl(n, roTxt(v), 'old')).join('');
+      }
       const e = evOf(p);
       if (e) {
         const evSeg = `<div class="rseg sm ev" id="ev_${p.id}" role="group" aria-label="効果検証を選ぶ">${Object.entries(EV).map(([k, l]) => `<button type="button" data-a="ev" data-id="${p.id}" data-v="${k}"${e === k ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${l}</button>`).join('')}</div>`;
@@ -1470,7 +1477,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const body = ps.length ? ps.map((p) => resRow(p)).join('') : '<p class="empty-note">前週のアクションプランはありません。</p>';
     const vl = verifyList(t.id, w);
     const vsec = vl.length ? `<div class="vsec"><p class="vh">効果の検証が残っているアクションプラン<span class="mut sm">${vl.length}件　実行したあと、効果をまだ確かめていないアクションプランです</span></p>${vl.map((p) => resRow(p, { verify: 1 })).join('')}</div>` : '';
-    const lg = `<p class="lguide" id="lguide">先週の面談で決めたアクションプランが自動で並びます。○か×を選び、動かした結果を事実1行で残します。×のときは理由と翌週のアクションも書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者（片桐側）のみできます。</p>`;
+    const lg = `<p class="lguide" id="lguide">先週の面談で決めたアクションプランが自動で並びます。○は動かした結果を事実1行、×はできなかった理由を事実1行で書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者（片桐側）のみできます。</p>`;
     return `<section class="sec" id="lastsec">${o.noHead ? '' : `<div class="sh"><h3>先週のアクションプラン<span>${md(pw)}の週に決めたアクションプラン　○・×で判定</span>${o.opt || ''}</h3>${cnt}</div>`}${selBar(ps, 'last')}${o.cmp ? '<div class="lbox">' : ''}<div class="rlist">${body}</div>${vsec}${o.cmp ? '</div>' : ''}${o.cmp ? cmp('lastg', t.id, 'この欄の使い方', '', lg) : lg}</section>`;
   }
   /* ---------- 記入者と編集履歴 ----------
@@ -1557,7 +1564,7 @@ ${blankV(r.mtgMemo) ? '' : `<details class="oldmtg"${o.ro ? ' open' : ''}><summa
   const PROM_PH = '翌週までにやる行動と達成条件（何をどうすれば○か）を具体的に書く';
   function promRow(p, draft) {
     const ch = p.carry ? chainOf(p) : [], key = `prom_${p.id}`;
-    const prog = ch.length ? `<p class="prog2">経過　${ch.map((x) => { const r = resOf(x); return `${md(x.wk)}の週 ${r ? EXEC[r.v] : '未入力'}${r && r.note ? `（${esc(r.note)}）` : ''}${r && r.next ? `、翌週のアクション：${esc(r.next)}` : ''}`; }).join('　')}</p>` : '';
+    const prog = ch.length ? `<p class="prog2">経過　${ch.map((x) => { const r = resOf(x); return `${md(x.wk)}の週 ${r ? EXEC[r.v] : '未入力'}${factOf(r) ? `（${esc(factOf(r))}）` : ''}${r && r.next ? `、翌週のアクション：${esc(r.next)}` : ''}`; }).join('　')}</p>` : '';
     // 効果の確認日と判断基準は、以前に書いたものがあるアクションプランだけに出す
     const det = p.vdate || p.crit ? `<div class="pd">${dl('効果の確認日', plainSel(`prom.${p.id}.vdate`, dateOpts(p.wk, p.vdate), { label: '効果の確認日', cls: 'auto' }))}${dl('判断基準', ce(`prom.${p.id}.crit`, 'どの数字・行動が変われば効果ありとするか', { tag: 'span', single: 1, label: '判断基準' }))}</div>` : '';
     return `<div class="pr${PSEL.has(p.id) ? ' sel' : ''}" id="pr_${p.id}" data-pid="${p.id}"${draft ? ` data-draft="${p.tid}"` : ''}><div class="pw">${pck(p, true).replace('<input ', draft ? '<input disabled ' : '<input ')}${ce(`prom.${p.id}.what`, PROM_PH, { tag: 'span', cls: 'pt', label: '行動と達成条件', val: lineOf(p) })}${carryTag(p)}</div><div class="pr2">${prog}${det}${delBtn(p, true)}<div class="pmeta">${stampOf(p, 'prom', key)}${histOf(p, 'prom', key)}</div></div></div>`;
@@ -1752,7 +1759,7 @@ ${endOf(t.id) ? '' : AILOG.watch(t.id, w) || `<div id="pabox">${aiView('plan', t
       const gap = blankV(pre.gap) ? r.issue : pre.gap;
       if (blankV(gap) && blankV(pre.plan) && !ps.length) return '';
       const na = '<p class="mut">未記入</p>';
-      const res = ps.map((p) => { const q = resOf(p); return `<li>${q ? `<b class="ox ${isX(q.v) ? 'x' : 'o'}">${isX(q.v) ? '×' : '○'}</b>` : '<b class="ox n">未判定</b>'}<div><p>${esc(p.what)}${carryTag(p)}</p>${q ? `<p class="tr">${blankV(q.note) ? '<span class="mut">結果は未記入</span>' : esc(q.note)}</p>` : ''}</div></li>`; }).join('');
+      const res = ps.map((p) => { const q = resOf(p); return `<li>${q ? `<b class="ox ${isX(q.v) ? 'x' : 'o'}">${isX(q.v) ? '×' : '○'}</b>` : '<b class="ox n">未判定</b>'}<div><p>${esc(p.what)}${carryTag(p)}</p>${q ? `<p class="tr">${factOf(q) ? esc(factOf(q)) : `<span class="mut">${isX(q.v) ? '理由' : '結果'}は未記入</span>`}</p>` : ''}</div></li>`; }).join('');
       return `<li class="tlc${x === sel ? ' on' : ''}" data-w="${x}"><div class="tlh"><button type="button" class="lnk" data-a="pw" data-tid="${t.id}" data-w="${x}" title="押すと、この週の記録を下に出します">${md(x)}の週</button><span class="mut sm">獲得 ${num(m.wins) ? int(m.wins) + '件' : '-'}</span></div><div class="tlb"><div><h4>課題</h4>${blankV(gap) ? na : `<p>${esc(gap)}</p>`}</div><div><h4>変えた打ち手</h4>${blankV(pre.plan) ? '<p class="mut">解決策は未記入</p>' : `<p>${esc(pre.plan)}</p>`}</div><div><h4>アクションプランと結果</h4>${ps.length ? `<ul>${res}</ul>` : '<p class="mut">アクションプランなし</p>'}</div></div></li>`;
     }).join('');
     return cards ? `<section class="tls" id="timeline"><div class="sh"><h3>課題・変えた打ち手・結果</h3><span class="mut sm">新しい週から順に並びます</span></div><ol>${cards}</ol></section>` : '';
@@ -2419,7 +2426,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       if (el.dataset.v !== 'no' && !S.pres[p.id].ev) S.pres[p.id].ev = 'wait'; // 実行したら、効果は検証待ちから始める
       delete S.ui.chg[p.id];
       syncCarry(p); touch(p.tid, add(p.wk, 7)); save();
-      if (view === 'box') S.ui.focus = pidOf(`pres.${p.id}.note`);
+      if (view === 'box') S.ui.focus = pidOf(`pres.${p.id}.${isX(el.dataset.v) ? 'why' : 'note'}`);
       render();
     },
     chg(el) { S.ui.chg[el.dataset.id] = 1; render(); },
@@ -2479,19 +2486,12 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         }
       }
       if (!light(tid, w) && !rec(tid, w).quiet) {
-        const xs = promsOf(tid, add(w, -7)).filter((p) => { const r = resOf(p); return r && isX(r.v) && (!String(r.why || '').trim() || !String(r.next || '').trim()); });
+        const xs = promsOf(tid, add(w, -7)).filter((p) => { const r = resOf(p); return r && isX(r.v) && blankV(r.why); });
         if (xs.length) {
-          let first = null;
-          xs.forEach((p) => {
-            const r = resOf(p);
-            [['why', r.why], ['next', r.next]].forEach(([k, v]) => {
-              if (String(v || '').trim()) return;
-              const el = document.querySelector(`[data-b="pres.${p.id}.${k}"]`);
-              if (el) { el.classList.add('miss'); if (!first) first = el; }
-            });
-          });
-          if (first) { first.scrollIntoView({ block: 'center' }); first.focus(); }
-          toast('×のアクションプランに未入力があります：できなかった理由・翌週のアクション');
+          const els = xs.map((p) => document.querySelector(`[data-b="pres.${p.id}.why"]`)).filter(Boolean);
+          els.forEach((el) => el.classList.add('miss'));
+          if (els[0]) { els[0].scrollIntoView({ block: 'center' }); els[0].focus(); }
+          toast(`×のアクションプランの「できなかった理由」が${xs.length}件未入力です`);
           return;
         }
       }
