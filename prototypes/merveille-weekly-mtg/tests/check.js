@@ -1406,10 +1406,12 @@ async function shareNote(b, width) {
   await pg.locator('#promsec [data-a="addProm"]').click(); await H.w(200); await pg.keyboard.type('期限なしの新しい行'); await H.blur(); await H.w(300);
   ok('新しい行は期限を持たずに保存され、1件として数える', await pg.evaluate(() => { const p = Object.values(JSON.parse(localStorage.getItem('merveille-weekly-mtg:v2')).prom).find((x) => x.what === '期限なしの新しい行'); return !!p && !p.due && p.who === 'self'; }));
   await H.reset(); await H.go('#p/t04/now');
+  const exs = await pg.evaluate(() => { return [...document.querySelectorAll('.now [data-ph], .now [placeholder]')].map((e) => e.dataset.ph || e.getAttribute('placeholder') || '').filter((x) => /例[）：:]|\d/.test(x.replace('要因を1つ', ''))); });
+  ok(`週次面談の入力欄の案内に、具体例や数字が残っていない（${exs.join('／')}）`, exs.length === 0);
   // 共有事項：配置・初期データ・記入者・編集履歴
   const sec = pg.locator('#sharesec');
   ok('課題・解決策のあとに翌週のアクションプラン、AIの壁打ち、共有事項が続く', await pg.evaluate(() => { const a = document.querySelector('#anasec'), s = document.querySelector('#sharesec'); return a.nextElementSibling.id === 'promsec' && s.previousElementSibling.id === 'aisec' && s.previousElementSibling.previousElementSibling.id === 'promsec'; }));
-  ok('共有事項の見出し・説明・プレースホルダー', (await sec.locator('h3').innerText()) === '共有事項' && (await sec.locator('.sh .mut').innerText()) === '数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）' && (await ph(`[data-b="${B}.share"]`)) === '遅刻が多い、伝えてもやらない、報連相が抜けるなど、事実ベースで残す。例：水曜の朝礼に8分遅刻／前回指摘した商談メモの修正が2件未反映');
+  ok('共有事項の見出し・説明・プレースホルダー', (await sec.locator('h3').innerText()) === '共有事項' && (await sec.locator('.sh .mut').innerText()) === '数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）' && (await ph(`[data-b="${B}.share"]`)) === '面談の場に共有しておきたい事実（勤務態度・体調・連絡事項など）を書く');
   const sv = pg.locator(`[data-b="${B}.share"]`);
   const v0 = await sv.innerText();
   ok('試作データの共有事項（土屋 莉子）と記入者・日時（記入：原 12/16(水) 09:20）、編集履歴（1件）', v0.startsWith('水曜の朝礼に8分遅刻。') && (await sec.locator('.stamp').innerText()) === '記入：原 12/16(水) 09:20' && (await sec.locator('.hist summary').innerText()) === '編集履歴（1件）');
@@ -2698,6 +2700,7 @@ async function t26(b, width) {
   ok('保存容量の目安（無料枠 1,024 MB）が出る', /^保存容量の目安：\d+\.\d MB \/ 1,024 MB（無料枠）$/.test(await pg.locator('#recsec .rcap span').first().innerText()));
   ok('「箱を追加」ボタン（「＋」なし）', (await pg.locator('#recsec [data-a="recAdd"]').innerText()) === '箱を追加');
   await pg.locator('#recsec [data-a="recAdd"]').click(); await H.w(200);
+  ok('録音データの表題の案内にも、具体例が無い', (await pg.locator('#recsec .rbt').first().getAttribute('placeholder')) === '表題（あとで見分けられる短い名前）');
   await pg.locator('#recsec .rbt').first().fill('12/17 ロープレ振り返り'); await pg.keyboard.press('Enter'); await H.w(200);
   let bx = Object.values((await st()).recBoxes);
   ok('箱を追加すると表題を書ける（面談実施者や課の入力は不要）', bx.length === 1 && bx[0].title === '12/17 ロープレ振り返り' && bx[0].traineeId === 't21');
