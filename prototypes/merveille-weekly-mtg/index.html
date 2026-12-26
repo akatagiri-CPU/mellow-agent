@@ -132,15 +132,12 @@ span.ce{display:inline-block;padding:2px 8px;min-width:8em}
 .share.ro{margin-bottom:0;border:0;border-radius:0;background:none;padding:2px 0;min-height:0}
 #sharesec .sh .stamp{margin-left:auto}
 .pl{display:flex;flex-direction:column}
-.ph,.pr{display:grid;grid-template-columns:minmax(0,1fr) 160px;gap:12px;align-items:center}
-.ph{color:#6b6b66;font-size:12px;padding:8px 2px;border-bottom:1px solid var(--line)}
-.pr{padding:9px 0;border-bottom:1px solid var(--line);align-items:start}
-.pr .pw{font-size:14.5px;padding-top:4px}
-.pr .pt{padding:3px 8px;min-width:6em}
+.pr{padding:9px 0}
+.pr .pw{display:flex;align-items:center;gap:4px 8px;font-size:14.5px}.pr .pw .pck{margin:0;flex:none}.pr .pw .tag{flex:none;margin:0}
+.addp{margin:4px 0 0}.pls{font-style:normal}.pls::before{content:"＋"}#pabox{margin-top:12px}
+.pr .pt{flex:1 1 0;width:100%;min-width:0;min-height:42px;box-sizing:border-box;padding:9px 12px;line-height:1.6;border:1px solid #c9d3df;border-radius:8px;background:#fff}
 .ps{border:1px solid #d5d5cf;background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2355554f' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;font:inherit;font-size:13.5px;color:var(--ink);padding:4px 22px 4px 8px;border-radius:6px;cursor:pointer;appearance:none;-webkit-appearance:none;width:100%}
 .ps:hover{border-color:#a3a39c}.ps:focus{outline:none;border-color:#7d8fb3;box-shadow:0 0 0 3px #eef1f7}
-.emptyrow{margin-top:10px;width:100%;text-align:left;border:1px dashed #cfcfca;border-radius:7px;background:none;color:#8a8a84;padding:9px 12px;cursor:pointer;font-size:13.5px}
-.emptyrow:hover{border-color:#a9a9a3;color:#55554f;background:#fafaf8}
 .foot{display:flex;align-items:center;gap:16px;margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
 .okd{font-size:12.5px;color:var(--g);font-weight:500}
 .cm{padding:22px 20px}
@@ -198,7 +195,7 @@ p.av2{padding:2px 0}
 .ana .ar3{grid-template-columns:1fr;gap:1px}.ana .ak{white-space:nowrap}
 .rv{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.rv .av2{align-self:stretch}
 .inp{padding:2px 4px}
-.pr2{grid-column:1/-1;display:flex;flex-direction:column;gap:2px;margin-top:-2px}
+.pr2{grid-column:1/-1;display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .prog2{font-size:12px;color:#55554f;padding:0 4px}
 .pd{display:flex;flex-direction:column;gap:0;padding:0 2px}
 /* 課題・解決策：横幅いっぱいの1列で、5項目を常に開いておく。見出しは濃く、例は中間のグレー */
@@ -454,12 +451,11 @@ body.auth{background:var(--navy)}
   .now .nm{padding:14px;border-right:0}
   .rr{grid-template-columns:22px minmax(0,1fr)}.rwho{grid-column:2;text-align:left;flex-direction:row;gap:10px}
   .rseg button{min-height:44px;padding:4px 10px}
-  .ph{display:none}.pr{grid-template-columns:minmax(0,1fr)}.pr .pw{grid-column:1/-1}
+  .addp{min-height:44px}.pr .pw{flex-wrap:wrap}.pr .pt{min-height:48px;flex-basis:calc(100% - 40px)}
   .ar3{grid-template-columns:1fr;gap:0}.ana .mtgm{min-height:140px}.ana .ak{white-space:normal}.dl{flex-wrap:wrap;gap:0 8px}.dk{width:auto}.dl .ce{flex-basis:100%}
   .rseg.ev{flex-wrap:wrap}.rseg.ev button{min-height:44px;flex:1 1 30%;border-top:1px solid #d6d6d1;margin-top:-1px}
   .evw,.rw{min-height:44px}.ps.auto{min-height:44px}
   .ps{min-height:44px;font-size:15px}
-  .emptyrow{min-height:48px}
   .lnk{min-height:44px}
   .cm{border-top:1px solid var(--line);padding:16px 14px}
   .byseg button{min-height:44px;padding:4px 14px}
@@ -956,14 +952,14 @@ html.noscroll{overflow:hidden}
 .cmp{border:1px solid var(--line);border-radius:8px;margin-top:10px;background:#fbfcfe}.cmpb{padding:2px 12px 12px;background:#fff;border-radius:0 0 8px 8px}
 .cmp.gd{border:0;background:none;margin:0}.cmp.gd>summary{padding:0;min-height:28px;color:var(--navy);font-size:12.5px}.cmp.gd>summary .chev{margin-left:0}.cmp.gd>.eguide{margin:4px 0 8px}
 .now .rlist .rr{padding:7px 0}
-.lbox,.t-now #promsec .pl{max-height:460px;overflow:auto;overscroll-behavior:auto}.t-now #promsec .emptyrow{position:sticky;bottom:0;background:#fff}
+.lbox,.t-now #promsec .pl{max-height:460px;overflow:auto;overscroll-behavior:auto}
 @media (min-width:821px){.guide:has(.gd:not([open])) + .wst{margin:-24px 0 0 150px;justify-content:flex-end}}
 .cmp[data-k^="lastg_"]{border:0;background:none;margin-top:4px}.cmp[data-k^="lastg_"]>summary{padding:0;min-height:26px;color:var(--navy);font-size:12.5px}.cmp[data-k^="lastg_"]>summary b{font-weight:500}.cmp[data-k^="lastg_"]>summary .chev{margin-left:0}.cmp[data-k^="lastg_"]>.cmpb{padding:0}
 @media (min-width:821px){
   .t-now .nm>.sec{margin-top:12px}.t-now .sh{padding-bottom:4px}
   .t-now #lastsec .rt{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}.t-now #lastsec .rl{margin:0}.t-now #lastsec .rmore{flex-basis:100%}
   .t-now #lastsec .rwho{flex-direction:row;gap:10px}.t-now #lastsec .rr{padding:5px 0;align-items:center}
-  .t-now .pl.none .ph{display:none}.t-now .emptyrow{margin-top:6px;padding:6px 12px}
+
   .t-now #sharesec .sh>.mut{display:none}.t-now .recs .rcap{margin-bottom:0;min-height:34px}.t-now .rcap + .rtool{margin:-34px 0 4px}.t-now .rnone{margin-top:-2px}
   .t-now .fblk{margin-top:12px;padding:7px 12px}.t-now .fblk ul{margin-top:2px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.t-now .fblk li{flex-wrap:nowrap}.t-now .fblk li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t-now .fblk .fj{white-space:nowrap;flex:none;min-height:24px}
   .t-now .fblk + .foot{margin-top:8px;padding-top:8px}
@@ -977,7 +973,7 @@ html.noscroll{overflow:hidden}
   .mvst{grid-column:2/-1;grid-row:3;padding:2px 8px;font-size:11px;min-height:40px}.mvst b{font-size:11.5px;white-space:nowrap}
   .side .sfoot{grid-column:3;grid-row:4;flex-wrap:nowrap;justify-content:flex-end;gap:0 10px;font-size:12px;white-space:nowrap}.side{position:relative}.side .sfoot .em{position:absolute;left:12px;top:10px;height:32px;line-height:32px;max-width:calc(100vw - 310px)}.side .sfoot .acct{flex:none}.side .sfoot .rst{display:none}.side .sfoot:has(.sync:is(.offline,.error)){grid-column:1/-1;grid-row:5;flex-wrap:wrap;white-space:normal}.side .sfoot .sync{flex:none}
   .side .mfil{grid-column:1/3;grid-row:4;max-width:calc(100vw - 164px);flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.side .mfil button{flex:none}
-  .lbox,.t-now #promsec .pl{max-height:560px}
+  .lbox{max-height:560px}.t-now #promsec .pl{max-height:640px}
   .mvpl{margin-left:0;font-size:11.5px;order:3}.bh .bti{flex:1 1 60%}
   .mvp{height:262px}.mvgoal{position:sticky;left:0;width:calc(100vw - 84px)}.spr>.spa{flex:1 1 100%}
   .kpis{gap:6px;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:104px 104px 104px 104px 104px 104px 138px 134px;overflow-x:auto;padding-bottom:4px}
