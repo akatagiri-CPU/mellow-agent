@@ -646,7 +646,8 @@ a{color:var(--navy)}
 .pl1 .dot{width:6px;height:6px}
 .pp .pl1 .gp{margin-left:auto;white-space:nowrap;flex:none;font-weight:700;font-size:12.5px}
 .pl2{display:flex;align-items:center;gap:5px}
-.pn5{font-size:11.5px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pn5{font-size:11.5px;color:var(--mut);font-variant-numeric:tabular-nums;font-feature-settings:'palt';white-space:nowrap}.pn5.ok{background:#e3f1e8;color:#1f6b43;border-radius:4px;padding:0 5px;font-weight:700}
+.gl1.ok{color:#1f6b43}.gmis{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}.gmis .gl1{margin-right:2px;color:#8a4b00}.gmc{min-height:30px;padding:3px 12px;border:1px solid #e3c08d;border-radius:999px;background:#fff9ef;color:#6e3c00;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer}.gmc:hover{background:#ffefd6}.gmc:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 .qnone{padding:6px 8px}
 /* 今週の次の一手 */
 .guide{margin:0 0 14px}
@@ -983,7 +984,7 @@ html.noscroll{overflow:hidden}
   .mvtabs{flex-wrap:wrap}.mvtabs [role="tablist"]{max-width:100%}.mvtabs [role="tab"]{min-height:40px;padding:5px 10px}.mvbig{min-height:40px;margin-left:auto}
   .mvt.day th:first-child,.mvmb .mvt th:first-child,.mvt tbody th{position:sticky;left:0;background:#f7f9fc;z-index:1}.mvt thead th:first-child{z-index:2;left:0}
   .mv2,.two{grid-template-columns:minmax(0,1fr);gap:0}.mv2>div+div{margin-top:10px;overflow-x:auto}
-  .cmp>summary{min-height:44px}.cmp.gd>summary{min-height:40px}.gline{flex-wrap:wrap}.gline .gl1{white-space:normal}
+  .gmc{min-height:40px}.gpill{white-space:nowrap}.cmp>summary{min-height:44px}.cmp.gd>summary{min-height:40px}.gline{flex-wrap:wrap}.gline .gl1{white-space:normal}
   .modal.mvbigm{padding:0}.mvm{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:8px}.mvmh{flex-wrap:wrap}.mvmh h2{flex-basis:100%}
   .mph{display:none}.mpr{grid-template-columns:minmax(0,1fr) auto}.mpr input{grid-column:1/-1;min-height:44px;font-size:16px}.mpr b{grid-row:1}.mpr span{grid-row:1;grid-column:2}
 }
@@ -1021,7 +1022,7 @@ html.noscroll{overflow:hidden}
   .gall{display:inline;font-size:12px;white-space:nowrap}.plist.q .gall{display:none}
   .side .dhint{display:none;margin:-3px 4px 5px}
   .side .pp{gap:2px;padding:5px 8px;margin:0 0 4px;border-radius:8px}
-  .pl2{min-width:0}.pp .pdue{margin-left:auto;flex:none;font-size:11px;white-space:nowrap;color:var(--mut)}.pp .pdue.ok{color:var(--g);font-weight:700}
+  .pl2{min-width:0}.pl2 .lbl{flex:0 1 auto;min-width:0}.pl2 .pn5{flex:none}.pp .pdue{margin-left:auto;flex:none;font-size:11px;white-space:nowrap;color:var(--mut)}.pp .pdue.ok{color:var(--g);font-weight:700}
   .pp .nb{flex-direction:row;align-items:baseline;gap:6px}.pp .nm{line-height:1.35}
   .side .sfoot{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 8px;padding:2px 4px 0;border-top:1px solid var(--line)}
   .side .sync{min-width:0}.side .sync:is(.offline,.error){flex:1 1 100%}
