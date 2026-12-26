@@ -3,7 +3,7 @@
  * 保存先は共有データの master.mv["新人の番号|YYYY-MM"] = { asOf, days, sum }。scripts/sync-mv-nippo.mjs が毎朝入れる。
  *   days：1日1行の並び [日, 稼働, 計画, 獲得, 訪問, インターホン, 総対面, 主権対面, 宅内商談, 宅外商談, 宅内契約, 宅外契約]。空は null（0とは区別する）
  *         稼働は 1（稼働）・0（休み）・'研修'・null。研修は稼働日数に数えない
- *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか、「未入力」（つながっていない人は「未連携」）と出す
+ *   sum ：月の合計（work, wins, visits など）と、残営業日 rest・合算予実 fc・曜日別予実 fcWd。無い項目は日別から計算するか、「-」（つながっていない人は「未連携」）と出す
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -13,8 +13,8 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const WD = '日月火水木金土';
   const wdOf = (s) => new Date(s + 'T00:00').getDay();
-  /** 値の状態。未連携（MV日報とつながっていない）・未入力（つながっているが値が空）・0（記録があって0）を分けて見せる */
-  const NOLINK = '<em class="na nolink" title="MV日報とまだつながっていません">未連携</em>', BLANK = '<em class="na blank" title="値がまだ入っていません">未入力</em>';
+  /** 値の状態。未連携（MV日報とつながっていない）・-（つながっているが値が空）・0（記録があって0）を分けて見せる */
+  const NOLINK = '<em class="na nolink" title="MV日報とまだつながっていません">未連携</em>', BLANK = '<em class="na" title="値がまだ入っていません">-</em>';
   const n0 = (v, u = '', na = BLANK) => (num(v) ? (Math.round(v) === 0 ? `<em class="z0">0${u}</em>` : Math.round(v).toLocaleString('ja-JP') + u) : na);
   const pct = (a, b) => (num(a) && b > 0 ? ((a / b) * 100).toFixed(2) + '%' : '-');
   const rate = (a, b) => (num(a) && b > 0 ? Math.round((a / b + Number.EPSILON) * 100) / 100 : null);
@@ -94,11 +94,11 @@
 
   const DH = ['日', '曜', '出勤', '計画', '獲得', '訪問', 'インターホン', '総対面', '主権', '宅内商談', '宅外商談', '宅内契約', '宅外契約'];
   function dayTable(o) {
-    // 稼働の日の空欄は「未入力」、記録があって0の日は「0」。休み・研修の日は、値が無ければ「-」（0件とは出さない）
-    const c = (v, r) => (num(v) && (v > 0 || r.work > 0) ? n0(v) : r.work > 0 || r.work == null ? BLANK : '-');
-    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ` class="${r.training ? 'trn' : r.work === 0 ? 'off' : 'unk'}"`}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.training ? '<i class="att t">研修</i>' : r.work > 0 ? '<i class="att w">稼働</i>' : r.work === 0 ? '<i class="att h">休み</i>' : '<i class="att n">未入力</i>'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k], r)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+    // 記録があって0の稼働日は「0」。空欄と、休み・研修で値が無い日は「-」（0件とは出さない）
+    const c = (v, r) => (num(v) && (v > 0 || r.work > 0) ? n0(v) : '-');
+    return `<table class="mvt day"><thead><tr>${DH.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${o.days.map((r) => { const w = wdOf(r.date); return `<tr${r.work > 0 ? '' : ` class="${r.training ? 'trn' : r.work === 0 ? 'off' : 'unk'}"`}><th scope="row">${+r.date.slice(5, 7)}/${+r.date.slice(8)}</th><td class="${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</td><td>${r.training ? '<i class="att t">研修</i>' : r.work > 0 ? '<i class="att w">稼働</i>' : r.work === 0 ? '<i class="att h">休み</i>' : '-'}</td>${['plan', 'wins', 'visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'].map((k) => `<td>${c(r[k], r)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   }
-  const LEGEND = '<p class="mvleg" aria-label="表の見方"><i class="att w">稼働</i><i class="att t">研修</i><i class="att h">休み</i><i class="att n">未入力</i><span><b class="z0">0</b> 記録があって0件</span><span>- 休み・研修で記録なし</span></p>';
+  const LEGEND = '<p class="mvleg" aria-label="表の見方"><i class="att w">稼働</i><i class="att t">研修</i><i class="att h">休み</i><span><b class="z0">0</b> 記録があって0件</span><span>- 入力なし・休み・研修</span></p>';
   const none = (t) => `<p class="mvnone">${t}</p>`;
   function actTable(o) {
     const K = [['visits', '訪問'], ['face', '対面'], ['main', '主権対面'], ['inTalk', '宅内商談'], ['outTalk', '宅外商談'], ['inDeal', '宅内契約'], ['outDeal', '宅外契約']];
@@ -125,10 +125,10 @@
   /** 週報ページの一番上の欄。x = { o, sup, tid, tab, tag, ro, planned（予定稼働日数）, std（基準値） } */
   function section(x) {
     const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
-    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : l === '計画' ? `${l} ${BLANK}` : `${l} -`), na = o.has ? BLANK : NOLINK;
+    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`), na = o.has ? BLANK : NOLINK;
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
-    const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '未入力' : `<strong>${x.planned}</strong>日`}</p>`
-      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="未入力" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
+    const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '-' : `<strong>${x.planned}</strong>日`}</p>`
+      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const kpi = [k('稼働日数', n0(o.work, '日', na), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件', na), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits, '', na), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
       k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.main)} / ${pct(o.outTalk, o.main)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
