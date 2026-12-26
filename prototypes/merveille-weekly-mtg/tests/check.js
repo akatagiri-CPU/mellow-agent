@@ -2469,7 +2469,7 @@ async function aiLogs(b, width) {
   await ctx.close();
 }
 
-/* 翌週のアクションプラン：1件＝1行の入力枠、追加と空の行の後始末、AIの具体性チェックと履歴 */
+/* 翌週のアクションプラン：1件＝1行の入力枠、追加と空の行の後始末、AIとの壁打ちと履歴 */
 async function planLine(b, width) {
   const tag = `1行のプラン${width}`, ok = okf(tag), mobile = width < 500, W = '2026-12-14', K = `t22|${W}`;
   const { ctx, pg } = await page(b, { width, user: 'akatagiri@mellow-jp.biz', name: '片桐', tag }), reqs = [];
@@ -2506,20 +2506,22 @@ async function planLine(b, width) {
   ok('2件が保存され、1件＝1行の文だけを持つ（担当・期限・完了条件は空）', s1.map((p) => p.what).join() === '質問を意識する,訪問を1日12件' && s1.every((p) => !p.who && !p.due && !p.cond && !p.fresh) && (await pg.locator('#gr_prom .gst').innerText()) === '完了');
   await rows.nth(1).locator('.pck input').click(); await pg.waitForTimeout(200); await pg.click('#promsec [data-a="pDelSel"]'); await pg.waitForTimeout(200); await pg.click('.modal [data-m="ok"]'); await pg.waitForTimeout(300);
   ok('チェックと一括削除は今までどおり使える', (await rows.count()) === 1);
-  // 2) AIの具体性チェック
+  // 2) AIとの壁打ち
   await pg.click('#pabtn'); await pg.waitForSelector('#pabox .aic'); const q = reqs[0], nm = await pg.evaluate(() => window.MV.DataSource.trainee('t22').name);
-  ok('具体性チェックとして送り、文は1行だけで、氏名は送らない', q.mode === 'plan' && JSON.stringify(q.input.promises) === '[{"what":"質問を意識する"}]' && !JSON.stringify(q).includes(nm.split(' ')[0]));
-  ok('「判定しにくい点・リーダーへの問いかけ・具体化したアクションプラン候補」の3つで出し、仮IDは氏名に戻し、HTMLは文字のまま出す', (await pg.locator('#pabox .aic h4').allInnerTexts()).map((x) => x.replace(/^\d\s*/, '')).join() === '判定しにくい点,リーダーへの問いかけ,具体化したアクションプラン候補' && (await pg.locator('#pabox .aic ol li').first().innerText()) === `${nm}が質問を3つ聞き、5件中3件でメモが残れば○` && (await pg.locator('#pabox .aic ol li b').count()) === 0);
+  ok('プランの壁打ちとして送り、文は1行だけで、氏名は送らない', q.mode === 'plan' && JSON.stringify(q.input.promises) === '[{"what":"質問を意識する"}]' && !JSON.stringify(q).includes(nm.split(' ')[0]));
+  ok('「あいまいな点・抜けている点」「リーダーへの問いかけ」「書き直し案（このまま使える1行）」の3つで出し、仮IDは氏名に戻し、HTMLは文字のまま出す', (await pg.locator('#pabox .aic h4').allInnerTexts()).map((x) => x.replace(/^\d\s*/, '')).join() === 'あいまいな点・抜けている点,リーダーへの問いかけ,書き直し案（このまま使える1行）' && (await pg.locator('#pabox .aic ol li').first().innerText()) === `${nm}が質問を3つ聞き、5件中3件でメモが残れば○` && (await pg.locator('#pabox .aic ol li b').count()) === 0);
   ok('入力欄は書き換えない。壁打ちの欄には出ない', (await rows.first().locator('.pt').innerText()) === '質問を意識する' && (await pg.locator('#aibox .aic').count()) === 0);
   await rows.first().locator('.pt').click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type('質問を3つ聞き、5件中3件でメモが残れば○'); await blur();
   await pg.locator('.aif.aia > summary').click(); await pg.waitForTimeout(200);
-  ok('管理者は、チェック前の文と今の文を見比べられる', (await pg.locator('#pacmp .aid').count()) === 1 && (await pg.locator('#pacmp').innerText()).includes('変更あり') && (await pg.locator('#pacmp .aid p').first().innerText()).includes('質問を意識する') && (await pg.locator('#pacmp .aid p').last().innerText()).includes('5件中3件'));
-  await pg.click('#pabtn'); await pg.waitForFunction(() => document.querySelector('#pabox').innerText.includes('過去のチェック履歴（全2回）')); const c2 = await recs('aiCoachLogs'), f2 = (await recs('aiBeforeLogs')).map((x) => JSON.parse(x.before));
-  ok('結果とチェック前の文を、壁打ちと同じ2つの保存先に種類を分けて残し、共有データには入れない', c2.length === 2 && c2.every((x) => x.kind === 'plan' && x.by === '片桐' && JSON.parse(x.res).plans.length === 2) && f2.every((x) => Object.keys(x).join() === 'promises') && f2[0].promises[0].what === '質問を意識する' && f2[1].promises[0].what.startsWith('質問を3つ') && !/planLogs|aiLogs/.test(JSON.stringify(await saved())));
+  ok('管理者は、壁打ち前の文と今の文を見比べられる', (await pg.locator('#pacmp .aid').count()) === 1 && (await pg.locator('#pacmp').innerText()).includes('変更あり') && (await pg.locator('#pacmp .aid p').first().innerText()).includes('質問を意識する') && (await pg.locator('#pacmp .aid p').last().innerText()).includes('5件中3件'));
+  await pg.click('#pabtn'); await pg.waitForFunction(() => document.querySelector('#pabox').innerText.includes('過去の壁打ち履歴（全2回）')); const c2 = await recs('aiCoachLogs'), f2 = (await recs('aiBeforeLogs')).map((x) => JSON.parse(x.before));
+  ok('結果と壁打ち前の文を、課題の壁打ちと同じ2つの保存先に種類を分けて残し、共有データには入れない', c2.length === 2 && c2.every((x) => x.kind === 'plan' && x.by === '片桐' && JSON.parse(x.res).plans.length === 2) && f2.every((x) => Object.keys(x).join() === 'promises') && f2[0].promises[0].what === '質問を意識する' && f2[1].promises[0].what.startsWith('質問を3つ') && !/planLogs|aiLogs/.test(JSON.stringify(await saved())));
   if (process.env.SHOT) await pg.locator('#promsec').screenshot({ path: `${process.env.SHOT}/pl1_${width}.png` });
   const { pg: ph } = await page(b, { ctx, width, user: 'hara@example.com', name: '原', tag: `${tag}・原` }); await ph.goto(`${ORIGIN}/index.html`); await ph.waitForTimeout(1200); await go(ph);
   ok('招待メンバーにも結果と履歴は見えるが、見比べは出ない', (await ph.locator('#pabox .aih').innerText()).startsWith('第2回（最新）') && (await ph.locator('#pabox .aif').count()) === 1 && (await ph.locator('.aia, #pacmp').count()) === 0);
   await ph.close(); await pg.reload(); await pg.waitForTimeout(1200); await go(pg);
+  const fit = await pg.evaluate(() => ['pabtn', 'aibtn'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(), p = e.closest('section').getBoundingClientRect(); return { t: e.textContent, ok: e.scrollWidth <= e.clientWidth + 1 && r.left >= p.left - 1 && r.right <= p.right + 1 && r.height <= 52 }; }));
+  ok(`2つのボタンは「AIと壁打ち」の言い回しで、1行に収まる（${fit.map((x) => x.t).join('・')}）`, fit.every((x) => x.ok) && fit[0].t === 'もう一度AIとプランを壁打ちする' && fit[1].t === 'AIと壁打ちする' && (await pg.locator('#aisec h3').innerText()) === 'AIと壁打ちする' && (await pg.locator('#pabox .aib').innerText()).includes('動ける内容になっているかAIと壁打ちして詰めます（登録済みの氏名は仮IDに置き換えて送信）') && !/具体性|チェック前|チェック履歴|AIに壁打ち/.test(await pg.locator('body').innerText()));
   ok('読み込み直しても最新の結果が出る', (await pg.locator('#pabox .aih').innerText()).startsWith('第2回（最新）'));
   const vis = await pg.evaluate(() => ({ t: document.querySelector('#promsec').textContent, hs: document.documentElement.scrollWidth > innerWidth + 1 }));
   ok('欄に禁止記号と所要時間の表現がなく、横スクロールも出ない', !/[★→■▶※⇒●◆]|\d+\s*(秒|分|時間)/.test(vis.t) && !vis.hs);
@@ -2541,7 +2543,7 @@ async function planLine(b, width) {
   await ctx.close();
 }
 
-/* AIに壁打ちする・自動アラート・値の区別・月次まとめの印刷 */
+/* AIと壁打ちする・自動アラート・値の区別・月次まとめの印刷 */
 async function coachEtc(b, width) {
   const H = await open(b, width, `AIと注意${width}`), { pg, ok } = H, mobile = width < 500; await H.reset();
   const URL0 = 'https://merveille-weekly-mtg-ai.onrender.com/api/ai-coach', reqs = [], KEYL = 'merveille-weekly-mtg:v2';
@@ -2562,7 +2564,7 @@ async function coachEtc(b, width) {
   const set = async (sel, v) => { await pg.locator(sel).click(); await pg.keyboard.press('Control+A'); await pg.keyboard.press('Delete'); if (v) await pg.keyboard.type(v); };
   // 1) 自分で書いてから押せる
   await put("Object.values(s.prom).filter((p) => p.tid === 't22' && p.wk === '2026-12-14').forEach((p) => delete s.prom[p.id]);"); await H.go('#id=t22&tab=now');
-  ok('「AIに壁打ちする」は翌週のアクションプランのすぐ下にあり、課題と打ち手があれば押せる', await pg.evaluate(() => document.querySelector('#aisec').previousElementSibling.id === 'promsec') && await B.isEnabled() && !(await pg.locator('#aihint').isVisible()));
+  ok('「AIと壁打ちする」は翌週のアクションプランのすぐ下にあり、課題と打ち手があれば押せる', await pg.evaluate(() => document.querySelector('#aisec').previousElementSibling.id === 'promsec') && await B.isEnabled() && !(await pg.locator('#aihint').isVisible()));
   await set(`[data-b="${W}plan"]`, '');
   ok('打ち手もアクションプランも空にすると、その場で押せなくなり、理由を1行で出す', await B.isDisabled() && (await pg.locator('#aihint').innerText()) === '先に課題と打ち手を自分の言葉で入力すると押せます');
   await pg.locator('#promsec .pt').click(); await H.w(250); await pg.keyboard.type('原さんが白石さんに質問を見せる');

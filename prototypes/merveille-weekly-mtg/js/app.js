@@ -634,8 +634,8 @@
   const alBadge = (t, w) => { const a = alertsOf(t, w); return a.length ? `<span class="wal" title="${esc(a.map((x) => x.t).join('・'))}">${a[0].s || a[0].t}${a.length > 1 ? `ほか${a.length - 1}件` : ''}</span>` : ''; };
   const alTags = (t, w) => `<span class="als" id="alerts">${alertsOf(t, w).map((x) => `<span class="wal" data-k="${x.k}">${x.t}</span>`).join('')}</span>`;
 
-  /* ---------- AIに壁打ちする（送信と匿名化は js/coach.js） ---------- */
-  // 種類は2つ。coach：課題と打ち手の壁打ち、plan：翌週のアクションプランの具体性チェック。どちらも js/ai-logs.js が1回ずつ別に保存する
+  /* ---------- AIと壁打ちする（送信と匿名化は js/coach.js） ---------- */
+  // 種類は2つ。coach：課題と打ち手の壁打ち、plan：翌週のアクションプランの壁打ち。どちらも js/ai-logs.js が1回ずつ別に保存する
   const AIK = { coach: { box: 'aibox', id: 'ai' }, plan: { box: 'pabox', id: 'pa' } };
   const AIST = {}; // 待っている間と失敗の表示だけ
   const aiKey = (kind, t, w) => `${kind}|${t.id}|${w}`;
@@ -650,7 +650,7 @@
   /** 開いている人・週の、AIの2つの欄だけを描き直す */
   const aiDraw = () => { const t = view === 'box' && tab === 'now' && DS.trainee(vtid); if (t) Object.entries(AIK).forEach(([kind, K]) => { const b = document.getElementById(K.box); if (b) b.innerHTML = aiView(kind, t, S.ui.week); }); };
   AILOG.onChange(aiDraw);
-  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView('coach', t, w)}</div></section>`);
+  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIと壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView('coach', t, w)}</div></section>`);
   /** 入力に合わせて、ボタンを押せるかどうかと、管理者向けの見比べだけを直す */
   function aiGate() {
     const t = DS.trainee(vtid), w = S.ui.week; if (!t) return;
@@ -2512,7 +2512,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         const short = [];
         if (String(pre.plan || '').trim().length < 8) short.push('解決策');
         if (ps.some((p) => String(p.what).trim().length < 8)) short.push('翌週のアクションプラン');
-        if (short.length) soft = `。具体性の確認：${short.join('と')}が短めです`;
+        if (short.length) soft = `。${short.join('と')}が短めです`;
       }
       const r = rec(tid, w, true); const s = snap();
       r.done = TODAY; r.cls = clsOf(tid, w).c; touch(tid, w); save(); render();

@@ -1,5 +1,5 @@
 /*
- * 週次面談「AIに壁打ちする」用の小さなサーバー。外部のライブラリは使わない。
+ * 週次面談「AIと壁打ちする」用の小さなサーバー。外部のライブラリは使わない。
  *   GET  /healthz       … { ok: true }
  *   POST /api/ai-coach  … 課題と打ち手への助言を { facts, questions, options } で返す。
  *                         mode が plan のときは、翌週のアクションプランの具体性を見て { points, questions, plans } で返す

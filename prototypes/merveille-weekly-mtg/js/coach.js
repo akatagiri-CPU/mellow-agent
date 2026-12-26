@@ -1,5 +1,5 @@
 /*
- * AIに壁打ちする：送る内容の匿名化、ai-server への送信、返答の表示。
+ * AIと壁打ちする：送る内容の匿名化、ai-server への送信、返答の表示。
  * 登録済みの氏名は端末の中で仮ID（新人は M-01、担当者は L-01 の形）に置き換え、氏名のまま外へ出さない。
  * 返答と、押す直前に書いてあった内容は、1回ずつ別の保存先に残す（js/ai-logs.js）。入力欄には書き込まない。
  */
@@ -75,14 +75,14 @@
   const cards = (list) => `<div class="aic">${list.map(([h, body], i) => `<section><h4><i>${i + 1}</i>${h}</h4>${body}</section>`).join('')}</div>`;
   /** 種類ごとの違い：返答の形の確かめ方、残す形、見せ方、見比べる項目、画面の言葉 */
   const KIND = {
-    coach: { id: 'ai', items: ITEMS, btn: 'AIに壁打ちする', again: 'もう一度AIに壁打ちする', hint: '先に課題と打ち手を自分の言葉で入力すると押せます', past: '過去の壁打ち履歴', cmp: '管理者用：壁打ち前の入力と見比べる', was: '壁打ち前',
+    coach: { id: 'ai', items: ITEMS, btn: 'AIと壁打ちする', again: 'もう一度AIと壁打ちする', hint: '先に課題と打ち手を自分の言葉で入力すると押せます', past: '過去の壁打ち履歴', cmp: '管理者用：壁打ち前の入力と見比べる', was: '壁打ち前',
       ok: (r) => obj(r) && strs(r.facts) && strs(r.questions) && Array.isArray(r.options) && r.options.every((o) => obj(o) && strs([o.action, o.aim, o.verify])),
       res: (r, f) => ({ facts: r.facts.slice(0, 3).map(f), questions: r.questions.slice(0, 2).map(f), options: r.options.slice(0, 3).map((o) => ({ action: f(o.action), aim: f(o.aim), verify: f(o.verify) })) }),
       card: (r) => cards([['事実の整理', `<ul>${li(r.facts)}</ul>`], ['リーダーへの問いかけ', `<ul>${li(r.questions)}</ul>`], ['打ち手の候補と検証方法', `<ol>${r.options.map((o) => `<li><b>${esc(o.action)}</b><p><span>狙い</span>${esc(o.aim)}</p><p><span>検証方法</span>${esc(o.verify)}</p></li>`).join('')}</ol>`]]) },
-    plan: { id: 'pa', items: ITEMS.slice(5), btn: 'AIで具体性をチェック', again: 'もう一度AIで具体性をチェック', hint: '先にアクションプランを書くと押せます', note: '登録済みの氏名は仮IDに置き換えて送ります', past: '過去のチェック履歴', cmp: '管理者用：チェック前の入力と見比べる', was: 'チェック前',
+    plan: { id: 'pa', items: ITEMS.slice(5), btn: 'AIとプランを壁打ちする', again: 'もう一度AIとプランを壁打ちする', hint: '先にアクションプランを書くと押せます', note: '動ける内容になっているかAIと壁打ちして詰めます（登録済みの氏名は仮IDに置き換えて送信）', past: '過去の壁打ち履歴', cmp: '管理者用：壁打ち前の入力と見比べる', was: '壁打ち前',
       ok: (r) => obj(r) && strs(r.points) && strs(r.questions) && strs(r.plans),
       res: (r, f) => ({ points: r.points.slice(0, 3).map(f), questions: r.questions.slice(0, 2).map(f), plans: r.plans.slice(0, 3).map(f) }),
-      card: (r) => cards([['判定しにくい点', `<ul>${li(r.points)}</ul>`], ['リーダーへの問いかけ', `<ul>${li(r.questions)}</ul>`], ['具体化したアクションプラン候補', `<ol>${li(r.plans)}</ol>`]]) },
+      card: (r) => cards([['あいまいな点・抜けている点', `<ul>${li(r.points)}</ul>`], ['リーダーへの問いかけ', `<ul>${li(r.questions)}</ul>`], ['書き直し案（このまま使える1行）', `<ol>${li(r.plans)}</ol>`]]) },
   };
   /** 残すのは見比べる項目だけ。アクションプランは1行の文で持つ */
   const cleanBefore = (kind, b) => { b = obj(b) ? b : {}; return Object.fromEntries(KIND[kind].items.map(([k]) => [k, k === 'promises' ? (Array.isArray(b.promises) ? b.promises : []).filter(obj).slice(0, 20).map((p) => ({ what: clip(line(p.what, p.cond)) })) : clip(b[k])])); };

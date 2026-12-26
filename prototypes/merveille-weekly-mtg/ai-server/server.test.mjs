@@ -148,7 +148,7 @@ test('画面側の匿名化と送る形が、サーバーの受け取る形と�
 const PLAN = { points: ['「意識する」は、やったかどうかを確かめられない'], questions: ['何件できたら○ですか'], plans: ['質問を3つ聞き、5件中3件でメモが残れば○'] };
 const PREQ = { mode: 'plan', memberId: 'M-01', input: { promises: [{ what: '質問を意識する' }] } };
 
-test('具体性チェック：アクションプランだけで使え、専用の指示と形で頼み、3つの構成で返す', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+test('プランの壁打ち：アクションプランだけで使え、専用の指示と形で頼み、3つの構成で返す', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
   const r = await ask(PREQ); assert.equal(r.status, 200); assert.deepEqual(r.b, PLAN);
   const b = calls[0].b, p = b.messages[0].content; assert.equal(b.response_format.json_schema.name, 'plan_check'); assert.equal(b.store, false);
   assert.deepEqual(Object.keys(b.response_format.json_schema.schema.properties), ['points', 'questions', 'plans']);
@@ -157,13 +157,13 @@ test('具体性チェック：アクションプランだけで使え、専用�
   assert.deepEqual(JSON.parse(b.messages[1].content).input.promises, [{ what: '質問を意識する' }]);
 }));
 
-test('具体性チェック：アクションプランが無い・決めていない mode・氏名の項目は断る', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+test('プランの壁打ち：アクションプランが無い・決めていない mode・氏名の項目は断る', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
   for (const input of [{}, { issue: '課題', plan: '打ち手' }, { promises: [{ what: ' ' }] }]) { const r = await ask({ ...PREQ, input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に翌週のアクションプラン/); }
   for (const mode of ['other', '', 1, null]) assert.equal((await ask({ ...REQ, mode })).status, 400);
   assert.match((await ask({ ...PREQ, name: '見本' })).b.error, /氏名や連絡先/); assert.equal(calls.length, 0);
 }));
 
-test('具体性チェック：記号と所要時間の入った文を除き、1行にそろえ、足りない返答は使わない', async () => {
+test('プランの壁打ち：記号と所要時間の入った文を除き、1行にそろえ、足りない返答は使わない', async () => {
   const s = shape(JSON.stringify({ points: ['★件数が無い', '30分では測れない', '30分のロープレは回数が無い'], questions: ['3分の1で○ですか', '何時間やりますか', '自分で決めますか', '余り'], plans: ['質問を3つ\n聞ければ○', '１時間練習する', '2分類で記録する', 'c', 'd'] }), 'plan');
   assert.deepEqual(s, { points: ['件数が無い'], questions: ['3分の1で○ですか', '自分で決めますか'], plans: ['質問を3つ 聞ければ○', '2分類で記録する', 'c'] });
   for (const x of [GOOD, { ...PLAN, plans: [] }, { ...PLAN, plans: ['15分だけ練習する'] }, { ...PLAN, points: '文' }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => assert.equal((await ask(PREQ)).status, 502));

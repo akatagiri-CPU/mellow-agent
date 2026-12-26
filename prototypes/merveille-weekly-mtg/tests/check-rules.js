@@ -29,7 +29,7 @@ let ok = 0, ng = 0; const t = (n, v) => { if (v) ok++; else ng++; console.log(`$
   const log = (em, o) => base(em, { res: '{"facts":[]}', ...o }), bef = (em, o) => base(em, { before: '{"issue":"x"}', ...o });
   let n = 0; const id = () => `atest${String(++n).padStart(6, '0')}`;
   t('招待メンバーは、返答と直前の入力を同時に作れる', await commit(HARA, [w(L, 'alog00000001', log(HARA)), w(F, 'alog00000001', bef(HARA))]));
-  t('管理者も作れる（具体性チェックの種類も可）', await commit(OWNER, [w(L, 'alog00000002', log(OWNER, { kind: 'plan' })), w(F, 'alog00000002', bef(OWNER, { kind: 'plan' }))]));
+  t('管理者も作れる（プランの壁打ちの種類も可）', await commit(OWNER, [w(L, 'alog00000002', log(OWNER, { kind: 'plan' })), w(F, 'alog00000002', bef(OWNER, { kind: 'plan' }))]));
   t('招待メンバーは返答を読める（1件・一覧）', await get(HARA, L, 'alog00000001') && await list(HARA, L));
   t('招待メンバーは、自分が作った分でも直前の入力を読めない（1件・一覧）', !(await get(HARA, F, 'alog00000001')) && !(await list(HARA, F)));
   t('管理者は直前の入力を読める（1件・一覧）', await get(OWNER, F, 'alog00000001') && await list(OWNER, F));
