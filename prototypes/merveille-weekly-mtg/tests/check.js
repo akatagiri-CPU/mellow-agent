@@ -2405,8 +2405,13 @@ async function coachEtc(b, width) {
   ok('待っている間は「AIサーバーを起動して分析しています」と出て、二重に押せない', (await pg.locator('.aiw').innerText()).trim() === 'AIサーバーを起動して分析しています' && await B.isDisabled());
   await shot('busy', {}); gate.go(); gate = null; await pg.waitForSelector('.aic');
   const body = JSON.parse(reqs[0].b), all = await pg.evaluate(() => [...window.MV.DataSource.trainees().flatMap((t) => [t.name, ...t.name.split(' ')]), '河村', '片桐', '原さん', 'example.com', 'メモ']);
-  ok('決めた接続先に1回だけ送り、氏名・担当者名・メールアドレス・メモを送らない', reqs.length === 1 && reqs[0].u === URL0 && all.filter((x) => x.length > 1).every((x) => !reqs[0].b.includes(x)) && /^M-\d{2}$/.test(body.memberId) && Object.keys(body).join() === 'memberId,kpi,days,recent,input');
+  ok('決めた接続先に1回だけ送り、氏名・担当者名・メールアドレス・メモを送らない', reqs.length === 1 && reqs[0].u === URL0 && all.filter((x) => x.length > 1).every((x) => !reqs[0].b.includes(x)) && /^M-\d{2}$/.test(body.memberId) && Object.keys(body).join() === 'memberId,kpi,comparison,days,recent,input');
   ok('課題・アクションプラン・今月の数字・日別・直近の結果を送り、「原因」の文字は壊さない', body.input.issue.includes('原因は聞く順番') && body.input.issue.startsWith(body.memberId) && body.input.promises.length === 1 && body.kpi.wins === 5 && body.kpi.plan === 10 && body.days.length === 17 && body.days.some((d) => d.kind === '休み') && body.recent.length >= 1 && body.recent[0].results.length >= 1);
+  const scr = await pg.evaluate(() => { const row = (n) => [...[...document.querySelectorAll('#mvp_act tbody tr')].find((r) => r.children[0].textContent === n).querySelectorAll('td')].map((e) => +e.textContent.replace(/[,%]/g, '')), c = [...document.querySelectorAll('#mvp_week table')].map((t) => [...t.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map((e) => +e.textContent.replace(/[,日件]/g, '').replace('±', '')))); return { sum: row('合計（全体）'), rate: row('転換率'), avg: row('1日平均')[0], c }; });
+  const k2 = body.kpi, cp = body.comparison, wk = (x) => [x.visits, x.talk, x.wins].join(), sw = (r) => [r[0], r[3], r[4]].join();
+  ok('宅内外の商談・契約、1日あたり訪問、各転換率は、画面の表と同じ数字を送る', [k2.visits, k2.face, k2.main, k2.talkIn, k2.talkOut, k2.dealIn, k2.dealOut].join() === scr.sum.join() && [k2.faceRate, k2.mainRate, k2.talkInRate, k2.talkOutRate, k2.dealInRate, k2.dealOutRate].join() === scr.rate.slice(1).join() && k2.visitsPerDay === scr.avg && k2.faceRate === 24.84);
+  ok('平日・土日と先週比も画面と同じ数字を送り、日別にも宅内外を入れる', [cp.weekday, cp.weekend].map((x) => [x.work, x.wins, x.prod].join()).join('|') === scr.c[0].slice(0, 2).map((r) => r.join()).join('|') && wk(cp.thisWeek) === sw(scr.c[1][0]) && wk(cp.lastWeek) === sw(scr.c[1][1]) && wk(cp.diff) === sw(scr.c[1][2]) && 'deal' in cp.diff && 'work' in cp.diff && body.days.some((d) => ['talkIn', 'talkOut', 'dealIn', 'dealOut'].every((x) => typeof d[x] === 'number')));
+  ok('サポートありが未入力なら、単独・サポートの数字は送らない', !['supportWins', 'soloWins', 'soloRate', 'soloProd', 'supportProd'].some((x) => x in k2));
   const cards = await pg.locator('.aic h4').allInnerTexts();
   ok('返答を「事実の整理・リーダーへの問いかけ・打ち手の候補と検証方法」の3段で出す', cards.map((x) => x.replace(/^\d\s*/, '')).join() === '事実の整理,リーダーへの問いかけ,打ち手の候補と検証方法' && (await pg.locator('.aic ol li').count()) === 2 && (await pg.locator('.aic').innerText()).includes('検証方法') && (await pg.locator('.ain').innerText()) === '参考にした視点を自分の言葉で上の欄に反映してください');
   ok('返答の中のHTMLは文字のまま出し、入力欄にも保存にも書き込まない', (await pg.locator('.aic img').count()) === 0 && JSON.stringify((await st()).wk['t22|2026-12-14'].pre) === before && !JSON.stringify(await st()).includes('onerror'));
@@ -2416,6 +2421,9 @@ async function coachEtc(b, width) {
   mode = 'limit'; await B.click(); await pg.waitForSelector('.aie'); const e1 = await pg.locator('.aie').innerText();
   mode = 'down'; await B.click(); await H.w(400); const e2 = await pg.locator('.aie').innerText();
   ok('上限や接続の失敗は日本語で知らせ、もう一度押せる', e1.includes('上限の300回') && e2 === 'AIサーバーにつながりませんでした。もう一度押してください' && await B.isEnabled());
+  await pg.locator('#mvsec [data-sup="wins"]').fill('2'); await H.blur(); await H.w(300);
+  await B.click(); await H.w(300); const k3 = JSON.parse(reqs[reqs.length - 1].b).kpi;
+  ok('サポートありを入れると、単独・サポートの数字も送る', [k3.supportWins, k3.soloWins, k3.soloRate, k3.soloProd, k3.supportProd].join() === '2,3,60,0.27,0.18');
   mode = 'ok'; hold(); await B.click(); await H.w(100); await H.go('#id=t04&tab=now'); gate.go(); gate = null; await H.w(300);
   ok('待っている間に別の人へ移っても、その人の欄には出ない', (await pg.locator('.aic, .aiw').count()) === 0);
   await H.go('#id=t22&tab=now'); ok('元の人に戻ると、返答が見られる', (await pg.locator('.aic').count()) === 1);

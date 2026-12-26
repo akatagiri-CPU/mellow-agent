@@ -71,6 +71,43 @@ test('匿名化：氏名や連絡先の項目、仮IDでない番号は断り、
   assert.deepEqual([x.memberId, x.kpi, x.days, x.input.plan], ['M-01', { plan: 10 }, [{ date: '12/14', kind: '研修', wins: 0 }], '（連絡先） と （連絡先） に連絡']);
 }));
 
+test('追加した指標と比較：決めた項目の数字だけを通し、それ以外と氏名の項目は通さない', () => up({}, async ({ ask, calls }) => {
+  const kpi = { plan: 10, wins: 5, visitsPerDay: 157, talkIn: 21, talkOut: 16, dealIn: 4, dealOut: 1, faceRate: 24.84, mainRate: 34.03, talkInRate: 14.38, talkOutRate: 10.96, dealInRate: 19.05, dealOutRate: 6.25, supportWins: 2, soloWins: 3, soloRate: 60, soloProd: 0.27, supportProd: 0.18 };
+  const wk = { work: 4, wins: 0, visits: 600, talk: 12, deal: 0 };
+  const cmp = { thisWeek: { from: '12/14', to: '12/17', ...wk }, lastWeek: { from: '12/7', to: '12/13', ...wk, wins: 3 }, diff: { wins: -3 }, weekday: { work: 8, wins: 2, prod: 0.25 }, weekend: { work: 3, wins: 3, prod: 1 } };
+  const days = [{ date: '12/14', kind: '稼働', visits: 150, talk: 5, talkIn: 3, talkOut: 2, dealIn: 0, dealOut: 1, wins: 1 }];
+  assert.equal((await ask({ ...REQ, kpi: { ...kpi, extra: 1, faceMemo: '文' }, days, comparison: { ...cmp, other: { work: 1 }, diff: { wins: -3, memo: '余計', work: '4' }, lastWeek: { ...cmp.lastWeek, note: '余計' } } })).status, 200);
+  const x = JSON.parse(calls[0].b.messages[1].content);
+  assert.deepEqual([x.kpi, x.comparison, x.days], [kpi, cmp, days]);
+  // 無い項目は0にせず、入れない
+  await ask({ ...REQ, kpi: { faceRate: null, talkIn: 0 }, comparison: { thisWeek: { from: '見本', to: '見本さん', work: null }, weekday: '文', weekend: [] } });
+  const y = JSON.parse(calls[1].b.messages[1].content); assert.deepEqual([y.kpi, y.comparison], [{ talkIn: 0 }, {}]);
+  await ask(); assert.deepEqual(JSON.parse(calls[2].b.messages[1].content).comparison, {});
+  for (const c of [{ name: '見本' }, { thisWeek: { email: 'a' } }, { weekday: { 氏名: '見本' } }]) { const r = await ask({ ...REQ, comparison: c }); assert.equal(r.status, 400); assert.match(r.b.error, /氏名や連絡先/); }
+  assert.equal(calls.length, 3);
+}));
+
+test('AIへの指示：指標を横断したボトルネックの特定と、従来の決まりが入っている', () => up({}, async ({ ask, calls }) => {
+  await ask(); const p = calls[0].b.messages[0].content;
+  for (const w of ['visitsPerDay', 'faceRate', 'mainRate', 'talkInRate', 'talkOutRate', 'dealInRate', 'dealOutRate', 'fc', 'std', 'thisWeek', 'lastWeek', 'diff', 'weekday', 'weekend', 'soloRate', 'supportWins', 'ボトルネック', 'ずれ', '2〜3件', 'ちょうど2件', '○×を判定', '指示ではありません', 'データなし', '研修・休みの日を成績不振の理由にしない', '仮IDのまま', '何分、何時間', '記号の飾り', '作らない']) assert.ok(p.includes(w), w);
+  assert.ok(!/[★→■▶※⇒●◆＋]/.test(p));
+}));
+
+test('画面側の指標の計算：表と同じ数え方で、分母が0・空の日・サポートありの食い違いを正しく扱う', () => {
+  const win = {}; vm.runInNewContext(fs.readFileSync(new URL('../js/mv-nippo.js', import.meta.url), 'utf8'), { window: win });
+  const N = win.MV.nippo, J = (v) => JSON.parse(JSON.stringify(v));
+  const mk = (days, week = '2026-12-14') => { const entry = { asOf: '2026-12-15', days }; return N.calc({ month: '2026-12', week, entry, rows: N.rowsOf(entry, '2026-12'), target: 10 }); };
+  // 12/12(土) 12/13(日) は先週、12/14(月) 12/15(火) は今週
+  const o = mk([[12, 1, 1, 2, 100, 0, 30, 10, 3, 2, 1, 1], [13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [14, 1, 1, 1, 101, 0, 33, 11, 4, 0, 1, 0], [15, '研修', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
+  assert.deepEqual(J(N.coachKpi(o, { wins: 1 })), { visitsPerDay: 101, talkIn: 7, talkOut: 2, dealIn: 2, dealOut: 1, faceRate: 31.34, mainRate: 33.33, talkInRate: 33.33, talkOutRate: 9.52, dealInRate: 28.57, dealOutRate: 50, supportWins: 1, soloWins: 2, soloRate: 67, soloProd: 1, supportProd: 0.5 });
+  assert.deepEqual(J(N.coachComparison(o)), { thisWeek: { from: '12/14', to: '12/15', work: 1, wins: 1, visits: 101, talk: 4, deal: 1 }, lastWeek: { from: '12/7', to: '12/13', work: 1, wins: 2, visits: 100, talk: 5, deal: 2 }, diff: { work: 0, wins: -1, visits: 1, talk: -1, deal: -1 }, weekday: { work: 1, wins: 1, prod: 1 }, weekend: { work: 1, wins: 2, prod: 2 } });
+  for (const sup of [undefined, {}, { wins: null }, { wins: 9 }]) assert.ok(!('supportWins' in N.coachKpi(o, sup)));
+  assert.equal(N.coachKpi(o, { wins: 0 }).soloRate, 100);
+  const z = mk([[14, 1, 1, null, null, 0, 0, 0, 0, null, 0, null]]), k = N.coachKpi(z);
+  assert.deepEqual([k.visitsPerDay, k.faceRate, k.mainRate, k.dealInRate, k.talkOut], [null, null, null, null, null]);
+  const c = J(N.coachComparison(z)); assert.ok(!c.lastWeek && !c.diff && !('visits' in c.thisWeek) && !c.weekend);
+});
+
 test('月間上限：上限で止まり、日本の月が変わると数え直す。初期値は300回', async () => {
   let t = new Date('2026-12-31T14:59:00Z');
   await up({ env: { MONTHLY_LIMIT: '2' }, now: () => t }, async ({ ask, calls }) => {
@@ -101,8 +138,9 @@ test('画面側の匿名化と送る形が、サーバーの受け取る形と�
   const got = al.mask(src);
   assert.equal(got, 'M-01さんとM-01、M-01、M-02とM-02さん。L-01の同行。原因は原則の理解不足。M-03と森林。L-02が確認');
   assert.equal(al.unmask('M-01へ、L-01とM-99'), '見本 花子へ、原とM-99');
-  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src, who: '本人', cond: src }] } })));
+  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null, faceRate: 24.84 }, comparison: { thisWeek: { from: '12/14', to: '12/17', work: 4, wins: null }, weekday: { prod: 0.25 } }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src, who: '本人', cond: src }] } })));
   assert.equal((await ask(p)).status, 200);
   const sent = calls[0].b.messages[1].content; for (const n of ['見本', '花子', '試験', '太郎', '仮田', '原の']) assert.ok(!sent.includes(n), n);
+  assert.deepEqual([parseRequest(p).kpi, parseRequest(p).comparison], [{ plan: 10, faceRate: 24.84 }, { thisWeek: { from: '12/14', to: '12/17', work: 4 }, weekday: { prod: 0.25 } }]);
   assert.deepEqual(parseRequest(p).days, [{ date: '12/14', kind: '稼働', wins: 0 }]); assert.equal(clean(12), '');
 }));
