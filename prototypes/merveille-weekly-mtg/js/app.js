@@ -1550,7 +1550,7 @@ ${blankV(r.issue) ? '' : `<p class="oldiss"><b>以前の「今週の一番の課
 ${blankV(r.mtgMemo) ? '' : `<details class="oldmtg"${o.ro ? ' open' : ''}><summary>以前のMTGメモ<span class="mut sm">この欄は使わなくなりました。記入済みの内容だけ残しています</span></summary><p class="ah">MTGメモ${stampOf(r, 'mtg', km)}</p>${memo}${histOf(r, 'mtg', km)}</details>`}</div></section>`;
   }
   /** 共有事項：数字に出ない姿勢・行動の引っかかり（遅刻・指示不履行・報連相など）を事実で残す。アクションプランを決める前に確かめる */
-  const SHARE_PH = '遅刻が多い、伝えてもやらない、報連相が抜けるなど、事実ベースで残す。例：水曜の朝礼に8分遅刻／前回指摘した商談メモの修正が2件未反映';
+  const SHARE_PH = '面談の場に共有しておきたい事実（勤務態度・体調・連絡事項など）を書く';
   function shareSec(t, w, o = {}) {
     const own = rec(t.id, w), k = `share_${t.id}_${w}`;
     const head = o.noHead ? `<p class="ah rh">共有事項${stampOf(own, 'share', k)}</p>` : `<div class="sh"><h3>共有事項${o.opt || ''}</h3><span class="mut sm">数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）</span>${stampOf(own, 'share', k)}</div>`;
@@ -1647,7 +1647,7 @@ ${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph">
     const hist = lg.length ? '<button type="button" class="lnk" data-a="recHist" data-id="' + esc(b.id) + '" aria-expanded="' + !!RHIST[b.id] + '">編集履歴 ' + lg.length + '件</button>' : '';
     const hl = RHIST[b.id] && lg.length ? '<ul class="rhl">' + lg.slice().reverse().map((e) => '<li>' + esc(e.name || '') + ' ' + fmtTs(e.ts) + '　' + (RF[e.f] || '') + '：' + esc(e.prev || '未記入') + ' から ' + esc(e.next || '未記入') + '</li>').join('') + '</ul>' : '';
     return '<div class="rbx' + (RSEL.has(k) ? ' sel' : '') + '" id="rb_' + esc(b.id) + '" data-bid="' + esc(b.id) + '">'
-      + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" maxlength="' + LIM.title + '" value="' + esc(b.title || '') + '" placeholder="表題（例：12/17 ロープレ振り返り）" aria-label="表題"></div>'
+      + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" maxlength="' + LIM.title + '" value="' + esc(b.title || '') + '" placeholder="表題（あとで見分けられる短い名前）" aria-label="表題"></div>'
       + '<textarea class="ie boxed rme" data-rb="' + esc(b.id) + '" data-f="memo" maxlength="' + LIM.memo + '" rows="2" placeholder="切り抜いた箇所や次回確認したい要点" aria-label="メモ">' + esc(b.memo || '') + '</textarea>'
       + '<p class="rcs mut sm">作成 ' + esc(b.createdBy || '') + ' ' + fmtTs(b.createdAt) + (b.updatedAt ? '　最終編集 ' + esc(b.updatedBy || '') + ' ' + fmtTs(b.updatedAt) : '') + ' ' + hist + '</p>' + hl
       + '<div class="rdz" data-rdz="' + esc(b.id) + '"><label class="btn sec sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="' + MV.REC_ACCEPT + '" data-recf="' + esc(b.id) + '" multiple></label><span class="mut sm">ここへドラッグしても保存できます（1ファイル25MBまで）</span>' + (PROG[b.id] ? '<b class="rprog" role="status">保存中 ' + PROG[b.id] + '</b>' : '') + '</div>'
