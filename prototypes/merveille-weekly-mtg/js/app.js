@@ -603,10 +603,10 @@
     const g = groups(w);
     // 今週の状態：問題なし（報告なし）で完了、または面談を確定した人は、一覧でも済んだことが分かるようにする
     const stOf = (tid) => { const r = rec(tid, w); return r.quiet ? ['q', '問題なし'] : r.done ? ['d', '確定済'] : null; }; // 確定した人は、カードでは2行目の「済」だけにする（人を選ぶ欄には出す）
-    // 1人ずつのカード（2行）：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）・確認の進み具合・未確定か済。次にやることと面談日の残りは右の画面に出す
+    // 1人ずつのカード（2行）：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）・確認の進み具合。済んだ人は、確認の代わりに「済」だけを出す。次にやることと面談日の残りは右の画面に出す
     const row = (x) => {
       const st = stOf(x.t.id), g5 = guideOf(x.t, w), du = dueOf(x.t, w), mn = mainOf(x.t);
-      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st && st[0] === 'q' ? `<span class="fk q">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${labelOf(x.t) ? lblTag(x.t) : ''}${st ? '' : `<span class="pn5">確認 ${g5.done}/5</span>`}<span class="pdue${st ? ' ok' : ''}">${st ? '済' : '未確定'}</span></span></a>`;
+      return `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}${st ? ' fin' : ''}${x.nx ? ' nx' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mn || '未設定'}　面談日 ${du.txt}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${st && st[0] === 'q' ? `<span class="fk q">${st[1]}</span>` : ''}</span><span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${labelOf(x.t) ? lblTag(x.t) : ''}${st ? '' : `<span class="pn5">確認 ${g5.done}/5</span>`}${st ? '<span class="pdue ok">済</span>' : ''}</span></a>`;
     };
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
