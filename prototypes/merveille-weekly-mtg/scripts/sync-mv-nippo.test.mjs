@@ -283,8 +283,13 @@ test('出勤状態：稼働だけを出勤にし、研修・空欄・休みは w
   const { values: v } = buildValues({ '2026-12': monthly({ days }) }, f, periodOf('2026-12-17'));
   assert.deepEqual([v.wkWorked, v.workDays, v.worked], [2, ['2026-12-14', '2026-12-16'], 2]); // 12/16 は status が空なので worked を使う
   const d = buildDetail({ '2026-12': monthly({ days }) }, f, periodOf('2026-12-17'))['2026-12'];
-  assert.deepEqual(d.days.map((x) => [x[0], x[1]]), [[11, 0], [14, 1], [15, 0], [16, 1]]);
+  assert.deepEqual(d.days.map((x) => [x[0], x[1]]), [[11, '研修'], [14, 1], [15, '研修'], [16, 1]]);
   assert.equal(d.sum.work, 2);
+  // 研修・休み・未入力を区別して残し、文字の中に「研修」があれば研修とする。研修は稼働日数に入れない
+  const mix = [['研修（座学）', true], [' 研修 ', false], ['休み', true], ['稼働', true], ['', null]].map(([status, w], i) => ({ ...day(`2026-12-1${i}`, w, 0), status }));
+  const e = buildDetail({ '2026-12': monthly({ days: mix }) }, f, periodOf('2026-12-17'))['2026-12'];
+  assert.deepEqual([e.days.map((x) => x[1]), e.sum.work], [['研修', '研修', 0, 1, null], 1]);
+  assert.equal(workedOf('研修（座学）'), false);
   // 対応表の fields.day.worked を status にした場合も、稼働だけを出勤にする
   const g = structuredClone(f); g.day.worked = 'status';
   const w = buildValues({ '2026-12': monthly({ days: days.map(({ status, ...x }) => ({ ...x, status })) }) }, g, periodOf('2026-12-17')).values;

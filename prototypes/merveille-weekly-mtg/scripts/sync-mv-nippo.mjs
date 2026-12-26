@@ -198,11 +198,17 @@ export function workedOf(v) {
     const t = v.normalize('NFKC').trim();
     if (t === '') return false;
     if (t === '稼働' || t === 'はい') return true;
-    if (['研修', '休', '休み', '欠勤', '有給', 'いいえ'].includes(t)) return false;
+    if (t.includes('研修')) return false;
+    if (['休', '休み', '欠勤', '有給', 'いいえ'].includes(t)) return false;
   }
   const n = toNum(v);
   if (n == null) throw new SyncError('schema', 'days の出勤の項目が、はい・いいえ・数・出勤状態（稼働など）のどれでもありません。対応表の fields.day.worked を確かめてください');
   return n > 0;
+}
+/** 研修の日か。出勤状態（status）か、出勤の項目の文字に「研修」が入っている日。稼働日数には数えず、日別明細に「研修」と残す */
+function trainingOf(d, F) {
+  const st = isObj(d) && typeof d.status === 'string' && d.status.trim() !== '' ? d.status : pick(d, F.day.worked);
+  return typeof st === 'string' && st.normalize('NFKC').includes('研修');
 }
 /** 1日の出勤。出勤状態（status）が入っていれば「稼働」の日だけを出勤とし、研修・休みなどは worked が true でも出勤にしない */
 function dayWorkedOf(d, need) {
@@ -302,7 +308,7 @@ export function buildDetail(byMonth, fields, period) {
       const date = dayOf(need(d, 'day', 'date'), month);
       if (!date || date.slice(0, 7) !== month || date > end) continue;
       const w = need(d, 'day', 'worked'), st = isObj(d) ? d.status : undefined, hasStatus = typeof st === 'string' && st.trim() !== '';
-      days.push([Number(date.slice(8)), !hasStatus && (w == null || w === '') ? null : dayWorkedOf(d, need) ? 1 : 0, ...['plan', 'wins', ...DETAIL].map((k) => toInt(need(d, 'day', k)))]);
+      days.push([Number(date.slice(8)), trainingOf(d, fields) ? '研修' : !hasStatus && (w == null || w === '') ? null : dayWorkedOf(d, need) ? 1 : 0, ...['plan', 'wins', ...DETAIL].map((k) => toInt(need(d, 'day', k)))]);
     }
     days.sort((a, b) => a[0] - b[0]);
     if (days.some((d, i) => i && d[0] === days[i - 1][0])) throw new SyncError('schema', `days に同じ日が2回あります（${month}）。集計が二重になるため止めました`);
