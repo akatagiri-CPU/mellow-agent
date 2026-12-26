@@ -77,7 +77,12 @@
     keep(st.prom, (k, x) => { if (!row(k, x)) return false; if (typeof x.due !== 'string') x.due = ''; return true; });
     keep(st.com, row);
     keep(st.pres, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['done', 'partial', 'no'].includes(x.v)) x.v = ''; if (x.ev && !['wait', 'good', 'some', 'none', 'hold'].includes(x.ev)) delete x.ev; return true; });
-    keep(st.wk, (k, x) => okKey(k, /^\d{4}-\d{2}-\d{2}$/) && isObj(x) && logs(x));
+    keep(st.wk, (k, x) => {
+      if (!okKey(k, /^\d{4}-\d{2}-\d{2}$/) || !isObj(x)) return false;
+      if (x.aiLogs != null) x.aiLogs = MV.coach.cleanLogs(x.aiLogs);
+      if (x.aiCut != null && !(Number.isInteger(x.aiCut) && x.aiCut > 0)) delete x.aiCut;
+      return logs(x);
+    });
     keep(st.recBoxes, (k, x) => byId(k, x) && okId(String(x.traineeId)) && logs(x));
     const M = st.master;
     if (!isObj(M)) return;
@@ -118,8 +123,19 @@
     // 以前の選択肢に入っていた区分の名前は、箱として使っている人がいなければ箱の一覧から外す
     O.dept = O.dept.filter((v) => !base.includes(String(v).trim()) || DS.trainees().some((t) => String(t.dept || '').trim() === String(v).trim()));
   }
+  /**
+   * 共有データは1つの文書に入れていて、大きさの上限（約1MB）を超えると何も保存できなくなる。
+   * 近づいたら、AI壁打ちの古い回から消す（人・週ごとの最新の回は残す）。消した回数は aiCut に持つ
+   */
+  const AIMAX = 800000, bytes = (o) => new TextEncoder().encode(JSON.stringify(o)).length;
+  function aiTrim() {
+    const old = Object.values(S.wk || {}).flatMap((r) => (r.aiLogs || []).slice(0, -1).map((l) => [r, l])); if (!old.length) return;
+    let n = bytes(Object.assign({}, S, { ui: null }));
+    old.sort((a, b) => (a[1].at < b[1].at ? -1 : 1));
+    for (const [r, l] of old) { if (n <= AIMAX) break; n -= bytes(l) + 1; r.aiLogs.splice(r.aiLogs.indexOf(l), 1); r.aiCut = (r.aiCut || 0) + 1; }
+  }
   function normalize() {
-    cleanShared(S);
+    cleanShared(S); aiTrim();
     ['prom', 'pres', 'wk', 'com', 'recBoxes'].forEach((k) => { if (!S[k] || typeof S[k] !== 'object') S[k] = {}; });
     if (!num(S.seq)) S.seq = 1000;
     // nx：来週の重点（新人ごと。外すまで続く）、tgdef：全員共通の月間目標（月ごと）、blank・since：空から始めた実運用とその開始日
@@ -638,17 +654,21 @@
   const alBand = (t, w) => { const a = alertsOf(t, w); return `<div class="albw" id="alerts">${a.length ? `<p class="alb" role="status"><b>注意</b>${a.map((x) => `<span data-k="${x.k}"><strong>${x.t}</strong>${esc(x.d)}</span>`).join('')}</p>` : ''}</div>`; };
 
   /* ---------- AIに壁打ちする（送信と匿名化は js/coach.js） ---------- */
-  const AIST = {}; // 返答は開いている間だけ持ち、保存しない
+  const AIST = {}; // 待っている間と失敗の表示だけ。返答は週の記録の aiLogs に保存する
   const aiInput = (t, w) => {
     const r = rec(t.id, w), p = r.pre || {}, al = (v) => String(v ?? '').trim();
     return { issue: al(p.gap) || al(r.issue), cause: al(p.cause), evidence: al(p.evid), plan: al(p.plan), goal: al(p.expect), promises: promsOf(t.id, w).filter((x) => al(x.what)).map((x) => ({ what: al(x.what), who: x.who === 'self' ? '本人' : '担当者', cond: al(x.cond) })) };
   };
   const aiReady = (t, w) => { const i = aiInput(t, w); return !!i.issue && !!(i.plan || i.promises.length); };
-  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${MV.coach.view(AIST[`${t.id}|${w}`], aiReady(t, w))}</div></section>`);
+  /** 壁打ちの記録と、管理者向けの見比べに使う今の入力 */
+  const aiHist = (t, w) => { const r = rec(t.id, w); return { logs: r.aiLogs || [], cut: r.aiCut || 0, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
+  const aiView = (t, w) => MV.coach.view(AIST[`${t.id}|${w}`], aiReady(t, w), aiHist(t, w));
+  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView(t, w)}</div></section>`);
   /** 入力に合わせて、ボタンを押せるかどうかだけを切り替える */
   function aiGate() {
     const b = document.getElementById('aibtn'), t = b && DS.trainee(vtid); if (!t) return;
     const on = aiReady(t, S.ui.week); b.disabled = !on || !!(AIST[`${t.id}|${S.ui.week}`] || {}).busy; document.getElementById('aihint').hidden = on;
+    const c = document.getElementById('aicmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(t, S.ui.week));
   }
   function aiCtx(t, w) {
     const all = DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), i = all.findIndex((x) => x.id === t.id);
@@ -663,9 +683,14 @@
   }
   async function aiRun(t, w) {
     const k = `${t.id}|${w}`; if ((AIST[k] || {}).busy || !aiReady(t, w)) return;
-    const c = aiCtx(t, w), draw = () => { const b = document.getElementById('aibox'); if (b && view === 'box' && tab === 'now' && vtid === t.id && S.ui.week === w) b.innerHTML = MV.coach.view(AIST[k], aiReady(t, w)); };
+    const c = aiCtx(t, w), draw = () => { const b = document.getElementById('aibox'); if (b && view === 'box' && tab === 'now' && vtid === t.id && S.ui.week === w) b.innerHTML = aiView(t, w); };
+    const at = nowTs(), gen = S.master.gen || '';
     AIST[k] = { busy: 1 }; draw();
-    try { AIST[k] = { res: await MV.coach.ask(MV.coach.payload(c)), al: c.al }; } catch (e) { AIST[k] = { err: e.message }; }
+    try {
+      const res = await MV.coach.ask(MV.coach.payload(c)); delete AIST[k];
+      // 待っている間に全消去や人の削除・管理終了があれば、残さない
+      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) { const r = rec(t.id, w, true); (r.aiLogs = r.aiLogs || []).push(MV.coach.makeLog(at, ME, res, c.al, c.input)); aiTrim(); save(); }
+    } catch (e) { AIST[k] = { err: e.message }; }
     draw();
   }
 
