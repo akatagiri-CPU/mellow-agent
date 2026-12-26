@@ -113,6 +113,36 @@ service cloud.firestore {
       }
     }
 
+    // AI壁打ちの履歴。1回＝1つの記録で、作ったあとの書き換えはできない
+    // 返答（aiCoachLogs）と、押す直前の入力（aiBeforeLogs）は、同じ記録IDで別の場所に置く
+    function validAiLog(logId, body, max) {
+      let d = request.resource.data;
+      return logId.matches('[a-z0-9]{8,40}')
+        && d.keys().hasOnly(['kind', 'traineeId', 'week', 'gen', 'at', 'by', 'byEmail', 'createdAt', body])
+        && d.keys().hasAll(['kind', 'traineeId', 'week', 'gen', 'at', 'by', 'byEmail', 'createdAt', body])
+        && d.kind in ['coach', 'plan']
+        && text(d.traineeId, 64) && d.traineeId.size() > 0
+        && d.week is string && d.week.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && text(d.gen, 64)
+        && d.at is string && d.at.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}')
+        && text(d.by, 60)
+        && d.byEmail == myEmail()
+        && d.createdAt == request.time
+        && text(d[body], max) && d[body].size() >= 2;
+    }
+    match /aiCoachLogs/{logId} {
+      allow read: if isInvited();
+      allow create: if isInvited() && validAiLog(logId, 'res', 60000);
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+    // 押す直前の入力は管理者だけが読める。招待メンバーは、壁打ちをしたときに作るだけ
+    match /aiBeforeLogs/{logId} {
+      allow read, delete: if isOwner();
+      allow create: if isInvited() && validAiLog(logId, 'before', 200000);
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
