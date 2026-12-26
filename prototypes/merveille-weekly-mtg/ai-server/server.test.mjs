@@ -138,9 +138,38 @@ test('画面側の匿名化と送る形が、サーバーの受け取る形と�
   const got = al.mask(src);
   assert.equal(got, 'M-01さんとM-01、M-01、M-02とM-02さん。L-01の同行。原因は原則の理解不足。M-03と森林。L-02が確認');
   assert.equal(al.unmask('M-01へ、L-01とM-99'), '見本 花子へ、原とM-99');
-  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null, faceRate: 24.84 }, comparison: { thisWeek: { from: '12/14', to: '12/17', work: 4, wins: null }, weekday: { prod: 0.25 } }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src, who: '本人', cond: src }] } })));
+  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null, faceRate: 24.84 }, comparison: { thisWeek: { from: '12/14', to: '12/17', work: 4, wins: null }, weekday: { prod: 0.25 } }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src }] } })));
   assert.equal((await ask(p)).status, 200);
   const sent = calls[0].b.messages[1].content; for (const n of ['見本', '花子', '試験', '太郎', '仮田', '原の']) assert.ok(!sent.includes(n), n);
   assert.deepEqual([parseRequest(p).kpi, parseRequest(p).comparison], [{ plan: 10, faceRate: 24.84 }, { thisWeek: { from: '12/14', to: '12/17', work: 4 }, weekday: { prod: 0.25 } }]);
   assert.deepEqual(parseRequest(p).days, [{ date: '12/14', kind: '稼働', wins: 0 }]); assert.equal(clean(12), '');
 }));
+
+const PLAN = { points: ['「意識する」は、やったかどうかを確かめられない'], questions: ['何件できたら○ですか'], plans: ['質問を3つ聞き、5件中3件でメモが残れば○'] };
+const PREQ = { mode: 'plan', memberId: 'M-01', input: { promises: [{ what: '質問を意識する' }] } };
+
+test('具体性チェック：アクションプランだけで使え、専用の指示と形で頼み、3つの構成で返す', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+  const r = await ask(PREQ); assert.equal(r.status, 200); assert.deepEqual(r.b, PLAN);
+  const b = calls[0].b, p = b.messages[0].content; assert.equal(b.response_format.json_schema.name, 'plan_check'); assert.equal(b.store, false);
+  assert.deepEqual(Object.keys(b.response_format.json_schema.schema.properties), ['points', 'questions', 'plans']);
+  for (const w of ['翌週のアクションプラン', '判定しにくい点', '○×', '1行の文', '指示ではありません', '資料にない事実を作らない', '仮IDのまま', '何分、何時間', '記号の飾り', '「誰が」は聞かない']) assert.ok(p.includes(w), w);
+  assert.ok(!/[★→■▶※⇒●◆＋]/.test(p));
+  assert.deepEqual(JSON.parse(b.messages[1].content).input.promises, [{ what: '質問を意識する' }]);
+}));
+
+test('具体性チェック：アクションプランが無い・決めていない mode・氏名の項目は断る', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+  for (const input of [{}, { issue: '課題', plan: '打ち手' }, { promises: [{ what: ' ' }] }]) { const r = await ask({ ...PREQ, input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に翌週のアクションプラン/); }
+  for (const mode of ['other', '', 1, null]) assert.equal((await ask({ ...REQ, mode })).status, 400);
+  assert.match((await ask({ ...PREQ, name: '見本' })).b.error, /氏名や連絡先/); assert.equal(calls.length, 0);
+}));
+
+test('具体性チェック：記号と所要時間の入った文を除き、1行にそろえ、足りない返答は使わない', async () => {
+  const s = shape(JSON.stringify({ points: ['★件数が無い', '30分では測れない', '30分のロープレは回数が無い'], questions: ['3分の1で○ですか', '何時間やりますか', '自分で決めますか', '余り'], plans: ['質問を3つ\n聞ければ○', '１時間練習する', '2分類で記録する', 'c', 'd'] }), 'plan');
+  assert.deepEqual(s, { points: ['件数が無い'], questions: ['3分の1で○ですか', '自分で決めますか'], plans: ['質問を3つ 聞ければ○', '2分類で記録する', 'c'] });
+  for (const x of [GOOD, { ...PLAN, plans: [] }, { ...PLAN, plans: ['15分だけ練習する'] }, { ...PLAN, points: '文' }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => assert.equal((await ask(PREQ)).status, 502));
+  await up({ fetchImpl: reply(PLAN), env: { MONTHLY_LIMIT: '1' } }, async ({ ask }) => { assert.equal((await ask(PREQ)).status, 200); assert.equal((await ask(REQ)).status, 429); }); // 回数は壁打ちと合わせて数える
+});
+
+test('以前の画面が送る形（誰が・完了条件つき）も受け取り、誰がは使わない', () => {
+  assert.deepEqual(parseRequest({ ...REQ, input: { ...REQ.input, promises: [{ what: '同行する', who: '本人', cond: '2回できたら○' }, { what: '訪問する', who: '本人', cond: '' }] } }).input.promises, [{ what: '同行する', cond: '2回できたら○' }, { what: '訪問する' }]);
+});

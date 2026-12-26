@@ -79,8 +79,10 @@
     keep(st.pres, (k, x) => { if (!okId(k) || !isObj(x)) return false; if (!['done', 'partial', 'no'].includes(x.v)) x.v = ''; if (x.ev && !['wait', 'good', 'some', 'none', 'hold'].includes(x.ev)) delete x.ev; return true; });
     keep(st.wk, (k, x) => {
       if (!okKey(k, /^\d{4}-\d{2}-\d{2}$/) || !isObj(x)) return false;
-      if (x.aiLogs != null) x.aiLogs = MV.coach.cleanLogs(x.aiLogs);
-      if (x.aiCut != null && !(Number.isInteger(x.aiCut) && x.aiCut > 0)) delete x.aiCut;
+      [['aiLogs', 'aiCut', 'coach'], ['planLogs', 'planCut', 'plan']].forEach(([l, c, kind]) => {
+        if (x[l] != null) x[l] = MV.coach.cleanLogs(kind, x[l]);
+        if (x[c] != null && !(Number.isInteger(x[c]) && x[c] > 0)) delete x[c];
+      });
       return logs(x);
     });
     keep(st.recBoxes, (k, x) => byId(k, x) && okId(String(x.traineeId)) && logs(x));
@@ -125,14 +127,14 @@
   }
   /**
    * 共有データは1つの文書に入れていて、大きさの上限（約1MB）を超えると何も保存できなくなる。
-   * 近づいたら、AI壁打ちの古い回から消す（人・週ごとの最新の回は残す）。消した回数は aiCut に持つ
+   * 近づいたら、AI壁打ちの古い回から消す（人・週ごとの最新の回は残す）。消した回数は aiCut・planCut に持つ
    */
   const AIMAX = 800000, bytes = (o) => new TextEncoder().encode(JSON.stringify(o)).length;
   function aiTrim() {
-    const old = Object.values(S.wk || {}).flatMap((r) => (r.aiLogs || []).slice(0, -1).map((l) => [r, l])); if (!old.length) return;
+    const old = Object.values(S.wk || {}).flatMap((r) => [['aiLogs', 'aiCut'], ['planLogs', 'planCut']].flatMap(([k, c]) => (r[k] || []).slice(0, -1).map((l) => [r, l, k, c]))); if (!old.length) return;
     let n = bytes(Object.assign({}, S, { ui: null }));
     old.sort((a, b) => (a[1].at < b[1].at ? -1 : 1));
-    for (const [r, l] of old) { if (n <= AIMAX) break; n -= bytes(l) + 1; r.aiLogs.splice(r.aiLogs.indexOf(l), 1); r.aiCut = (r.aiCut || 0) + 1; }
+    for (const [r, l, k, c] of old) { if (n <= AIMAX) break; n -= bytes(l) + 1; r[k].splice(r[k].indexOf(l), 1); r[c] = (r[c] || 0) + 1; }
   }
   function normalize() {
     cleanShared(S); aiTrim();
@@ -454,6 +456,8 @@
     return S.wk[k] || {};
   }
   const promsOf = (tid, w) => Object.values(S.prom).filter((p) => p.tid === tid && p.wk === w);
+  /** アクションプランの1行の文。以前の完了条件が別に残っていれば後ろにつなげる */
+  const lineOf = (p) => MV.coach.line(p.what, p.cond);
   const resOf = (p) => (S.pres[p.id] && S.pres[p.id].v ? S.pres[p.id] : null);
   const carryOf = (p) => Object.values(S.prom).find((x) => x.carry === p.id) || null;
   const MEMO_BY = new Set(['u1', 'u2', 'memo']); // 氏名で書いたメモと、以前の形式のメモ（以前の本人のコメントは保存に残っても出さない）
@@ -524,7 +528,7 @@
   const gapCls = (g) => (g == null ? 'na' : g < 0 ? 'neg' : 'pos');
   const pidOf = (p) => 'f_' + p.replace(/[^\w]/g, '_');
   /** 押すとその場で書き換えられる文（表示はふつうの文、押すと入力欄になる） */
-  const ce = (path, ph, o = {}) => `<${o.tag || 'div'} class="ce ${o.cls || ''}" id="${pidOf(path)}" contenteditable="plaintext-only" role="textbox" data-b="${esc(path)}" data-ph="${esc(ph)}"${o.single && /note/.test(o.cls || '') ? ' data-single="1"' : ' data-nl="1"'}${o.label ? ` aria-label="${esc(o.label)}"` : ''}>${esc(getP(path) ?? '')}</${o.tag || 'div'}>`;
+  const ce = (path, ph, o = {}) => `<${o.tag || 'div'} class="ce ${o.cls || ''}" id="${pidOf(path)}" contenteditable="plaintext-only" role="textbox" data-b="${esc(path)}" data-ph="${esc(ph)}"${o.single && /note/.test(o.cls || '') ? ' data-single="1"' : ' data-nl="1"'}${o.label ? ` aria-label="${esc(o.label)}"` : ''}>${esc(o.val ?? getP(path) ?? '')}</${o.tag || 'div'}>`;
   /** 値の入力欄（基本情報・月間目標など）。枠は押したときだけ出る */
   function ie(path, o = {}) {
     const v = getP(path);
@@ -537,21 +541,13 @@
     const v = getP(path) ?? '';
     return `<select class="ps ${o.cls || ''}" id="${pidOf(path)}" data-b="${esc(path)}" aria-label="${esc(o.label || '')}"${o.r ? ' data-r="1"' : ''}>${opts.map(([k, l]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
-  /** アクションプランの「誰が」：本人、その新人の主担当、ログイン中の自分（管理者を除く現場側）。主担当は名前で出す。
-   *  以前に「片桐」で保存したアクションプランは、そのアクションプランだけ選択肢に残して表示を保つ */
+  /** 以前のアクションプランに残る「誰が」の表示名（先週の振り返りと編集履歴で使う）。新しいアクションプランには持たせない */
   const whoLabel = (v, tid) => {
     if (v === 'self') return '本人';
     if (v === 'main' || v === 'u2') { const m = mainOf(DS.trainee(tid)); return m ? `主担当 ${m}` : '主担当'; }
     if (v === 'u1') return '片桐';
     return String(v || '').startsWith('n:') ? v.slice(2) : '';
   };
-  function WHO(p) {
-    const mn = mainOf(DS.trainee(p.tid));
-    const o = [['self', '本人'], ['main', mn && !mn.startsWith('片桐') ? `主担当（${mn}）` : '主担当']];
-    if (!SES.owner && !ME.startsWith('片桐') && ME !== mn) o.push([`n:${ME}`, ME]);
-    if (p.who && !o.some((x) => x[0] === p.who)) o.push([p.who, whoLabel(p.who, p.tid)]);
-    return o;
-  }
 
   /* ---------- グラフ（インラインSVG） ---------- */
   /** 推移に出す週：生産性か獲得件数がある最初の週から、見ている週まで。途中の空の週も、空のまま並べる */
@@ -652,42 +648,48 @@
   const alTags = (t, w) => `<span class="als" id="alerts">${alertsOf(t, w).map((x) => `<span class="wal" data-k="${x.k}">${x.t}</span>`).join('')}</span>`;
 
   /* ---------- AIに壁打ちする（送信と匿名化は js/coach.js） ---------- */
-  const AIST = {}; // 待っている間と失敗の表示だけ。返答は週の記録の aiLogs に保存する
+  // 種類は2つ。coach：課題と打ち手の壁打ち（aiLogs）、plan：翌週のアクションプランの具体性チェック（planLogs）
+  const AIK = { coach: { logs: 'aiLogs', cut: 'aiCut', box: 'aibox', id: 'ai' }, plan: { logs: 'planLogs', cut: 'planCut', box: 'pabox', id: 'pa' } };
+  const AIST = {}; // 待っている間と失敗の表示だけ。返答は週の記録に保存する
+  const aiKey = (kind, t, w) => `${kind}|${t.id}|${w}`;
   const aiInput = (t, w) => {
     const r = rec(t.id, w), p = r.pre || {}, al = (v) => String(v ?? '').trim();
-    return { issue: al(p.gap) || al(r.issue), cause: al(p.cause), evidence: al(p.evid), plan: al(p.plan), goal: al(p.expect), promises: promsOf(t.id, w).filter((x) => al(x.what)).map((x) => ({ what: al(x.what), who: x.who === 'self' ? '本人' : '担当者', cond: al(x.cond) })) };
+    return { issue: al(p.gap) || al(r.issue), cause: al(p.cause), evidence: al(p.evid), plan: al(p.plan), goal: al(p.expect), promises: promsOf(t.id, w).filter((x) => al(x.what)).map((x) => ({ what: al(lineOf(x)) })) };
   };
-  const aiReady = (t, w) => { const i = aiInput(t, w); return !!i.issue && !!(i.plan || i.promises.length); };
-  /** 壁打ちの記録と、管理者向けの見比べに使う今の入力 */
-  const aiHist = (t, w) => { const r = rec(t.id, w); return { logs: r.aiLogs || [], cut: r.aiCut || 0, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
-  const aiView = (t, w) => MV.coach.view(AIST[`${t.id}|${w}`], aiReady(t, w), aiHist(t, w));
-  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView(t, w)}</div></section>`);
-  /** 入力に合わせて、ボタンを押せるかどうかだけを切り替える */
+  const aiReady = (kind, t, w) => { const i = aiInput(t, w); return kind === 'plan' ? i.promises.length > 0 : !!i.issue && !!(i.plan || i.promises.length); };
+  /** 保存した記録と、管理者向けの見比べに使う今の入力 */
+  const aiHist = (kind, t, w) => { const r = rec(t.id, w), K = AIK[kind]; return { kind, logs: r[K.logs] || [], cut: r[K.cut] || 0, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
+  const aiView = (kind, t, w) => MV.coach.view(AIST[aiKey(kind, t, w)], aiReady(kind, t, w), aiHist(kind, t, w));
+  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIに壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView('coach', t, w)}</div></section>`);
+  /** 入力に合わせて、ボタンを押せるかどうかと、管理者向けの見比べだけを直す */
   function aiGate() {
-    const b = document.getElementById('aibtn'), t = b && DS.trainee(vtid); if (!t) return;
-    const on = aiReady(t, S.ui.week); b.disabled = !on || !!(AIST[`${t.id}|${S.ui.week}`] || {}).busy; document.getElementById('aihint').hidden = on;
-    const c = document.getElementById('aicmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(t, S.ui.week));
+    const t = DS.trainee(vtid), w = S.ui.week; if (!t) return;
+    Object.entries(AIK).forEach(([kind, K]) => {
+      const b = document.getElementById(K.id + 'btn'); if (!b) return;
+      const on = aiReady(kind, t, w); b.disabled = !on || !!(AIST[aiKey(kind, t, w)] || {}).busy; document.getElementById(K.id + 'hint').hidden = on;
+      const c = document.getElementById(K.id + 'cmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(kind, t, w));
+    });
   }
   function aiCtx(t, w) {
     const all = DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), i = all.findIndex((x) => x.id === t.id);
     const staff = [...new Set([...DS.users().map((u) => u.name), ...optsOf('main'), ...(S.master.people || []), ...all.map(mainOf), ...Object.values(S.com).map((c) => c.name), ME].map((x) => String(x || '').trim()).filter(Boolean))];
     const al = MV.coach.alias(all.map((x) => x.name), staff), o = mvCalc(t, w);
     const kind = (r) => (r.training ? '研修' : r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '未入力');
-    const recent = [-7, -14, -21].map((n) => add(w, n)).map((x) => { const r = rec(t.id, x), p = r.pre || {}; return { week: md(x), issue: p.gap || r.issue || '', plan: p.plan || '', results: promsOf(t.id, x).filter((q) => !blankV(q.what)).map((q) => { const z = resOf(q); return { what: q.what, judge: !z ? '未判定' : isX(z.v) ? '×' : '○', note: (z && z.note) || '', why: (z && z.why) || '' }; }) }; }).filter((r) => r.issue || r.plan || r.results.length);
+    const recent = [-7, -14, -21].map((n) => add(w, n)).map((x) => { const r = rec(t.id, x), p = r.pre || {}; return { week: md(x), issue: p.gap || r.issue || '', plan: p.plan || '', results: promsOf(t.id, x).filter((q) => !blankV(q.what)).map((q) => { const z = resOf(q); return { what: lineOf(q), judge: !z ? '未判定' : isX(z.v) ? '×' : '○', note: (z && z.note) || '', why: (z && z.why) || '' }; }) }; }).filter((r) => r.issue || r.plan || r.results.length);
     return { al, memberId: al.id(i), recent, input: aiInput(t, w),
       kpi: { plan: o.plan, wins: o.wins, work: o.work, planned: planOf(metP(t.id, w)), rest: o.rest, prod: o.prod, std: stdOf(t.id, w), fc: o.fc, visits: o.visits, face: o.face, main: o.main, talk: o.talk, deal: o.deal, ...MV.nippo.coachKpi(o, supOf(t.id, w)) },
       comparison: MV.nippo.coachComparison(o),
       days: o.days.map((r) => ({ date: md(r.date), kind: kind(r), v: { visits: r.visits, face: r.face, main: r.main, talk: num(r.inTalk) || num(r.outTalk) ? (r.inTalk || 0) + (r.outTalk || 0) : null, talkIn: r.inTalk, talkOut: r.outTalk, dealIn: r.inDeal, dealOut: r.outDeal, wins: r.wins } })) };
   }
-  async function aiRun(t, w) {
-    const k = `${t.id}|${w}`; if ((AIST[k] || {}).busy || !aiReady(t, w)) return;
-    const c = aiCtx(t, w), draw = () => { const b = document.getElementById('aibox'); if (b && view === 'box' && tab === 'now' && vtid === t.id && S.ui.week === w) b.innerHTML = aiView(t, w); };
+  async function aiRun(kind, t, w) {
+    const k = aiKey(kind, t, w), K = AIK[kind]; if ((AIST[k] || {}).busy || !aiReady(kind, t, w)) return;
+    const c = aiCtx(t, w), draw = () => { const b = document.getElementById(K.box); if (b && view === 'box' && tab === 'now' && vtid === t.id && S.ui.week === w) b.innerHTML = aiView(kind, t, w); };
     const at = nowTs(), gen = S.master.gen || '';
     AIST[k] = { busy: 1 }; draw();
     try {
-      const res = await MV.coach.ask(MV.coach.payload(c)); delete AIST[k];
+      const res = await MV.coach.ask(MV.coach.payload(c, kind)); delete AIST[k];
       // 待っている間に全消去や人の削除・管理終了があれば、残さない
-      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) { const r = rec(t.id, w, true); (r.aiLogs = r.aiLogs || []).push(MV.coach.makeLog(at, ME, res, c.al, c.input)); aiTrim(); save(); }
+      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) { const r = rec(t.id, w, true); (r[K.logs] = r[K.logs] || []).push(MV.coach.makeLog(kind, at, ME, res, c.al, c.input)); aiTrim(); save(); }
     } catch (e) { AIST[k] = { err: e.message }; }
     draw();
   }
@@ -1193,8 +1195,8 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
       out.push({ k: 'ana', name: '課題・解決策', n: 4 - left.length, of: 4, done: !left.length, cond: '課題と事実・本当の原因・解決策・合格基準を記入で完了（根拠は任意）', miss: left.length ? '残り：' + names : '記入済み',
         focus: left.length ? '[data-b="' + base + '.pre.' + left[0][0] + '"]' : '' });
     }
-    // 3) 翌週のアクションプラン：1件以上（何をやるか・誰が。以前のアクションプランに残る期限は見ない）
-    const tw = promsOf(tid, w), full = tw.filter((p) => !blankV(p.what) && !blankV(p.who)), emp = tw.find((p) => blankV(p.what));
+    // 3) 翌週のアクションプラン：1件以上（文があれば数える。以前のアクションプランに残る「誰が」と期限は見ない）
+    const tw = promsOf(tid, w), full = tw.filter((p) => !blankV(p.what)), emp = tw.find((p) => blankV(p.what));
     out.push({ k: 'prom', name: '翌週のアクションプラン', n: full.length, of: Math.max(tw.length, 1), done: full.length > 0, cond: '翌週のアクションプランを1件以上登録で完了', miss: full.length ? full.length + '件登録済み' + (emp ? '（文が空のアクションプラン1件）' : '') : emp ? '文が空のアクションプランがあります' : 'まだ登録がありません',
       focus: emp ? '[data-b="prom.' + emp.id + '.what"]' : '' });
     out.forEach((x) => { x.st = x.done ? 'ok' : x.n > 0 ? 'mid' : 'no'; if (!x.bmiss) x.bmiss = x.miss; });
@@ -1257,7 +1259,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const lt = light(tid, w), st = stepsOf(t, w).find((x) => x.k === k);
     if (tab !== 'now') nav('box', tid, 'now');
     S.ui.open = S.ui.open || {};
-    if (k === 'prom' && st && !st.done && !st.focus) { const id = newId('q'); S.prom[id] = { id, tid, wk: w, what: '', who: 'self', due: '', at: TODAY, fresh: true }; st.focus = '[data-b="prom.' + id + '.what"]'; }
+    if (k === 'prom' && st && !st.done && !st.focus) st.focus = '#promsec .pt';
     save(); render();
     const secId = { last: 'lastsec', ana: 'anasec', prom: 'promsec', foot: 'foot' }[k];
     let tg = st && st.focus ? root.querySelector(st.focus) : null;
@@ -1466,7 +1468,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
         if (e === 'hold') more += ro ? dl('次回確認日', r.chk ? ymd(r.chk) : '<span class="mut">未設定</span>') : dl('次回確認日', plainSel(`pres.${p.id}.chk`, dateOpts(add(p.wk, 7), r.chk), { label: '次回確認日', cls: 'auto' }));
       }
     }
-    if (ro && !o.simple && (p.cond || p.vdate || p.crit)) more += dl('完了条件', roTxt(p.cond)) + dl('効果の確認日', p.vdate ? ymd(p.vdate) : '<span class="mut">未設定</span>') + dl('判断基準', roTxt(p.crit));
+    if (ro && !o.simple && (p.cond || p.vdate || p.crit)) more += (p.cond ? dl('完了条件', roTxt(p.cond)) : '') + (p.vdate || p.crit ? dl('効果の確認日', p.vdate ? ymd(p.vdate) : '<span class="mut">未設定</span>') + dl('判断基準', roTxt(p.crit)) : '');
     const waitTag = r && evOf(p) === 'wait' && !o.simple ? '<span class="wt">検証待ち</span>' : '';
     const whatEd = !ro && !o.verify;
     const whatHtml = whatEd ? ce(`prom.${p.id}.what`, 'アクションプランの文', { tag: 'span', cls: 'wt2', label: 'アクションプランの文' }) : esc(p.what);
@@ -1484,7 +1486,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   /* ---------- 記入者と編集履歴 ----------
    * 課題・解決策・MTGメモ・共有事項は週の記録（wk）に、アクションプランはアクションプラン（prom）に、
    * meta（最新の記入者と日時）と log（編集ごとの記入者・日時・項目・内容）を持つ。appState/main で全員が共有する。 */
-  const PROMF = { what: '何をやるか', who: '誰が', due: 'いつまで', cond: '完了条件', vdate: '効果の確認日', crit: '判断基準' };
+  const PROMF = { what: '行動と達成条件', who: '誰が', due: 'いつまで', cond: '完了条件', vdate: '効果の確認日', crit: '判断基準' };
   const STF = { quiet: '今週の状態', nx: '来週の重点' };
   const flabel = (g, f) => { if (g === 'imp') return (IMPL[f] || [f])[0]; if (g === 'st') return STF[f] || f; if (g === 'share') return '共有事項'; if (g === 'mtg') return 'MTGメモ'; const L = g === 'pre' ? PRE : null; const x = L && L.find((y) => y[0] === f); return x ? x[1] : g === 'prom' ? PROMF[f] || f : f; };
   const GNAME = { pre: '課題・解決策', mtg: 'MTGメモ', prom: 'アクションプラン', st: '今週の状態', share: '共有事項' };
@@ -1561,19 +1563,28 @@ ${blankV(r.mtgMemo) ? '' : `<details class="oldmtg"${o.ro ? ' open' : ''}><summa
     const body = o.ro ? `<p class="share ro">${roTxt(own.share)}</p>` : ce(`wk.${t.id}|${w}.share`, SHARE_PH, { cls: 'share', label: '共有事項' });
     return `<section class="sec" id="sharesec">${head}${body}${histOf(own, 'share', k)}</section>`;
   }
-  function promRow(p) {
-    const ch = p.carry ? chainOf(p) : [];
+  /** 1件＝1行。以前の完了条件は、文の後ろにつなげて同じ枠に出す（書き直したときに1つの文にまとめて保存する） */
+  const PROM_PH = '翌週までにやる行動と達成条件（何をどうすれば○か）を具体的に書く';
+  function promRow(p, draft) {
+    const ch = p.carry ? chainOf(p) : [], key = `prom_${p.id}`;
     const prog = ch.length ? `<p class="prog2">経過　${ch.map((x) => { const r = resOf(x); return `${md(x.wk)}の週 ${r ? EXEC[r.v] : '未入力'}${r && r.note ? `（${esc(r.note)}）` : ''}${r && r.next ? `、翌週のアクション：${esc(r.next)}` : ''}`; }).join('　')}</p>` : '';
-    const cond = dl('完了条件', ce(`prom.${p.id}.cond`, '何がどうなれば達成（○）かを書く', { tag: 'span', single: 1, label: '完了条件' }));
     // 効果の確認日と判断基準は、以前に書いたものがあるアクションプランだけに出す
-    const det = `<div class="pd">${cond}${p.vdate || p.crit ? `${dl('効果の確認日', plainSel(`prom.${p.id}.vdate`, dateOpts(p.wk, p.vdate), { label: '効果の確認日', cls: 'auto' }))}${dl('判断基準', ce(`prom.${p.id}.crit`, 'どの数字・行動が変われば効果ありとするか', { tag: 'span', single: 1, label: '判断基準' }))}` : ''}</div>`;
-    return `<div class="pr${PSEL.has(p.id) ? ' sel' : ''}" id="pr_${p.id}" data-pid="${p.id}"><div class="pw">${pck(p, true)}${ce(`prom.${p.id}.what`, '翌週までにやる行動を書く', { tag: 'span', cls: 'pt', single: 1, label: '何をやるか' })}${carryTag(p)}</div>${plainSel(`prom.${p.id}.who`, WHO(p), { label: '誰が' })}<div class="pr2">${prog}${det}${delBtn(p, true)}<div class="pmeta">${stampOf(p, 'prom', `prom_${p.id}`)}${histOf(p, 'prom', `prom_${p.id}`)}</div></div></div>`;
+    const det = p.vdate || p.crit ? `<div class="pd">${dl('効果の確認日', plainSel(`prom.${p.id}.vdate`, dateOpts(p.wk, p.vdate), { label: '効果の確認日', cls: 'auto' }))}${dl('判断基準', ce(`prom.${p.id}.crit`, 'どの数字・行動が変われば効果ありとするか', { tag: 'span', single: 1, label: '判断基準' }))}</div>` : '';
+    return `<div class="pr${PSEL.has(p.id) ? ' sel' : ''}" id="pr_${p.id}" data-pid="${p.id}"${draft ? ` data-draft="${p.tid}"` : ''}><div class="pw">${pck(p, true).replace('<input ', draft ? '<input disabled ' : '<input ')}${ce(`prom.${p.id}.what`, PROM_PH, { tag: 'span', cls: 'pt', label: '行動と達成条件', val: lineOf(p) })}${carryTag(p)}</div><div class="pr2">${prog}${det}${delBtn(p, true)}<div class="pmeta">${stampOf(p, 'prom', key)}${histOf(p, 'prom', key)}</div></div></div>`;
+  }
+  /** まだ1件も無いときに、最初から出しておく1行目。欄に入ったときに記録を作り、空のまま離れたら消す */
+  const DRAFT = {};
+  const newProm = (id, tid, w) => (S.prom[id] = { id, tid, wk: w, what: '', who: '', due: '', at: TODAY, fresh: true });
+  function draftRow(tid, w) {
+    const k = `${tid}|${w}`; if (!DRAFT[k] || S.prom[DRAFT[k]] || S.com[DRAFT[k]]) DRAFT[k] = newId('q');
+    return promRow({ id: DRAFT[k], tid, wk: w, what: '' }, true);
   }
   function promSec(t, w, o = {}) {
     const ps = promsOf(t.id, w), nc = ps.filter((p) => p.carry).length;
     return `<section class="sec" id="promsec">${o.noHead ? '' : `<div class="sh"><h3>翌週のアクションプラン${o.opt || ''}</h3>${nc ? `<span class="mut sm">先週からの繰り越し ${nc}件</span>` : ''}</div>`}
-${selBar(ps, 'prom')}<div class="pl${ps.length ? '' : ' none'}"><div class="ph"><span>何をやるか</span><span>誰が</span></div>${ps.map(promRow).join('')}
-<button type="button" class="emptyrow" data-a="addProm" data-tid="${t.id}">空いている行を押して、アクションプランを書く</button></div></section>`;
+${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).join('') : draftRow(t.id, w)}</div>
+<button type="button" class="btn sec sm addp" data-a="addProm" data-tid="${t.id}" aria-label="アクションプランを追加"><i class="pls" aria-hidden="true"></i>追加</button>
+${endOf(t.id) ? '' : `<div id="pabox">${aiView('plan', t, w)}</div>`}</section>`;
   }
   function footer(t, w) {
     const r = rec(t.id, w), lt = light(t.id, w);
@@ -1890,7 +1901,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
   function handDefault(t, w) {
     const all = Object.values(S.prom).filter((p) => p.tid === t.id && p.wk < w).reverse();
     const good = all.find((p) => (resOf(p) || {}).v === 'done');
-    const sup = Object.values(S.prom).filter((p) => p.tid === t.id && p.who !== 'self').pop();
+    const sup = Object.values(S.prom).filter((p) => p.tid === t.id && p.who && p.who !== 'self').pop();
     const x = nums(t.id, w);
     return {
       st: good ? `「${good.what}」ができている` : '',
@@ -2318,7 +2329,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   /** 全員のデータを消す操作と招待の管理は、管理者だけが使える（Firestore のルールでも止める） */
   const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
   const A = {
-    aiAsk() { const t = DS.trainee(vtid); if (t) aiRun(t, S.ui.week); },
+    aiAsk(el) { const t = DS.trainee(vtid); if (t) aiRun(el.dataset.kind, t, S.ui.week); },
     prMonth(el) { const t = DS.trainee(el.dataset.tid); if (t) printMonth(t, S.ui.week); },
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
@@ -2442,14 +2453,14 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       if (!SES.owner) return;
       const sec = el.dataset.sec, w = S.ui.week, wk = sec === 'last' ? add(w, -7) : w;
       const ps = promsOf(vtid, wk).filter((p) => PSEL.has(p.id)); if (!ps.length) return;
-      modal('選択したアクションプランを削除しますか', '<span class="mdn">次の' + ps.length + '件を削除します。削除した記録は編集履歴に残ります。</span><ul class="mdlist">' + ps.map((p) => '<li>' + esc(p.what || '（未入力）') + '</li>').join('') + '</ul>', '削除する', () => {
+      modal('選択したアクションプランを削除しますか', '<span class="mdn">次の' + ps.length + '件を削除します。削除した記録は編集履歴に残ります。</span><ul class="mdlist">' + ps.map((p) => '<li>' + esc(lineOf(p) || '（未入力）') + '</li>').join('') + '</ul>', '削除する', () => {
         const ts = nowTs();
         ps.forEach((p) => {
           if (!S.prom[p.id]) return;
           const c = carryOf(p);
           if (c && c.auto && !resOf(c)) { delete S.prom[c.id]; delete S.pres[c.id]; }
-          [p.wk, add(p.wk, 7)].forEach((x) => { const r = rec(p.tid, x, true); (r.log = r.log || []).push({ g: 'prom', f: 'prom_' + p.id, name: ME, email: SES.email || '', ts, text: 'アクションプラン「' + (p.what || '（未入力）') + '」を削除' }); });
-          addLog(p.tid, 'アクションプラン「' + (p.what || '（未入力）') + '」を削除');
+          [p.wk, add(p.wk, 7)].forEach((x) => { const r = rec(p.tid, x, true); (r.log = r.log || []).push({ g: 'prom', f: 'prom_' + p.id, name: ME, email: SES.email || '', ts, text: 'アクションプラン「' + (lineOf(p) || '（未入力）') + '」を削除' }); });
+          addLog(p.tid, 'アクションプラン「' + (lineOf(p) || '（未入力）') + '」を削除');
           delete S.prom[p.id]; delete S.pres[p.id]; PSEL.delete(p.id);
           touch(p.tid, p.wk);
         });
@@ -2458,8 +2469,9 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       }, true, 'キャンセル');
     },
     addProm(el) {
-      const tid = el.dataset.tid, w = S.ui.week, id = newId('q');
-      S.prom[id] = { id, tid, wk: w, what: '', who: 'self', due: '', at: TODAY, fresh: true };
+      // 書いていた行を先に閉じる（空の行はここで外れる）
+      if (editing()) document.activeElement.blur();
+      const tid = el.dataset.tid, w = S.ui.week, id = newId('q'); newProm(id, tid, w);
       S.ui.focus = pidOf(`prom.${id}.what`);
       render();
     },
@@ -2498,7 +2510,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
         const miss = [], blank = (v) => !String(v || '').trim();
         const pre = r0.pre || {}, sub = PREQ.filter(([k]) => blank(pre[k]));
         if (sub.length) miss.push([`課題・解決策（${sub.map(([, l]) => l).join('・')}）`, `#anasec [data-b$=".pre.${sub[0][0]}"], #anasec`]);
-        const ps = promsOf(tid, w).filter((p) => !blank(p.what) && !blank(p.who));
+        const ps = promsOf(tid, w).filter((p) => !blank(p.what));
         if (!ps.length) miss.push(['翌週のアクションプラン', '#promsec']);
         if (miss.length) {
           const tgt = miss[0][1].split(', ').map((q) => document.querySelector(q)).find(Boolean);
@@ -2718,11 +2730,14 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     el.classList.remove('bad', 'miss');
     if (path.startsWith('master.pstd.per.') && v == null) v = undefined; // 空欄は自動計算に戻す
     const pw0 = path.match(/^prom\.(\w+)\.what$/) && S.prom[path.split('.')[1]] ? S.prom[path.split('.')[1]].what : null;
+    // 以前の完了条件をつなげて出している行：書き直した時点で1つの文にまとめ、履歴の「前の内容」にも残す
+    const q0 = pw0 != null && el.classList.contains('pt') ? S.prom[path.split('.')[1]] : null, cond0 = q0 && !blankV(q0.cond) ? q0.cond : null;
+    if (cond0 != null) { if (path in focusPrev) focusPrev[path] = lineOf(q0); delete q0.cond; }
     setP(path, v);
     if (path.startsWith('master.targets.')) markTg(path.slice('master.targets.'.length), v);
     const m = path.match(/^prom\.(\w+)\./);
     if (m && S.prom[m[1]]) { const p = S.prom[m[1]]; delete p.auto; delete p.fresh; touch(p.tid, p.wk);
-      if (/\.what$/.test(path)) { const c = carryOf(p); if (c && (c.auto || (pw0 != null && c.what === pw0)) && c.what !== p.what) { c.what = p.what; touch(c.tid, c.wk); } } }
+      if (/\.what$/.test(path)) { const c = carryOf(p); if (c && (c.auto || (pw0 != null && c.what === pw0)) && c.what !== p.what) { c.what = p.what; if (cond0 != null && c.cond === cond0) delete c.cond; touch(c.tid, c.wk); } } }
     const pm = path.match(/^pres\.(\w+)\./);
     if (pm && S.prom[pm[1]]) touch(S.prom[pm[1]].tid, add(S.prom[pm[1]].wk, 7));
     const wm = path.match(/^wk\.(\w+)\|([\d-]+)\./);
@@ -2751,6 +2766,14 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   });
   // 記入者と編集履歴：欄に入ったときの内容を覚えておき、欄を離れたときに変わっていれば1件残す
   const focusPrev = {};
+  // 翌週のアクションプランの行に入ったとき：最初から出ている1行目の記録を作る
+  root.addEventListener('focusin', (e) => {
+    const el = e.target, row = el.classList && el.classList.contains('pt') && el.closest('.pr'); if (!row) return;
+    const id = row.dataset.pid;
+    if (row.dataset.draft && !S.prom[id]) { newProm(id, row.dataset.draft, S.ui.week); const c = row.querySelector('.pck input'); if (c) c.disabled = false; }
+  });
+  // 「追加」を押した瞬間に空の行が消えて、ボタンの位置がずれるのを防ぐ
+  root.addEventListener('mousedown', (e) => { if (e.target.closest('[data-a="addProm"]')) e.preventDefault(); });
   root.addEventListener('focusin', (e) => { const el = e.target; if (el.dataset && el.dataset.b && TRACKED.test(el.dataset.b) && !(el.dataset.b in focusPrev)) focusPrev[el.dataset.b] = getP(el.dataset.b) ?? ''; });
   function commitFocused(path) {
     if (!(path in focusPrev)) return;
@@ -2761,13 +2784,15 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     setTimeout(tryRemote, 0);
     setTimeout(schedGuide, 0);
     const el = e.target;
+    const was = el.dataset && el.dataset.b ? focusPrev[el.dataset.b] : null;
     if (el.dataset && el.dataset.b && el.tagName !== 'SELECT') commitFocused(el.dataset.b);
     if (!el.dataset || !el.dataset.b) return;
     const m = el.dataset.b.match(/^prom\.(\w+)\.what$/);
     if (m && S.prom[m[1]] && !String(S.prom[m[1]].what || '').trim()) {
-      const p = S.prom[m[1]], fresh = p.fresh, s = snap();
+      const p = S.prom[m[1]], fresh = p.fresh; if (!blankV(was)) p.what = was; // 取り消したら、消す前の文に戻す
+      const s = snap();
       delete S.prom[p.id]; delete S.pres[p.id]; save();
-      const row = document.getElementById('pr_' + p.id); if (row) row.remove();
+      const row = document.getElementById('pr_' + p.id); if (row && row.parentElement.matches('.pl') && !promsOf(p.tid, p.wk).length) row.outerHTML = draftRow(p.tid, p.wk); else if (row) row.remove();
       if (!fresh) toast('アクションプランの文を消したので、そのアクションプランを外しました', s);
     }
     if (el.dataset.r && el.tagName === 'INPUT' && el.type !== 'date') setTimeout(() => { if (!root.contains(document.activeElement) || document.activeElement === document.body) render(); }, 0);

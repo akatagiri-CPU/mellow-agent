@@ -1,7 +1,7 @@
 /*
  * AIに壁打ちする：送る内容の匿名化、ai-server への送信、返答の表示。
  * 登録済みの氏名は端末の中で仮ID（新人は M-01、担当者は L-01 の形）に置き換え、氏名のまま外へ出さない。
- * 返答と、押す直前に書いてあった内容は、その週の記録（aiLogs。新しい回が末尾）に残す。入力欄には書き込まない。
+ * 返答と、押す直前に書いてあった内容は、その週の記録（壁打ちは aiLogs、具体性チェックは planLogs。新しい回が末尾）に残す。入力欄には書き込まない。
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -40,15 +40,17 @@
       id: (i) => `M-${String(i + 1).padStart(2, '0')}`,
     };
   }
+  /** アクションプランの文と、以前の形式で別に持っていた完了条件を1行につなげる */
+  const line = (what, cond) => { const a = String(what ?? ''), b = String(cond ?? '').trim(); return b ? `${a}（完了条件：${b}）` : a; };
   /** 送る内容。文はすべて匿名化し、決めた項目だけを入れる */
-  function payload(c) {
+  function payload(c, kind) {
     const m = c.al.mask, n = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'number' && isFinite(v)));
     return {
-      memberId: c.memberId, kpi: n(c.kpi),
+      ...(kind === 'plan' ? { mode: 'plan' } : {}), memberId: c.memberId, kpi: n(c.kpi),
       comparison: Object.fromEntries(Object.entries(c.comparison || {}).map(([k, v]) => [k, { ...(v.from ? { from: v.from, to: v.to } : {}), ...n(v) }])),
       days: c.days.map((d) => ({ date: d.date, kind: d.kind, ...n(d.v) })),
       recent: c.recent.map((r) => ({ week: r.week, issue: m(r.issue), plan: m(r.plan), results: r.results.map((x) => ({ what: m(x.what), judge: x.judge, note: m(x.note), why: m(x.why) })) })),
-      input: { issue: m(c.input.issue), cause: m(c.input.cause), evidence: m(c.input.evidence), plan: m(c.input.plan), goal: m(c.input.goal), promises: c.input.promises.map((p) => ({ what: m(p.what), who: m(p.who), cond: m(p.cond) })) },
+      input: { issue: m(c.input.issue), cause: m(c.input.cause), evidence: m(c.input.evidence), plan: m(c.input.plan), goal: m(c.input.goal), promises: c.input.promises.map((p) => ({ what: m(p.what) })) },
     };
   }
   const url = () => String(window.AI_API_URL || DEFAULT).replace(/\/+$/, '') + '/api/ai-coach';
@@ -59,8 +61,8 @@
       const r = await fetch(url(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
       const j = await r.json().catch(() => null);
       if (!r.ok) throw Object.assign(new Error((j && typeof j.error === 'string' && j.error.slice(0, 200)) || 'AIサーバーにつながりませんでした。もう一度押してください'), { shown: 1 });
-      if (!j || !strs(j.facts) || !strs(j.questions) || !Array.isArray(j.options) || !j.options.every((o) => o && strs([o.action, o.aim, o.verify]))) throw Object.assign(new Error('AIの返答を読み取れませんでした。もう一度押してください'), { shown: 1 });
-      return { facts: j.facts.slice(0, 3), questions: j.questions.slice(0, 2), options: j.options.slice(0, 3) };
+      if (!KIND[body.mode === 'plan' ? 'plan' : 'coach'].ok(j)) throw Object.assign(new Error('AIの返答を読み取れませんでした。もう一度押してください'), { shown: 1 });
+      return j;
     } catch (e) {
       throw new Error(e.shown ? e.message : 'AIサーバーにつながりませんでした。もう一度押してください');
     } finally { clearTimeout(tm); }
@@ -68,17 +70,29 @@
   /* ---------- 壁打ちの記録（週の記録の aiLogs。新しい回が末尾） ---------- */
   const ITEMS = [['issue', '課題と事実'], ['cause', '本当の原因'], ['evidence', '根拠'], ['plan', '解決策'], ['goal', '合格基準'], ['promises', '翌週のアクションプラン']];
   const clip = (v) => String(v ?? '').slice(0, 2000), obj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
-  const cleanRes = (r, f = clip) => ({ facts: r.facts.slice(0, 3).map(f), questions: r.questions.slice(0, 2).map(f), options: r.options.slice(0, 3).map((o) => ({ action: f(o.action), aim: f(o.aim), verify: f(o.verify) })) });
-  const cleanBefore = (b) => { b = obj(b) ? b : {}; return Object.assign(Object.fromEntries(ITEMS.slice(0, 5).map(([k]) => [k, clip(b[k])])), { promises: (Array.isArray(b.promises) ? b.promises : []).filter(obj).slice(0, 20).map((p) => ({ what: clip(p.what), who: clip(p.who), cond: clip(p.cond) })) }); };
+  const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join('');
+  const cards = (list) => `<div class="aic">${list.map(([h, body], i) => `<section><h4><i>${i + 1}</i>${h}</h4>${body}</section>`).join('')}</div>`;
+  /** 種類ごとの違い：返答の形の確かめ方、残す形、見せ方、見比べる項目、画面の言葉 */
+  const KIND = {
+    coach: { id: 'ai', items: ITEMS, btn: 'AIに壁打ちする', again: 'もう一度AIに壁打ちする', hint: '先に課題と打ち手を自分の言葉で入力すると押せます', past: '過去の壁打ち履歴', cmp: '管理者用：壁打ち前の入力と見比べる', was: '壁打ち前',
+      ok: (r) => obj(r) && strs(r.facts) && strs(r.questions) && Array.isArray(r.options) && r.options.every((o) => obj(o) && strs([o.action, o.aim, o.verify])),
+      res: (r, f) => ({ facts: r.facts.slice(0, 3).map(f), questions: r.questions.slice(0, 2).map(f), options: r.options.slice(0, 3).map((o) => ({ action: f(o.action), aim: f(o.aim), verify: f(o.verify) })) }),
+      card: (r) => cards([['事実の整理', `<ul>${li(r.facts)}</ul>`], ['リーダーへの問いかけ', `<ul>${li(r.questions)}</ul>`], ['打ち手の候補と検証方法', `<ol>${r.options.map((o) => `<li><b>${esc(o.action)}</b><p><span>狙い</span>${esc(o.aim)}</p><p><span>検証方法</span>${esc(o.verify)}</p></li>`).join('')}</ol>`]]) },
+    plan: { id: 'pa', items: ITEMS.slice(5), btn: 'AIで具体性をチェック', again: 'もう一度AIで具体性をチェック', hint: '先にアクションプランを書くと押せます', note: '登録済みの氏名は仮IDに置き換えて送ります', past: '過去のチェック履歴', cmp: '管理者用：チェック前の入力と見比べる', was: 'チェック前',
+      ok: (r) => obj(r) && strs(r.points) && strs(r.questions) && strs(r.plans),
+      res: (r, f) => ({ points: r.points.slice(0, 3).map(f), questions: r.questions.slice(0, 2).map(f), plans: r.plans.slice(0, 3).map(f) }),
+      card: (r) => cards([['判定しにくい点', `<ul>${li(r.points)}</ul>`], ['リーダーへの問いかけ', `<ul>${li(r.questions)}</ul>`], ['具体化したアクションプラン候補', `<ol>${li(r.plans)}</ol>`]]) },
+  };
+  /** 残すのは見比べる項目だけ。アクションプランは1行の文で持つ */
+  const cleanBefore = (kind, b) => { b = obj(b) ? b : {}; return Object.fromEntries(KIND[kind].items.map(([k]) => [k, k === 'promises' ? (Array.isArray(b.promises) ? b.promises : []).filter(obj).slice(0, 20).map((p) => ({ what: clip(line(p.what, p.cond)) })) : clip(b[k])])); };
   /** 1回分の記録。仮IDは氏名に戻してから残す */
-  const makeLog = (at, by, res, al, before) => ({ at, by: clip(by), res: cleanRes(res, (s) => clip(al.unmask(s))), before: cleanBefore(before) });
+  const makeLog = (kind, at, by, res, al, before) => ({ at, by: clip(by), res: KIND[kind].res(res, (s) => clip(al.unmask(s))), before: cleanBefore(kind, before) });
   /** 共有データから読んだ記録のうち、形の正しいものだけを使う */
-  const cleanLogs = (a) => (Array.isArray(a) ? a : []).filter((x) => obj(x) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.at) && obj(x.res) && Array.isArray(x.res.facts) && Array.isArray(x.res.questions) && Array.isArray(x.res.options) && x.res.options.every(obj)).map((x) => ({ at: x.at, by: clip(x.by), res: cleanRes(x.res), before: cleanBefore(x.before) }));
+  const cleanLogs = (kind, a) => (Array.isArray(a) ? a : []).filter((x) => obj(x) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.at) && KIND[kind].ok(x.res)).map((x) => ({ at: x.at, by: clip(x.by), res: KIND[kind].res(x.res, clip), before: cleanBefore(kind, x.before) }));
 
-  const card = (r) => { const li = (a) => a.map((x) => `<li>${esc(x)}</li>`).join(''); return `<div class="aic"><section><h4><i>1</i>事実の整理</h4><ul>${li(r.facts)}</ul></section><section><h4><i>2</i>リーダーへの問いかけ</h4><ul>${li(r.questions)}</ul></section><section><h4><i>3</i>打ち手の候補と検証方法</h4><ol>${r.options.map((o) => `<li><b>${esc(o.action)}</b><p><span>狙い</span>${esc(o.aim)}</p><p><span>検証方法</span>${esc(o.verify)}</p></li>`).join('')}</ol></section></div>`; };
   const fold = (h, k, cls, sum, body, def) => `<details class="${cls}" data-k="${esc(k)}"${(h.open[k] ?? def) ? ' open' : ''}><summary>${sum}</summary>${body}</details>`;
   const head = (h, i) => `第${h.cut + i + 1}回${i === h.logs.length - 1 ? '（最新）' : ''}<span>${esc(h.fmt(h.logs[i].at))}　${esc(h.logs[i].by)}</span>`;
-  const textOf = (v) => (Array.isArray(v) ? v.map((p) => `${p.what}（${p.who || '担当者'}）${p.cond ? `\n完了条件：${p.cond}` : ''}`).join('\n') : String(v || ''));
+  const textOf = (v) => (Array.isArray(v) ? v.map((p) => line(p.what, p.cond)).join('\n') : String(v || ''));
   /** 前後で同じ書き出しと終わりを除いた、変わったところだけに印を付ける */
   function marks(a, b) {
     const x = [...a], y = [...b]; let s = 0, e = 0;
@@ -87,26 +101,27 @@
     const w = (c, tag) => { const m = c.slice(s, c.length - e).join(''); return esc(c.slice(0, s).join('')) + (m ? `<${tag}>${esc(m)}</${tag}>` : '') + esc(c.slice(c.length - e).join('')); };
     return [w(x, 'del'), w(y, 'ins')];
   }
-  /** 管理者だけに出す、壁打ち前の入力と今の入力の見比べ（中身） */
+  /** 管理者だけに出す、AIを使う前の入力と今の入力の見比べ（中身） */
   function compare(h) {
+    const K = KIND[h.kind];
     return h.logs.map((l, i) => {
-      const rows = ITEMS.map(([k, name]) => { const a = textOf(l.before[k]), b = textOf(h.now[k]), st = a === b ? '変更なし' : !a ? '追加' : !b ? '削除' : '変更あり', [p, q] = marks(a, b); return { name, st, html: `<div class="aid${a === b ? '' : ' ch'}"><h5>${name}<em>${st}</em></h5><div><p><small>壁打ち前</small>${p || '-'}</p><p><small>今の入力</small>${q || '-'}</p></div></div>` }; });
+      const rows = K.items.map(([k, name]) => { const a = textOf(l.before[k]), b = textOf(h.now[k]), st = a === b ? '変更なし' : !a ? '追加' : !b ? '削除' : '変更あり', [p, q] = marks(a, b); return { name, st, html: `<div class="aid${a === b ? '' : ' ch'}"><h5>${name}<em>${st}</em></h5><div><p><small>${K.was}</small>${p || '-'}</p><p><small>今の入力</small>${q || '-'}</p></div></div>` }; });
       const ch = rows.filter((r) => r.st !== '変更なし');
-      return fold(h, `aic_${h.key}_${l.at}_${h.cut + i}`, 'aicr', `${head(h, i)}<b>${ch.length ? `変わった項目 ${ch.length}件：${ch.map((r) => r.name).join('・')}` : '変わった項目はありません'}</b>`, rows.map((r) => r.html).join(''), i === h.logs.length - 1);
+      return fold(h, `${K.id}c_${h.key}_${l.at}_${h.cut + i}`, 'aicr', `${head(h, i)}<b>${ch.length ? `変わった項目 ${ch.length}件：${ch.map((r) => r.name).join('・')}` : '変わった項目はありません'}</b>`, rows.map((r) => r.html).join(''), i === h.logs.length - 1);
     }).reverse().join('');
   }
-  /** st = { busy, err }、ready = 課題と打ち手がそろっているか、h = { logs, cut, key, open, fmt, owner, now } */
+  /** st = { busy, err }、ready = 押せるだけの入力があるか、h = { kind, logs, cut, key, open, fmt, owner, now } */
   function view(st, ready, h) {
     st = st || {};
-    const n = h.logs.length, last = h.logs[n - 1];
-    const btn = `<div class="aib"><button type="button" class="btn" id="aibtn" data-a="aiAsk"${ready && !st.busy ? '' : ' disabled'}>${last ? 'もう一度AIに壁打ちする' : 'AIに壁打ちする'}</button><span id="aihint" class="mut sm"${ready ? ' hidden' : ''}>先に課題と打ち手を自分の言葉で入力すると押せます</span></div>`;
+    const K = KIND[h.kind], n = h.logs.length, last = h.logs[n - 1];
+    const btn = `<div class="aib"><button type="button" class="btn${h.kind === 'plan' ? ' sec' : ''}" id="${K.id}btn" data-a="aiAsk" data-kind="${h.kind}"${ready && !st.busy ? '' : ' disabled'}>${last ? K.again : K.btn}</button><span id="${K.id}hint" class="mut sm"${ready ? ' hidden' : ''}>${K.hint}</span>${K.note ? `<span class="mut sm">${K.note}</span>` : ''}</div>`;
     const msg = st.busy ? '<p class="aiw" role="status"><i aria-hidden="true"></i>AIサーバーを起動して分析しています</p>' : st.err ? `<p class="aie" role="alert">${esc(st.err)}</p>` : '';
     if (st.busy || !last) return btn + msg;
-    const past = h.logs.slice(0, -1).map((l, i) => fold(h, `aip_${h.key}_${l.at}_${h.cut + i}`, 'aipr', head(h, i), card(l.res))).reverse().join('');
+    const past = h.logs.slice(0, -1).map((l, i) => fold(h, `${K.id}p_${h.key}_${l.at}_${h.cut + i}`, 'aipr', head(h, i), K.card(l.res))).reverse().join('');
     const cut = h.cut ? `<p class="mut sm">保存容量を守るため、古い${h.cut}回分は消えています</p>` : '';
-    return btn + msg + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${card(last.res)}</div><p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>`
-      + (n + h.cut > 1 ? fold(h, `aih_${h.key}`, 'aif', `過去の壁打ち履歴（全${n + h.cut}回）`, past + cut) : '')
-      + (h.owner ? fold(h, `aia_${h.key}`, 'aif aia', '管理者用：壁打ち前の入力と見比べる', `<div id="aicmp">${compare(h)}</div>`) : '');
+    return btn + msg + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${K.card(last.res)}</div><p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>`
+      + (n + h.cut > 1 ? fold(h, `${K.id}h_${h.key}`, 'aif', `${K.past}（全${n + h.cut}回）`, past + cut) : '')
+      + (h.owner ? fold(h, `${K.id}a_${h.key}`, 'aif aia', K.cmp, `<div id="${K.id}cmp">${compare(h)}</div>`) : '');
   }
-  MV.coach = { alias, payload, ask, view, compare, makeLog, cleanLogs, url };
+  MV.coach = { alias, line, payload, ask, view, compare, makeLog, cleanLogs, url };
 })();
