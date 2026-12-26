@@ -2430,21 +2430,25 @@ async function coachEtc(b, width) {
   const mv = async (days, sum, plan, planned, extra = '') => { await put(`const k='t24|2026-12'; s.master.mv = s.master.mv || {}; s.master.mv[k] = { asOf: '2026-12-17', days: x.days, sum: x.sum }; s.master.targets = s.master.targets || {}; s.master.targets[k] = x.plan; s.master.metrics = s.master.metrics || {}; s.master.metrics['t24|2026-12-14'] = { planned: x.planned }; ${extra}`, { days, sum, plan, planned }); await H.go('#id=t24&tab=now'); return pg.evaluate(() => [...document.querySelectorAll('#alerts [data-k]')].map((e) => [e.dataset.k, e.textContent])); };
   const fine = D([[14, 1, 1], [15, 1, 1], [16, 1, 0], [17, 1, 1]]);
   const a0 = await mv(fine, { work: 10, wins: 10 }, 18, 18);
-  ok(`計画どおりのペースなら注意を出さない（稼働が半分を超えて獲得が計画の70%未満でも）`, a0.length === 0 && (await pg.locator('.alb').count()) === 0);
+  ok(`計画どおりのペースなら注意を出さない（稼働が半分を超えて獲得が計画の70%未満でも）`, a0.length === 0 && (await pg.locator('.bh .wal').count()) === 0);
   const a1 = await mv(fine, { work: 10, wins: 7 }, 18, 18), a1b = await mv(fine, { work: 10, wins: 8 }, 18, 18), a1c = await mv(fine, { work: 10, wins: 9 }, 18, 18);
-  ok(`A1：生産性が基準の80%未満なら根拠つきで出し、ちょうど80%は当てはめない（${a1.map((x) => x[1])}／${a1b.map((x) => x[1])}）`, a1.length === 1 && a1[0][0] === 'A1' && a1[0][1] === '目標未達ペース生産性0.70は基準1.00の70.00%' && a1b.length === 1 && a1b[0][1] === '目標未達ペース稼働10日／予定18日で、獲得8件は計画18件の44.44%');
+  ok(`A1：生産性が基準の80%未満か、進み具合が計画の70%未満なら、割合の説明なしでラベルだけを出す（${a1.map((x) => x[1])}／${a1b.map((x) => x[1])}）`, a1.length === 1 && a1[0][0] === 'A1' && a1[0][1] === '目標未達ペース' && a1b.length === 1 && a1b[0][1] === '目標未達ペース');
+  await mv(fine, { work: 10, wins: 7 }, 18, 18); if (!mobile) await H.openAll();
+  const lb = await pg.evaluate(() => { const h = document.querySelector('.bh h1').getBoundingClientRect(), g = document.querySelector('.bh #alerts .wal').getBoundingClientRect(), c = document.querySelector('.pp[data-tid="t24"] .wal'); return { side: g.left >= h.right - 1 && Math.abs(g.top + g.height / 2 - h.top - h.height / 2) < 8, bar: document.querySelectorAll('.alb, .albw').length, all: document.body.textContent, c: c && c.textContent, ct: c && c.title, cut: c && c.scrollWidth > c.clientWidth + 1 }; });
+  ok('ラベルは氏名のすぐ横に出て、黄色い注意の帯と「基準…の○%」の説明はどこにも無い', lb.side && lb.bar === 0 && !/は基準[\d.]+の|は計画\d+件の/.test(lb.all) && await H.noHScroll());
+  if (!mobile) ok('左のカードも「目標未達ペース」のラベルだけで、切れない', lb.c === '目標未達ペース' && lb.ct === '目標未達ペース' && !lb.cut);
   ok('A1：稼働が予定の半分に届かなければ、進み具合では出さない', a1c.length === 1 && (await mv(fine, { work: 8, wins: 7 }, 18, 18)).length === 0);
   const np = await mv(fine, { work: 10, wins: 1 }, null, null); ok('計画も基準も無い人には、目標未達を出さない', !np.some((x) => x[0] === 'A1'));
   const zero = D([[11, 1, 0], [12, '研修', 0], [13, 0, 0], [14, 1, 0], [15, 1, 0]]);
   const a5 = await mv(zero, { work: 10, wins: 10 }, 10, 18);
-  ok(`A5：直近の稼働3日で獲得0件なら出し、研修と休みは数えない（${a5.map((x) => x[1])}）`, a5.length === 1 && a5[0][1] === '稼働あり獲得012/9から12/15は稼働3日・獲得0件');
+  ok(`A5：直近の稼働3日で獲得0件なら出し、研修と休みは数えない（${a5.map((x) => x[1])}）`, a5.length === 1 && a5[0][1] === '稼働あり獲得0');
   ok('A5：獲得が未入力の日や、稼働2日だけなら出さない', (await mv(D([[11, 1, 0], [14, 1, null], [15, 1, 0]]), { work: 10, wins: 10 }, 10, 18)).length === 0 && (await mv(D([[14, 1, 0], [15, 1, 0]]), { work: 10, wins: 10 }, 10, 18)).length === 0);
   const pr = "s.prom.z1 = { id: 'z1', tid: 't24', wk: '2026-12-07', what: '質問を3つ聞き切る', who: 'self', due: '2026-12-11', at: '2026-12-07', cn: 2 }; s.pres.z1 = { v: 'no', why: 'a', next: 'b' };";
   const a3 = await mv(fine, { work: 10, wins: 10 }, 10, 18, pr); await shot('alert', {});
-  ok(`A3：継続2週目以上のアクションプランが×なら出す（${a3.map((x) => x[1])}）`, a3.length === 1 && a3[0][1] === 'アクションプランの連続未達継続2週目「質問を3つ聞き切る」が×');
-  if (!mobile) { await H.openAll(); const c = await pg.evaluate(() => { const p = document.querySelector('.pp[data-tid="t24"]'), g = p.querySelector('.wal'), l = p.querySelector('.pl1').getBoundingClientRect(), r = p.querySelector('.gp').getBoundingClientRect(); return { t: g.textContent, h: g.title, in: r.right <= l.right + 1 && g.getBoundingClientRect().right <= r.left + 1 }; }); ok('左のカードに控えめな「注意」が出て、理由を持ち、差と重ならない', c.t === '注意' && c.h.includes('アクションプランの連続未達') && c.in); }
+  ok(`A3：継続2週目以上のアクションプランが×なら出す（${a3.map((x) => x[1])}）`, a3.length === 1 && a3[0][1] === 'アクションプランの連続未達');
+  if (!mobile) { await H.openAll(); const c = await pg.evaluate(() => { const p = document.querySelector('.pp[data-tid="t24"]'), g = p.querySelector('.wal'), l = p.querySelector('.pl1').getBoundingClientRect(), r = p.querySelector('.gp').getBoundingClientRect(); return { t: g.textContent, h: g.title, in: r.right <= l.right + 1 && g.getBoundingClientRect().right <= r.left + 1 }; }); ok('左のカードに短いラベル「連続未達」が出て、差と重ならない', c.t === '連続未達' && c.h === 'アクションプランの連続未達' && c.in); }
   await pg.locator('#lastsec .rr[data-pid="z1"] .rw').click(); await pg.locator('#lastsec .rr[data-pid="z1"] .rseg button', { hasText: '○ できた' }).click(); await H.w(300);
-  ok('○に変えると、帯とカードの注意が消える', (await pg.locator('.alb').count()) === 0 && (mobile || (await pg.locator('.pp[data-tid="t24"] .wal').count()) === 0));
+  ok('○に変えると、氏名の横とカードのラベルが消える', (await pg.locator('.bh .wal').count()) === 0 && (mobile || (await pg.locator('.pp[data-tid="t24"] .wal').count()) === 0));
   ok('継続1週目の×では出さない', (await mv(fine, { work: 10, wins: 10 }, 10, 18, pr.replace('cn: 2', 'cn: 1'))).length === 0);
   // 5) 未連携・値なし・0件・休み・研修
   await mv([[11, 1, 1, 0, 100, 50, 30, 10, 4, 2, 0, 0], [14, '研修', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [16, 1, 1, null, null, 50, 30, 10, 4, 2, null, null], [17, null, null, null, null, null, null, null, null, null, null, null]], { work: 2, wins: 0 }, 10, 18);

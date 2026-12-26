@@ -609,7 +609,7 @@
   root.addEventListener('keydown', (e) => { if (!e.target.closest('.sgrip')) return; const d = { ArrowLeft: -8, ArrowRight: 8 }[e.key]; if (d) { e.preventDefault(); sideW(SIDE.w + d, true); } else if (e.key === 'Home') { e.preventDefault(); sideW(SW.def, true); } });
   /** 折りたたみ1つ分。スマホでは見出しを出さず、中身を今までどおり並べる（CSS） */
   const sacc = (k, label, note, inner, on) => `<div class="sacc${SIDE.open[k] ? ' open' : ''}" data-k="${k}"><button type="button" class="sach${on ? ' on' : ''}" data-a="sacc" data-k="${k}" aria-expanded="${!!SIDE.open[k]}" aria-controls="sacc_${k}">${CARET}<span>${label}</span>${note ? `<em>${esc(note)}</em>` : ''}</button><div class="sacb" id="sacc_${k}">${inner}</div></div>`;
-  /* ---------- 自動アラート：いまあるデータだけで計算し、当てはまる理由を数字で出す ----------
+  /* ---------- 自動アラート：いまあるデータだけで計算し、ラベルだけを氏名の横と左のカードに出す ----------
    * A1 目標未達ペース：計画と基準がある人で、生産性が基準の80%未満。または予定稼働日数の半分以上を終えて獲得が計画の70%未満（計画どおりのペースなら出さない）
    * A3 アクションプランの連続未達：継続2週目以上のアクションプランが×
    * A5 稼働あり獲得0：直近7日分の日別で稼働が3日以上あり、獲得がすべて0 */
@@ -620,22 +620,20 @@
   }
   function alertsOf(t, w) {
     if (endOf(t.id)) return [];
-    const o = mvCalc(t, w), std = stdOf(t.id, w), pl = planOf(metP(t.id, w)), out = [], pc = (a, b) => ((a / b) * 100).toFixed(2) + '%';
+    const o = mvCalc(t, w), std = stdOf(t.id, w), pl = planOf(metP(t.id, w)), out = [];
     if (num(o.plan) && o.plan > 0 && num(std) && std > 0 && o.work > 0 && num(o.wins)) {
       const y = o.wins / o.work;
-      if (y < std * 0.8 - 1e-9) out.push({ k: 'A1', t: '目標未達ペース', d: `生産性${y.toFixed(2)}は基準${std.toFixed(2)}の${pc(y, std)}` });
-      else if (pl && o.work >= pl / 2 && o.wins < o.plan * 0.7 - 1e-9 && y < o.plan / pl - 1e-9) out.push({ k: 'A1', t: '目標未達ペース', d: `稼働${int(o.work)}日／予定${pl}日で、獲得${int(o.wins)}件は計画${int(o.plan)}件の${pc(o.wins, o.plan)}` });
+      if (y < std * 0.8 - 1e-9 || (pl && o.work >= pl / 2 && o.wins < o.plan * 0.7 - 1e-9 && y < o.plan / pl - 1e-9)) out.push({ k: 'A1', t: '目標未達ペース' });
     }
     // 先週のアクションプランで判定する。まだ判定していなければ、繰り越す前の結果で見る
-    const xs = promsOf(t.id, add(w, -7)).map((p) => (resOf(p) ? p : p.carry && S.prom[p.carry]) || null).filter((p) => p && resOf(p) && isX(resOf(p).v) && contOf(p) >= 2).sort((a, b) => contOf(b) - contOf(a));
-    if (xs.length) { const a = [...String(xs[0].what || '')]; out.push({ k: 'A3', t: 'アクションプランの連続未達', d: `継続${contOf(xs[0])}週目「${a.slice(0, 16).join('')}${a.length > 16 ? '…' : ''}」が×${xs.length > 1 ? `、ほか${xs.length - 1}件` : ''}` }); }
-    const z = recentDays(t, w), m = met(t.id, w) || {};
-    if (z) { const d = z.rows.filter((r) => r.work > 0); if (d.length >= 3 && d.every((r) => r.wins === 0)) out.push({ k: 'A5', t: '稼働あり獲得0', d: `${md(z.from)}から${md(z.to)}は稼働${d.length}日・獲得0件` }); }
-    else if (num(m.wkWorked) && m.wkWorked >= 3 && m.wins === 0) out.push({ k: 'A5', t: '稼働あり獲得0', d: `この週は稼働${int(m.wkWorked)}日・獲得0件` });
+    if (promsOf(t.id, add(w, -7)).map((p) => (resOf(p) ? p : p.carry && S.prom[p.carry]) || null).some((p) => p && resOf(p) && isX(resOf(p).v) && contOf(p) >= 2)) out.push({ k: 'A3', t: 'アクションプランの連続未達', s: '連続未達' });
+    const z = recentDays(t, w), m = met(t.id, w) || {}, d = z ? z.rows.filter((r) => r.work > 0) : [];
+    if (z ? d.length >= 3 && d.every((r) => r.wins === 0) : num(m.wkWorked) && m.wkWorked >= 3 && m.wins === 0) out.push({ k: 'A5', t: '稼働あり獲得0' });
     return out;
   }
-  const alBadge = (t, w) => { const a = alertsOf(t, w); return a.length ? `<span class="wal" title="${esc(a.map((x) => `${x.t}：${x.d}`).join('　'))}">注意${a.length > 1 ? a.length : ''}</span>` : ''; };
-  const alBand = (t, w) => { const a = alertsOf(t, w); return `<div class="albw" id="alerts">${a.length ? `<p class="alb" role="status"><b>注意</b>${a.map((x) => `<span data-k="${x.k}"><strong>${x.t}</strong>${esc(x.d)}</span>`).join('')}</p>` : ''}</div>`; };
+  /** 左のカードは1つ目のラベルと残りの件数。氏名の横は当てはまるラベルをすべて並べる */
+  const alBadge = (t, w) => { const a = alertsOf(t, w); return a.length ? `<span class="wal" title="${esc(a.map((x) => x.t).join('・'))}">${a[0].s || a[0].t}${a.length > 1 ? `ほか${a.length - 1}件` : ''}</span>` : ''; };
+  const alTags = (t, w) => `<span class="als" id="alerts">${alertsOf(t, w).map((x) => `<span class="wal" data-k="${x.k}">${x.t}</span>`).join('')}</span>`;
 
   /* ---------- AIに壁打ちする（送信と匿名化は js/coach.js） ---------- */
   const AIST = {}; // 返答は開いている間だけ持ち、保存しない
@@ -1134,7 +1132,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   const TABS = [['now', '今週の面談'], ['past', '過去の週'], ['trend', '推移'], ['info', '基本情報'], ['end', '管理終了']];
   function boxHead(t, w) {
     const e = endOf(t.id), c = e ? 'ended' : clsOf(t.id, w).c;
-    return `<header class="bh"><div class="bti"><h1>${esc(t.name)}${badge(c)}</h1><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}　主担当 ${esc(mainOf(t) || '未設定')}</p></div>${e ? '' : mvPill(t, w)}<p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></header>
+    return `<header class="bh"><div class="bti"><div class="nml"><h1>${esc(t.name)}${badge(c)}</h1>${alTags(t, w)}</div><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}　主担当 ${esc(mainOf(t) || '未設定')}</p></div>${e ? '' : mvPill(t, w)}<p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></header>
 <nav class="tabs" role="tablist">${TABS.map(([k, l]) => `<a role="tab" href="${hp(t.id, k)}" data-tab="${k}"${tab === k ? ' class="on" aria-selected="true"' : ''}>${l}</a>`).join('')}</nav>`;
   }
 
@@ -1216,7 +1214,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const t = DS.trainee(vtid), w = S.ui.week; if (!t || endOf(t.id)) return;
     const mk = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d; };
     const g = document.getElementById('guide'); if (g) g.replaceWith(mk(guideCard(t, w)).firstElementChild);
-    const ab = document.getElementById('alerts'); if (ab) ab.replaceWith(mk(alBand(t, w)).firstElementChild);
+    const ab = document.getElementById('alerts'); if (ab) ab.replaceWith(mk(alTags(t, w)).firstElementChild);
     aiGate();
     const f = root.querySelector('.foot');
     if (f) { root.querySelector('#fblk')?.remove(); const nb = mk(footer(t, w)).querySelector('#fblk'); if (nb) f.before(nb); }
@@ -2250,7 +2248,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const t = DS.trainee(vtid);
       let body = { now: tabNow, past: tabPast, trend: tabTrend, info: tabInfo, end: tabEnd }[tab](t, w);
       if (tab === 'now' && !rec(t.id, w).quiet) body = memoBtns(body, t, w);
-      main = `${topbar(t.id, w)}${alBand(t, w)}<section class="box">${boxHead(t, w)}<div class="bb t-${tab}">${body}</div></section>`;
+      main = `${topbar(t.id, w)}<section class="box">${boxHead(t, w)}<div class="bb t-${tab}">${body}</div></section>`;
     } else if (!DS.trainees().some((t) => !endOf(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ今週の面談を書けます。</p><button type="button" class="btn" data-a="addT">人を追加</button></div></section>';
     else if (lfOf(w)) main = '<section class="box page"><p class="empty-note">この区分の人はいません。「区分で絞り込み」を「すべて」に戻すと全員が出ます。</p></section>';
     else if (mfOf(w) === NXF) main = '<section class="box page"><p class="empty-note">来週の重点にしている人はいません。「全員」に戻すと全員が出ます。</p></section>';
