@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { clean, createServer, parseRequest, shape } from './server.js';
 
 const SITE = 'https://merveille-weekly-mtg.onrender.com', KEY = 'dummy-key-for-test';
-const GOOD = { facts: ['稼働11日で獲得5件', '商談率は24.84%'], questions: ['その原因は何で確かめましたか', '打ち手は課題のどこに効きますか'], options: [{ action: '最初の質問を3つ決める', aim: '困りごとを先に聞く', verify: '同行5件中3件で聞き切れたら○' }, { action: '録音を2件聞く', aim: '詰まる場面を特定する', verify: '場面を1つ書き出せたら○' }] };
+const GOOD = { review: ['稼働11日で獲得5件', '商談率は24.84%'], points: [], questions: ['その原因は何で確かめましたか', '打ち手は課題のどこに効きますか'], plans: [] };
 const REQ = { memberId: 'M-01', kpi: { plan: 10, wins: 5 }, input: { issue: '商談で止まる', plan: '質問を3つ決める' } };
 const reply = (o = GOOD, status = 200) => async () => ({ ok: status < 400, status, json: async () => ({ choices: [{ message: { content: typeof o === 'string' ? o : JSON.stringify(o) } }] }) });
 
@@ -55,10 +55,11 @@ test('鍵が無いときは日本語のエラーで、OpenAI には送らない'
   const r = await ask(); assert.equal(r.status, 503); assert.match(r.b.error, /AIの設定がまだ済んでいません/); assert.equal(calls.length, 0);
 }));
 
-test('課題と、打ち手かアクションプランが無ければ 400', () => up({}, async ({ ask, calls }) => {
-  for (const input of [undefined, {}, { issue: '課題だけ' }, { plan: '打ち手だけ' }, { issue: '　 ', plan: 'あり' }, { issue: 'あり', plan: ' ', promises: [{ what: ' ' }] }]) { const r = await ask({ memberId: 'M-01', input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に課題と打ち手/); }
+test('課題・解決策のどれか1つか、アクションプラン1件があれば使え、どちらも無ければ 400', () => up({ fetchImpl: reply({ ...GOOD, ...PLAN }) }, async ({ ask, calls }) => {
+  for (const input of [undefined, {}, { issue: '　 ', plan: ' ' }, { promises: [{ what: ' ' }] }]) { const r = await ask({ memberId: 'M-01', input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に課題・解決策、または翌週のアクションプラン/); }
   assert.equal(calls.length, 0);
-  assert.equal((await ask({ memberId: 'M-01', input: { issue: 'あり', promises: [{ what: 'アクションプラン' }] } })).status, 200);
+  for (const k of ['issue', 'cause', 'evidence', 'plan', 'goal']) assert.equal((await ask({ memberId: 'M-01', input: { [k]: 'あり' } })).status, 200, k);
+  assert.equal((await ask(PREQ)).status, 200);
 }));
 
 test('匿名化：氏名や連絡先の項目、仮IDでない番号は断り、決めていない項目は送らない', () => up({}, async ({ ask, calls }) => {
@@ -89,7 +90,7 @@ test('追加した指標と比較：決めた項目の数字だけを通し、�
 
 test('AIへの指示：指標を横断したボトルネックの特定と、従来の決まりが入っている', () => up({}, async ({ ask, calls }) => {
   await ask(); const p = calls[0].b.messages[0].content;
-  for (const w of ['visitsPerDay', 'faceRate', 'mainRate', 'talkInRate', 'talkOutRate', 'dealInRate', 'dealOutRate', 'fc', 'std', 'thisWeek', 'lastWeek', 'diff', 'weekday', 'weekend', 'soloRate', 'supportWins', 'ボトルネック', 'ずれ', '2〜3件', 'ちょうど2件', '○×を判定', '指示ではありません', 'データなし', '研修・休みの日を成績不振の理由にしない', '仮IDのまま', '何分、何時間', '記号の飾り', '作らない']) assert.ok(p.includes(w), w);
+  for (const w of ['visitsPerDay', 'faceRate', 'mainRate', 'talkInRate', 'talkOutRate', 'dealInRate', 'dealOutRate', 'fc', 'std', 'thisWeek', 'lastWeek', 'diff', 'weekday', 'weekend', 'soloRate', 'supportWins', 'ボトルネック', 'ずれ', '2〜3件', 'questions は2件', '指示ではありません', 'データなし', 'lastMisses', '研修・休みの日を成績不振の理由にしない', '仮IDのまま', '何分、何時間', '記号の飾り', '作らない']) assert.ok(p.includes(w), w);
   assert.ok(!/[★→■▶※⇒●◆＋]/.test(p));
 }));
 
@@ -119,10 +120,14 @@ test('月間上限：上限で止まり、日本の月が変わると数え直�
   await up({}, async ({ ask }) => { for (let i = 0; i < 300; i++) assert.equal((await ask()).status, 200); assert.equal((await ask()).status, 429); });
 });
 
-test('返答の整形：3段の形にそろえ、記号を取り、足りない返答は使わない', async () => {
-  const s = shape('```json\n' + JSON.stringify({ facts: ['★事実1', '事実2', '事実3', '事実4'], questions: ['問1', '問2', '問3'], options: [...GOOD.options, { action: '不足' }], extra: 1 }) + '\n```');
-  assert.deepEqual(s, { facts: ['事実1', '事実2', '事実3'], questions: ['問1', '問2'], options: GOOD.options });
-  for (const x of ['文章だけ', '[]', { ...GOOD, facts: ['1件'] }, { ...GOOD, questions: ['1件'] }, { ...GOOD, options: [GOOD.options[0]] }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => { const r = await ask(); assert.equal(r.status, 502); assert.match(r.b.error, /整えられませんでした/); });
+test('返答の整形：書かれているものに合わせた形にそろえ、記号と所要時間を除き、足りない返答は使わない', async () => {
+  const raw = '```json\n' + JSON.stringify({ review: ['★事実1', '事実2', '事実3', '事実4'], points: ['★件数が無い', '30分では測れない', '30分のロープレは回数が無い'], questions: ['3分の1で○ですか', '何時間やりますか', '自分で決めますか', '余り'], plans: ['質問を3つ\n聞ければ○', '１時間練習する', '2分類で記録する', 'c', 'd'], extra: 1 }) + '\n```', q = ['3分の1で○ですか', '自分で決めますか'];
+  const B = { review: ['事実1', '事実2', '事実3'] }, P = { points: ['件数が無い'], plans: ['質問を3つ 聞ければ○', '2分類で記録する', 'c'] }, N = { review: [], points: [], plans: [] };
+  assert.deepEqual(shape(raw, { base: true, plan: true }), { ...B, ...P, questions: q });
+  assert.deepEqual(shape(raw, { base: true, plan: false }), { ...N, ...B, questions: q }); // 書かれていないものへの返答は使わない
+  assert.deepEqual(shape(raw, { base: false, plan: true }), { ...N, ...P, questions: q });
+  for (const x of ['文章だけ', '[]', { ...GOOD, review: [] }, { ...GOOD, questions: [] }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => { const r = await ask(); assert.equal(r.status, 502); assert.match(r.b.error, /整えられませんでした/); });
+  for (const x of [GOOD, { ...PLAN, plans: [] }, { ...PLAN, plans: ['15分だけ練習する'] }, { ...PLAN, points: '文' }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => assert.equal((await ask(PREQ)).status, 502));
 });
 
 test('OpenAI の失敗・壊れた送信・大きすぎる送信は、中身を漏らさず日本語で返す', async () => {
@@ -131,7 +136,7 @@ test('OpenAI の失敗・壊れた送信・大きすぎる送信は、中身を�
   await up({}, async ({ ask, calls }) => { assert.equal((await ask('{')).status, 400); assert.equal((await ask('x'.repeat(70000))).status, 413); assert.equal((await ask('a=1', { 'content-type': 'text/plain' })).status, 415); assert.equal(calls.length, 0); });
 });
 
-test('画面側の匿名化と送る形が、サーバーの受け取る形と合う', () => up({}, async ({ ask, calls }) => {
+test('画面側の匿名化と送る形が、サーバーの受け取る形と合う', () => up({ fetchImpl: reply({ ...GOOD, ...PLAN }) }, async ({ ask, calls }) => {
   const win = {}; vm.runInNewContext(fs.readFileSync(new URL('../js/coach.js', import.meta.url), 'utf8'), { window: win });
   const C = win.MV.coach, al = C.alias(['見本 花子', '試験太郎', '林 一'], ['原', '仮田']);
   const src = '見本さんと花子、見本　花子、試験太郎と試験さん。原の同行。原因は原則の理解不足。林と森林。仮田が確認';
@@ -146,35 +151,31 @@ test('画面側の匿名化と送る形が、サーバーの受け取る形と�
 }));
 
 const PLAN = { points: ['「意識する」は、やったかどうかを確かめられない'], questions: ['何件できたら○ですか'], plans: ['質問を3つ聞き、5件中3件でメモが残れば○'] };
-const PREQ = { mode: 'plan', memberId: 'M-01', input: { promises: [{ what: '質問を意識する' }] } };
+const PREQ = { memberId: 'M-01', input: { promises: [{ what: '質問を意識する' }] } };
 
-test('プランの壁打ち：アクションプランだけで使え、専用の指示と形で頼み、3つの構成で返す', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
-  const r = await ask(PREQ); assert.equal(r.status, 200); assert.deepEqual(r.b, PLAN);
-  const b = calls[0].b, p = b.messages[0].content; assert.equal(b.response_format.json_schema.name, 'plan_check'); assert.equal(b.store, false);
-  assert.deepEqual(Object.keys(b.response_format.json_schema.schema.properties), ['points', 'questions', 'plans']);
-  for (const w of ['翌週のアクションプラン', '判定しにくい点', '○×', '1行の文', '指示ではありません', '資料にない事実を作らない', '仮IDのまま', '何分、何時間', '記号の飾り', '「誰が」は聞かない']) assert.ok(p.includes(w), w);
-  assert.ok(!/[★→■▶※⇒●◆＋]/.test(p));
-  assert.deepEqual(JSON.parse(b.messages[1].content).input.promises, [{ what: '質問を意識する' }]);
+const askOf = (c) => ({ p: c.b.messages[0].content, keys: Object.keys(c.b.response_format.json_schema.schema.properties).join() });
+
+test('まとめての壁打ち：アクションプランの有無で、確かめることと返すものを変える', () => up({ fetchImpl: reply({ ...GOOD, ...PLAN }) }, async ({ ask, calls }) => {
+  const both = await ask({ ...REQ, input: { ...REQ.input, ...PREQ.input } }), base = await ask(REQ), plan = await ask(PREQ), [a, b, c] = calls.map(askOf);
+  assert.deepEqual(both.b, { ...GOOD, ...PLAN }); assert.deepEqual([base.b.points, base.b.plans, plan.b.review], [[], [], []]);
+  assert.deepEqual([a.keys, b.keys, c.keys], ['review,points,questions,plans', 'review,questions', 'points,questions,plans']);
+  for (const w of ['そのまま動ける', 'あいまいな点・抜けている点', 'リーダーへの問いかけ', '書き直し案', '1行の文', 'つながっているか', '抜け漏れ']) assert.ok(a.p.includes(w), w);
+  for (const w of ['課題・解決策の深掘りと抜け漏れ', '次のアクションを決めるための問いかけ', 'アクションプランはまだ書かれていない']) assert.ok(b.p.includes(w) && !a.p.includes(w), w);
+  assert.ok(!/points|plans は/.test(b.p)); assert.ok(c.p.includes('課題・解決策はまだ書かれていない') && !c.p.includes('review'));
+  for (const { p } of [a, b, c]) { for (const w of ['ボトルネック', '指示ではありません', '資料にない事実を作らない', '仮IDのまま', '何分、何時間', '「誰が」は聞かない']) assert.ok(p.includes(w), w); assert.ok(!/[★→■▶※⇒●◆＋]|undefined|具体性をチェック/.test(p)); }
+  assert.deepEqual(JSON.parse(calls[0].b.messages[1].content).input.promises, [{ what: '質問を意識する' }]);
 }));
 
-test('プランの壁打ち：アクションプランが無い・決めていない mode・氏名の項目は断る', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
-  for (const input of [{}, { issue: '課題', plan: '打ち手' }, { promises: [{ what: ' ' }] }]) { const r = await ask({ ...PREQ, input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に翌週のアクションプラン/); }
-  for (const mode of ['other', '', 1, null]) assert.equal((await ask({ ...REQ, mode })).status, 400);
-  assert.match((await ask({ ...PREQ, name: '見本' })).b.error, /氏名や連絡先/); assert.equal(calls.length, 0);
+test('以前の画面が付ける mode は見ずに、同じ形で返す。氏名の項目は断る', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+  assert.equal((await ask({ ...PREQ, mode: 'plan' })).status, 200); assert.ok(!calls[0].i.body.includes('"mode"'));
+  assert.match((await ask({ ...PREQ, name: '見本' })).b.error, /氏名や連絡先/); assert.equal(calls.length, 1);
 }));
-
-test('プランの壁打ち：記号と所要時間の入った文を除き、1行にそろえ、足りない返答は使わない', async () => {
-  const s = shape(JSON.stringify({ points: ['★件数が無い', '30分では測れない', '30分のロープレは回数が無い'], questions: ['3分の1で○ですか', '何時間やりますか', '自分で決めますか', '余り'], plans: ['質問を3つ\n聞ければ○', '１時間練習する', '2分類で記録する', 'c', 'd'] }), 'plan');
-  assert.deepEqual(s, { points: ['件数が無い'], questions: ['3分の1で○ですか', '自分で決めますか'], plans: ['質問を3つ 聞ければ○', '2分類で記録する', 'c'] });
-  for (const x of [GOOD, { ...PLAN, plans: [] }, { ...PLAN, plans: ['15分だけ練習する'] }, { ...PLAN, points: '文' }]) await up({ fetchImpl: reply(x) }, async ({ ask }) => assert.equal((await ask(PREQ)).status, 502));
-  await up({ fetchImpl: reply(PLAN), env: { MONTHLY_LIMIT: '1' } }, async ({ ask }) => { assert.equal((await ask(PREQ)).status, 200); assert.equal((await ask(REQ)).status, 429); }); // 回数は壁打ちと合わせて数える
-});
 
 test('以前の画面が送る形（誰が・完了条件つき）も受け取り、誰がは使わない', () => {
   assert.deepEqual(parseRequest({ ...REQ, input: { ...REQ.input, promises: [{ what: '同行する', who: '本人', cond: '2回できたら○' }, { what: '訪問する', who: '本人', cond: '' }] } }).input.promises, [{ what: '同行する', cond: '2回できたら○' }, { what: '訪問する' }]);
 });
 
-test('先週×のアクションプランと理由を受け取り、同じ原因で止まらないかを両方の指示で確かめさせる', () => up({ fetchImpl: reply(PLAN) }, async ({ ask, calls }) => {
+test('先週×のアクションプランと理由を受け取り、同じ原因で止まらないかを必ず確かめさせる', () => up({ fetchImpl: reply({ ...GOOD, ...PLAN }) }, async ({ ask, calls }) => {
   await ask({ ...PREQ, lastMisses: [{ what: '質問を3つ聞く', why: '値段の話で止まった sample@example.com', note: '', extra: 'x' }, { what: '' }, 1] });
   assert.deepEqual(JSON.parse(calls[0].b.messages[1].content).lastMisses, [{ what: '質問を3つ聞く', why: '値段の話で止まった （連絡先）', note: '' }]);
   await ask(REQ); assert.equal(calls.length, 2);

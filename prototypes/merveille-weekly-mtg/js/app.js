@@ -635,30 +635,30 @@
   const alTags = (t, w) => `<span class="als" id="alerts">${alertsOf(t, w).map((x) => `<span class="wal" data-k="${x.k}">${x.t}</span>`).join('')}</span>`;
 
   /* ---------- AIと壁打ちする（送信と匿名化は js/coach.js） ---------- */
-  // 種類は2つ。coach：課題と打ち手の壁打ち、plan：翌週のアクションプランの壁打ち。どちらも js/ai-logs.js が1回ずつ別に保存する
-  const AIK = { coach: { box: 'aibox', id: 'ai' }, plan: { box: 'pabox', id: 'pa' } };
   const AIST = {}; // 待っている間と失敗の表示だけ
-  const aiKey = (kind, t, w) => `${kind}|${t.id}|${w}`;
+  const aiKey = (t, w) => `${t.id}|${w}`;
   const aiInput = (t, w) => {
     const r = rec(t.id, w), p = r.pre || {}, al = (v) => String(v ?? '').trim();
     return { issue: al(p.gap) || al(r.issue), cause: al(p.cause), evidence: al(p.evid), plan: al(p.plan), goal: al(p.expect), promises: promsOf(t.id, w).filter((x) => al(x.what)).map((x) => ({ what: al(lineOf(x)) })) };
   };
-  const aiReady = (kind, t, w) => { const i = aiInput(t, w); return kind === 'plan' ? i.promises.length > 0 : !!i.issue && !!(i.plan || i.promises.length); };
+  /** 課題・解決策のどれか1つか、アクションプランが1件あれば押せる */
+  const aiReady = (t, w) => { const { promises, ...x } = aiInput(t, w); return promises.length > 0 || Object.values(x).some(Boolean); };
   /** 保存した記録と、管理者向けの見比べに使う今の入力 */
-  const aiHist = (kind, t, w) => { const g = AILOG.get(kind, t.id, w, S.master.gen || ''); return { kind, logs: MV.coach.cleanLogs(kind, g.logs), loading: g.loading, err: g.err, saveErr: g.saveErr, unsaved: g.unsaved, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
-  const aiView = (kind, t, w) => MV.coach.view(AIST[aiKey(kind, t, w)], aiReady(kind, t, w), aiHist(kind, t, w));
-  /** 開いている人・週の、AIの2つの欄だけを描き直す */
-  const aiDraw = () => { const t = view === 'box' && tab === 'now' && DS.trainee(vtid); if (t) Object.entries(AIK).forEach(([kind, K]) => { const b = document.getElementById(K.box); if (b) b.innerHTML = aiView(kind, t, S.ui.week); }); };
+  const aiHist = (t, w) => { const g = AILOG.get(t.id, w, S.master.gen || ''); return { logs: MV.coach.cleanLogs(g.logs), loading: g.loading, err: g.err, saveErr: g.saveErr, unsaved: g.unsaved, key: `${t.id}_${w}`, open: S.ui.open, fmt: fmtTs, owner: SES.owner === true, now: aiInput(t, w) }; };
+  const aiView = (t, w) => MV.coach.view(AIST[aiKey(t, w)], aiReady(t, w), aiHist(t, w));
+  /** 開いている人・週の、AIの欄だけを描き直す */
+  const aiDraw = () => { const t = view === 'box' && tab === 'now' && DS.trainee(vtid), b = document.getElementById('aibox'); if (t && b) b.innerHTML = aiView(t, S.ui.week); };
   AILOG.onChange(aiDraw);
-  const aiSec = (t, w) => (endOf(t.id) ? '' : `<section class="sec" id="aisec"><div class="sh"><h3>AIと壁打ちする</h3><span class="mut sm">登録済みの氏名は仮IDに置き換えて送ります。お客様の名前や連絡先は書かないでください</span></div><div id="aibox">${aiView('coach', t, w)}</div></section>`);
+  function aiSec(t, w) {
+    if (endOf(t.id)) return '';
+    AILOG.watch(t.id, w);
+    return `<section class="sec" id="aisec"><div class="sh"><h3>AIと壁打ちする</h3><span class="mut sm">${MV.coach.NOTE}</span></div><div id="aibox">${aiView(t, w)}</div></section>`;
+  }
   /** 入力に合わせて、ボタンを押せるかどうかと、管理者向けの見比べだけを直す */
   function aiGate() {
-    const t = DS.trainee(vtid), w = S.ui.week; if (!t) return;
-    Object.entries(AIK).forEach(([kind, K]) => {
-      const b = document.getElementById(K.id + 'btn'); if (!b) return;
-      const on = aiReady(kind, t, w); b.disabled = !on || !!(AIST[aiKey(kind, t, w)] || {}).busy; document.getElementById(K.id + 'hint').hidden = on;
-      const c = document.getElementById(K.id + 'cmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(kind, t, w));
-    });
+    const t = DS.trainee(vtid), w = S.ui.week, b = document.getElementById('aibtn'); if (!t || !b) return;
+    const on = aiReady(t, w); b.disabled = !on || !!(AIST[aiKey(t, w)] || {}).busy; document.getElementById('aihint').hidden = on;
+    const c = document.getElementById('aicmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(t, w));
   }
   function aiCtx(t, w) {
     const all = DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), i = all.findIndex((x) => x.id === t.id);
@@ -673,15 +673,15 @@
       comparison: MV.nippo.coachComparison(o),
       days: o.days.map((r) => ({ date: md(r.date), kind: kind(r), v: { visits: r.visits, face: r.face, main: r.main, talk: num(r.inTalk) || num(r.outTalk) ? (r.inTalk || 0) + (r.outTalk || 0) : null, talkIn: r.inTalk, talkOut: r.outTalk, dealIn: r.inDeal, dealOut: r.outDeal, wins: r.wins } })) };
   }
-  async function aiRun(kind, t, w) {
-    const k = aiKey(kind, t, w); if ((AIST[k] || {}).busy || !aiReady(kind, t, w)) return;
+  async function aiRun(t, w) {
+    const k = aiKey(t, w); if ((AIST[k] || {}).busy || !aiReady(t, w)) return;
     const c = aiCtx(t, w);
     const at = nowTs(), gen = S.master.gen || '';
     AIST[k] = { busy: 1 }; aiDraw();
     try {
-      const res = await MV.coach.ask(MV.coach.payload(c, kind)); delete AIST[k];
+      const res = await MV.coach.ask(MV.coach.payload(c)); delete AIST[k];
       // 待っている間に全消去や人の削除・管理終了があれば、残さない
-      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) AILOG.add(Object.assign({ kind, traineeId: t.id, week: w, gen }, MV.coach.makeLog(kind, at, ME, res, c.al, c.input)));
+      if ((S.master.gen || '') === gen && DS.trainee(t.id) && !endOf(t.id)) AILOG.add(Object.assign({ traineeId: t.id, week: w, gen }, MV.coach.makeLog(at, ME, res, c.al, c.input)));
     } catch (e) { AIST[k] = { err: e.message }; }
     aiDraw();
   }
@@ -1580,8 +1580,7 @@ ${blankV(r.mtgMemo) ? '' : `<details class="oldmtg"${o.ro ? ' open' : ''}><summa
     const ps = promsOf(t.id, w), nc = ps.filter((p) => p.carry).length;
     return `<section class="sec" id="promsec">${o.noHead ? '' : `<div class="sh"><h3>翌週のアクションプラン${o.opt || ''}</h3>${nc ? `<span class="mut sm">先週からの繰り越し ${nc}件</span>` : ''}</div>`}
 ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).join('') : draftRow(t.id, w)}</div>
-<button type="button" class="btn sec sm addp" data-a="addProm" data-tid="${t.id}" aria-label="アクションプランを追加"><i class="pls" aria-hidden="true"></i>追加</button>
-${endOf(t.id) ? '' : AILOG.watch(t.id, w) || `<div id="pabox">${aiView('plan', t, w)}</div>`}</section>`;
+<button type="button" class="btn sec sm addp" data-a="addProm" data-tid="${t.id}" aria-label="アクションプランを追加"><i class="pls" aria-hidden="true"></i>追加</button></section>`;
   }
   function footer(t, w) {
     const r = rec(t.id, w), lt = light(t.id, w);
@@ -2327,7 +2326,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
   const A = {
     aiSave() { AILOG.retry(); },
-    aiAsk(el) { const t = DS.trainee(vtid); if (t) aiRun(el.dataset.kind, t, S.ui.week); },
+    aiAsk() { const t = DS.trainee(vtid); if (t) aiRun(t, S.ui.week); },
     prMonth(el) { const t = DS.trainee(el.dataset.tid); if (t) printMonth(t, S.ui.week); },
     memoBlk(el) { S.ui.comBlk = el.dataset.k || ''; save(); S.ui.focus = pidOf(`ui.draft.aside_${vtid}`); render(); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
