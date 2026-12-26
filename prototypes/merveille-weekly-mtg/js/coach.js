@@ -47,7 +47,7 @@
       memberId: c.memberId, kpi: n(c.kpi),
       days: c.days.map((d) => ({ date: d.date, kind: d.kind, ...n(d.v) })),
       recent: c.recent.map((r) => ({ week: r.week, issue: m(r.issue), plan: m(r.plan), results: r.results.map((x) => ({ what: m(x.what), judge: x.judge, note: m(x.note), why: m(x.why) })) })),
-      input: { issue: m(c.input.issue), cause: m(c.input.cause), evidence: m(c.input.evidence), plan: m(c.input.plan), goal: m(c.input.goal), promises: c.input.promises.map((p) => ({ what: m(p.what), who: m(p.who), due: p.due, cond: m(p.cond) })) },
+      input: { issue: m(c.input.issue), cause: m(c.input.cause), evidence: m(c.input.evidence), plan: m(c.input.plan), goal: m(c.input.goal), promises: c.input.promises.map((p) => ({ what: m(p.what), who: m(p.who), cond: m(p.cond) })) },
     };
   }
   const url = () => String(window.AI_API_URL || DEFAULT).replace(/\/+$/, '') + '/api/ai-coach';

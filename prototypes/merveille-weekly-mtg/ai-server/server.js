@@ -42,7 +42,7 @@ export function parseRequest(b) {
   const i = isObj(b.input) ? b.input : {};
   const input = {
     issue: clean(i.issue), cause: clean(i.cause), evidence: clean(i.evidence), plan: clean(i.plan), goal: clean(i.goal),
-    promises: list(i.promises, 10).map((p) => ({ what: clean(p.what, 300), who: clean(p.who, 20), due: day(p.due), cond: clean(p.cond, 300) })).filter((p) => p.what),
+    promises: list(i.promises, 10).map((p) => ({ what: clean(p.what, 300), who: clean(p.who, 20), cond: clean(p.cond, 300) })).filter((p) => p.what),
   };
   if (!input.issue || (!input.plan && !input.promises.length)) throw new Refuse(400, '先に課題と打ち手を自分の言葉で入力してください');
   return {

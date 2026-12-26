@@ -55,10 +55,10 @@ test('鍵が無いときは日本語のエラーで、OpenAI には送らない'
   const r = await ask(); assert.equal(r.status, 503); assert.match(r.b.error, /AIの設定がまだ済んでいません/); assert.equal(calls.length, 0);
 }));
 
-test('課題と、打ち手か約束が無ければ 400', () => up({}, async ({ ask, calls }) => {
+test('課題と、打ち手かアクションプランが無ければ 400', () => up({}, async ({ ask, calls }) => {
   for (const input of [undefined, {}, { issue: '課題だけ' }, { plan: '打ち手だけ' }, { issue: '　 ', plan: 'あり' }, { issue: 'あり', plan: ' ', promises: [{ what: ' ' }] }]) { const r = await ask({ memberId: 'M-01', input }); assert.equal(r.status, 400); assert.match(r.b.error, /先に課題と打ち手/); }
   assert.equal(calls.length, 0);
-  assert.equal((await ask({ memberId: 'M-01', input: { issue: 'あり', promises: [{ what: '約束' }] } })).status, 200);
+  assert.equal((await ask({ memberId: 'M-01', input: { issue: 'あり', promises: [{ what: 'アクションプラン' }] } })).status, 200);
 }));
 
 test('匿名化：氏名や連絡先の項目、仮IDでない番号は断り、決めていない項目は送らない', () => up({}, async ({ ask, calls }) => {
@@ -101,7 +101,7 @@ test('画面側の匿名化と送る形が、サーバーの受け取る形と�
   const got = al.mask(src);
   assert.equal(got, 'M-01さんとM-01、M-01、M-02とM-02さん。L-01の同行。原因は原則の理解不足。M-03と森林。L-02が確認');
   assert.equal(al.unmask('M-01へ、L-01とM-99'), '見本 花子へ、原とM-99');
-  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src, who: '本人', due: '12/18', cond: src }] } })));
+  const p = JSON.parse(JSON.stringify(C.payload({ al, memberId: 'M-01', kpi: { plan: 10, wins: null }, days: [{ date: '12/14', kind: '稼働', v: { wins: 0, visits: null } }], recent: [{ week: '12/7', issue: src, plan: src, results: [{ what: src, judge: '×', note: src, why: src }] }], input: { issue: src, cause: src, evidence: src, plan: src, goal: src, promises: [{ what: src, who: '本人', cond: src }] } })));
   assert.equal((await ask(p)).status, 200);
   const sent = calls[0].b.messages[1].content; for (const n of ['見本', '花子', '試験', '太郎', '仮田', '原の']) assert.ok(!sent.includes(n), n);
   assert.deepEqual(parseRequest(p).days, [{ date: '12/14', kind: '稼働', wins: 0 }]); assert.equal(clean(12), '');
