@@ -148,7 +148,24 @@ export async function setDoc(r, v) {
 }
 export async function deleteDoc(r) { if (me() !== OWNER) throw deny(); const m = all(); delete m[r.path]; put(m); notify(); }
 export async function getDocs(c) { if (me() !== OWNER) throw deny(); const m = all(); const d = Object.keys(m).filter((k) => k.startsWith(c.c + '/')).map((k) => snap(k.slice(c.c.length + 1), m[k])); return { docs: d, forEach: (f) => d.forEach(f) }; }
+// AI壁打ちの2つの場所：直前の入力は管理者だけが読める。ルールが未反映のとき（__noAiRules）は、だれも読み書きできない
+const aiCol = (c) => /^ai(Coach|Before)Logs$/.test(c), aiRead = (c) => invited() && !localStorage.getItem('__noAiRules') && (c !== 'aiBeforeLogs' || me() === OWNER);
+export function where(f, op, v) { return [f, v]; }
+export function query(c, ...w) { return { c: c.c, w }; }
+export function writeBatch() {
+  const q = []; return { set: (r, v) => q.push([r, v]), commit: async () => {
+    window.__batches = (window.__batches || 0) + 1; await online();
+    if (window.__fakeFail) throw new Error('fail');
+    if (!invited() || localStorage.getItem('__noAiRules') || q.some(([r, v]) => !aiCol(r.c) || all()[r.path] || v.byEmail !== me())) throw deny();
+    const m = all(); q.forEach(([r, v]) => { m[r.path] = Object.assign({}, v, { createdAt: Date.now() }); }); put(m); notify();
+  } };
+}
 export function onSnapshot(r, next, err) {
+  if (r.w) {
+    if (!aiRead(r.c)) { setTimeout(() => err(deny()), 0); return () => {}; }
+    let l = ''; const f = () => { const m = all(), d = Object.keys(m).filter((k) => k.startsWith(r.c + '/') && r.w.every(([a, v]) => m[k][a] === v)).map((k) => snap(k.slice(r.c.length + 1), m[k])), j = JSON.stringify(d.map((x) => x.id)); if (j === l) return; l = j; next({ forEach: (g) => d.forEach(g) }); };
+    subs.push(f); setTimeout(f, 0); return () => { subs.splice(subs.indexOf(f), 1); };
+  }
   if (!invited()) { setTimeout(() => err(deny()), 0); return () => {}; }
   let last = '\\u0000';
   const fire = () => { const v = all()[r.path]; const j = JSON.stringify(v); if (j === last) return; last = j; next(snap(r.id, v)); };
@@ -2384,9 +2401,14 @@ async function aiLogs(b, width) {
   const run = async (p, k) => { await p.click('#aibtn'); await p.waitForFunction((x) => document.querySelector('#aibox').innerText.includes(`問い${x}`) && !document.querySelector('.aiw'), k); };
   await go(pa); await type(pa, 'gap', '商談で止まる'); await type(pa, 'plan', '質問を3つ聞く'); await type(pa, 'evid', '');
   ok('まだ壁打ちしていなければ、履歴も見比べも出ない', (await pa.locator('.aif, .aic').count()) === 0);
-  await run(pa, 1); const s1 = await saved(pa), l1 = s1.wk[K].aiLogs, nm = await pa.evaluate(() => window.MV.DataSource.trainee('t22').name);
-  ok('壁打ちの結果を週の記録に残す（日時・実行した人・返答・直前の入力）', l1.length === 1 && Object.keys(l1[0]).join() === 'at,by,res,before' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(l1[0].at) && l1[0].by === '片桐' && l1[0].res.questions[0] === '問い1' && l1[0].before.issue === '商談で止まる' && l1[0].before.plan === '質問を3つ聞く' && l1[0].before.evidence === '' && Object.keys(l1[0].before).sort().join() === 'cause,evidence,goal,issue,plan,promises' && l1[0].before.promises.length >= 1);
-  ok('返答は仮IDを氏名に戻して残す', l1[0].res.facts[0] === `${nm}の事実1`);
+  // 保存した2つの場所を、記録IDの順に読む
+  const logs = async (p, c) => { await p.waitForTimeout(150); return Object.entries(await fsGet(p)).filter(([k]) => k.startsWith(c + '/')).sort(([a], [z]) => (a < z ? -1 : 1)).map(([k, v]) => ({ ...v, id: k.split('/')[1] })); }, L = 'aiCoachLogs', F = 'aiBeforeLogs';
+  await run(pa, 1); const s1 = await saved(pa), l1 = await logs(pa, L), f1 = await logs(pa, F), r1 = JSON.parse(l1[0].res), b1 = JSON.parse(f1[0].before), nm = await pa.evaluate(() => window.MV.DataSource.trainee('t22').name);
+  const COM = ['at', 'by', 'byEmail', 'createdAt', 'gen', 'id', 'kind', 'traineeId', 'week'];
+  ok('1回を1つの記録として、返答と直前の入力を別の場所に、同じ記録IDで残す', l1.length === 1 && f1.length === 1 && l1[0].id === f1[0].id && Object.keys(l1[0]).sort().join() === [...COM, 'res'].sort().join() && Object.keys(f1[0]).sort().join() === [...COM, 'before'].sort().join() && l1[0].traineeId === 't22' && l1[0].week === W && l1[0].kind === 'coach' && l1[0].by === '片桐' && r1.questions[0] === '問い1');
+  ok('直前の入力は、押したときの6項目', b1.issue === '商談で止まる' && b1.plan === '質問を3つ聞く' && b1.evidence === '' && Object.keys(b1).sort().join() === 'cause,evidence,goal,issue,plan,promises' && b1.promises.length >= 1);
+  ok('共有データ（appState/main）には、返答も直前の入力も入れない', !/aiLogs|問い1|"before"/.test(JSON.stringify(s1)));
+  ok('返答は仮IDを氏名に戻して残す', r1.facts[0] === `${nm}の事実1`);
   await pa.reload(); await pa.waitForTimeout(1200); await go(pa);
   const head = (p) => p.locator('.aih').innerText();
   ok(`読み込み直しても、最新の返答と日時・実行した人が出る（${(await head(pa)).replace(/\s+/g, ' ')}）`, (await pa.locator('.aic').first().innerText()).includes('問い1') && /第1回（最新）\s*\d{1,2}\/\d{1,2}\([日月火水木金土]\) \d{2}:\d{2}　片桐/.test(await head(pa)) && (await pa.locator('.aic img').count()) === 0);
@@ -2394,6 +2416,7 @@ async function aiLogs(b, width) {
   const { pg: ph } = await page(b, { ctx, width, user: 'hara@example.com', name: '原', tag: `${tag}・原` }); await ph.goto(`${ORIGIN}/index.html`); await ph.waitForTimeout(1200); await go(ph);
   ok('別の人の画面でも、最新の返答が見られる', (await ph.locator('.aic').first().innerText()).includes('問い1'));
   ok('招待メンバーには、管理者用の見比べを出さない', !(await ph.locator('#aisec').innerHTML()).includes('管理者用') && (await ph.locator('.aia, #aicmp').count()) === 0 && (await pa.locator('.aia').count()) === 1);
+  ok('招待メンバーの画面には、直前の入力そのものが届かない', !(await ph.locator('#aibox').innerHTML()).includes('質問を3つ聞く'));
   // 見比べ
   await pa.locator('.aia > summary').click(); await pa.waitForTimeout(200);
   ok('書き直す前は「変わった項目はありません」', (await pa.locator('.aicr > summary b').innerText()) === '変わった項目はありません' && (await pa.locator('.aid').count()) === 6 && (await pa.locator('.aid.ch').count()) === 0);
@@ -2404,8 +2427,8 @@ async function aiLogs(b, width) {
   // 2回目：招待メンバーが実行
   await type(pa, 'plan', '最初の質問を決める'); await pa.waitForTimeout(1100);
   await run(ph, 2); await ph.waitForTimeout(1200);
-  const s2 = await saved(pa), l2 = s2.wk[K].aiLogs;
-  ok('2回目は末尾に足し、1回目と、それぞれの直前の入力を残す', l2.length === 2 && l2[1].by === '原' && l2[0].before.plan === '質問を3つ聞く' && l2[1].before.plan === '最初の質問を決める');
+  const l2 = await logs(pa, L), f2 = (await logs(pa, F)).map((x) => JSON.parse(x.before));
+  ok('2回目は新しい記録として足し、1回目と、それぞれの直前の入力を残す', l2.length === 2 && l2[1].by === '原' && l2[1].byEmail === 'hara@example.com' && f2[0].plan === '質問を3つ聞く' && f2[1].plan === '最初の質問を決める');
   ok('招待メンバーの画面でも、過去の履歴が見られる', (await ph.locator('.aif > summary').allInnerTexts()).join() === '過去の壁打ち履歴（全2回）');
   await pa.locator('.aif:not(.aia) > summary').click(); await pa.locator('.aipr > summary').click(); await pa.waitForTimeout(200);
   ok('管理者の画面にも届き、最新は2回目、履歴を開くと1回目が読める', (await head(pa)).startsWith('第2回（最新）') && (await pa.locator('.aipr').innerText()).includes('問い1') && (await pa.locator('.aicr').count()) === 2 && (await pa.locator('.aicr > summary').first().innerText()).startsWith('第2回（最新）'));
@@ -2413,19 +2436,31 @@ async function aiLogs(b, width) {
   ok('履歴と見比べに禁止記号と所要時間の表現がなく、横スクロールも出ない', !/[★→■▶※⇒●◆＋]|\d+\s*(秒|分|時間)/.test(vis.t) && !vis.hs);
   if (process.env.SHOT) await pa.locator('#aisec').screenshot({ path: `${process.env.SHOT}/al2_${width}.png` });
   fail = true; await pa.click('#aibtn'); await pa.waitForSelector('.aie'); fail = false;
-  ok('失敗したときは記録を増やさず、前の返答を残す', (await saved(pa)).wk[K].aiLogs.length === 2 && (await pa.locator('.aic').first().innerText()).includes('問い2'));
+  ok('失敗したときは記録を増やさず、前の返答を残す', (await logs(pa, L)).length === 2 && (await pa.locator('.aic').first().innerText()).includes('問い2'));
+  // ルールが未反映のとき：返答は見せたまま、保存できていないことと直し方を出し、反映後にやり直せる
+  await pa.evaluate(() => localStorage.setItem('__noAiRules', '1')); await run(pa, 3); await pa.waitForSelector('.aiu');
+  const wt = await pa.locator('.aiu').innerText();
+  ok('ルール未反映でも返答は出て、履歴に保存できていないことと直し方を管理者に出す', wt.includes('保存ルールが未反映のため、履歴に保存できていません') && wt.includes('最新の firestore.rules を公開してください') && wt.includes('1回分は消えます') && (await head(pa)).startsWith('第3回（最新）') && (await logs(pa, L)).length === 2 && (await logs(pa, F)).length === 2);
+  if (process.env.SHOT) await pa.locator('#aisec').screenshot({ path: `${process.env.SHOT}/al3_${width}.png` });
+  await ph.reload(); await ph.waitForTimeout(1200); await go(ph);
+  ok('招待メンバーには、読み込めないことと、管理者への連絡を出す。壁打ちは押せる', (await ph.locator('.aie').innerText()) === 'AI壁打ちの保存ルールが未反映のため、これまでの履歴を読み込めません。管理者に連絡してください。' && await ph.locator('#aibtn').isEnabled() && (await ph.locator('.aic').count()) === 0);
+  await pa.evaluate(() => localStorage.removeItem('__noAiRules')); await pa.click('[data-a="aiSave"]'); await pa.waitForFunction(() => !document.querySelector('.aiu'));
+  ok('「もう一度保存する」で、反映後に保存できる', (await logs(pa, L)).length === 3 && JSON.parse((await logs(pa, F))[2].before).plan === '最初の質問を決める' && (await head(pa)).startsWith('第3回（最新）'));
+  // 何回重ねても消えない
+  await pa.evaluate(([w]) => { const f = JSON.parse(localStorage.getItem('__fakefs')), k = Object.keys(f).find((x) => x.startsWith('aiCoachLogs/')), i0 = k.split('/')[1]; for (let i = 0; i < 300; i++) { const id = 'a00' + String(i).padStart(12, '0'); f['aiCoachLogs/' + id] = { ...f[k], by: 'n' + i }; f['aiBeforeLogs/' + id] = { ...f['aiBeforeLogs/' + i0], by: 'n' + i }; } f['aiCoachLogs/abad00000001'] = { ...f[k], res: '{' }; f['aiCoachLogs/aold00000001'] = { ...f[k], gen: 'old' }; localStorage.setItem('__fakefs', JSON.stringify(f)); }, [W]);
+  await pa.reload(); await pa.waitForTimeout(1200); await go(pa);
+  ok('300回分を足しても1回も消えず、全部を振り返れる。形の崩れた記録と、戻す前の記録は出さない', (await head(pa)).startsWith('第303回（最新）') && (await pa.locator('.aipr').count()) === 302 && (await pa.locator('.aicr').count()) === 303 && (await logs(pa, L)).length === 305);
   if (!mobile) {
-    // 形の崩れた記録は使わない、容量が上限に近づいたら古い回から消す
-    await pa.evaluate(([k]) => { const f = JSON.parse(localStorage.getItem('__fakefs')), d = JSON.parse(f['appState/main'].data), g = d.wk[k].aiLogs[0]; d.wk[k].aiLogs = [null, { at: 'x' }, { at: '2026-12-14T10:00', res: 1 }, ...Array.from({ length: 200 }, (_, i) => ({ ...g, at: `2026-12-1${i < 100 ? 4 : 5}T10:${String(i % 60).padStart(2, '0')}`, by: `n${i}`, before: { ...g.before, cause: 'あ'.repeat(1800) } }))]; f['appState/main'].data = JSON.stringify(d); localStorage.setItem('__fakefs', JSON.stringify(f)); }, [K]);
-    await pa.reload(); await pa.waitForTimeout(1200); await go(pa); await run(pa, 3);
-    const s3 = await saved(pa), r3 = s3.wk[K], size = Buffer.byteLength(JSON.stringify(s3));
-    ok(`崩れた記録は捨て、共有データが大きくなりすぎる前に古い回から消し、消した回数を持つ（${size}バイト・残り${r3.aiLogs.length}回・消した${r3.aiCut}回）`, size <= 810000 && r3.aiLogs.length > 20 && r3.aiCut + r3.aiLogs.length === 201 && r3.aiLogs[r3.aiLogs.length - 1].res.questions[0] === '問い3' && (await head(pa)).startsWith('第201回（最新）') && (await pa.locator('.aif').first().innerHTML()).includes(`古い${r3.aiCut}回分は消えています`));
-    // 待っている間に初期データへ戻したら残さない。消したあとは履歴も無い
     let g; gate = { p: new Promise((x) => { g = x; }) }; await pa.click('#aibtn'); await pa.waitForTimeout(200);
-    await pa.evaluate(() => { location.hash = '#invites'; }); await pa.waitForTimeout(300); await pa.click('[data-a="reset"]'); await pa.locator('.modal .btn.danger, .modal [data-m="ok"]').first().click(); await pa.waitForTimeout(500); g(); gate = null;
-    const s4 = await saved(pa); await go(pa);
-    ok('初期データに戻すと壁打ちの記録も消え、待っていた返答も残さない', !JSON.stringify(s4).includes('aiLogs') && (await pa.locator('.aic, .aif, .aiw').count()) === 0 && await pa.locator('#aibtn').isEnabled());
+    await pa.evaluate(() => { location.hash = '#invites'; }); await pa.waitForTimeout(300); await pa.click('[data-a="reset"]'); await pa.locator('.modal .btn.danger, .modal [data-m="ok"]').first().click(); await pa.waitForTimeout(1500); g(); gate = null; await pa.waitForTimeout(400); await go(pa);
+    ok('初期データに戻すと壁打ちの記録も消え、待っていた返答も残さない', (await logs(pa, L)).length === 0 && (await logs(pa, F)).length === 0 && (await pa.locator('.aic, .aif, .aiw').count()) === 0 && await pa.locator('#aibtn').isEnabled());
   }
+  // ローカル確認モードでも、2つの場所に分けて全件を残す
+  const H = await open(b, width, `${tag}・ローカル`); await H.pg.route('https://merveille-weekly-mtg-ai.onrender.com/**', (q) => q.fulfill({ status: q.request().method() === 'OPTIONS' ? 204 : 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ facts: ['事実'], questions: [`問い${++n}`], options: [{ action: 'a', aim: 'b', verify: 'c' }] }) }));
+  await H.go('#p/t22/now'); const n0 = n; for (let i = 0; i < 3; i++) { await H.pg.click('#aibtn'); await H.pg.waitForFunction((k) => (document.querySelector('.aih') || {}).innerText?.startsWith(`第${k}回`), i + 1); }
+  await H.pg.reload(); await H.w(400); const lc = await H.pg.evaluate(() => JSON.parse(localStorage.getItem('merveille-weekly-mtg:ai-logs')));
+  ok('ローカル確認モードでも、2つの場所に分けて全件を残し、開き直しても出る', n >= n0 + 3 && Object.keys(lc.aiCoachLogs).length === 3 && Object.keys(lc.aiCoachLogs).join() === Object.keys(lc.aiBeforeLogs).join() && (await H.pg.locator('.aih').innerText()).startsWith('第3回（最新）') && (await H.pg.locator('.aicr').count()) === 3 && !(await H.pg.evaluate(() => localStorage.getItem('merveille-weekly-mtg:v2') || '')).includes('問い'));
+  await H.ctx.close();
   await ctx.close();
 }
 
