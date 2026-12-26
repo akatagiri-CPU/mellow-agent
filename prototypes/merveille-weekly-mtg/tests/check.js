@@ -1172,7 +1172,7 @@ async function t24(b, width) {
   // 左のカード
   if (!mobile) {
     const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => { const t = (q) => (a.querySelector(q) || {}).textContent || ''; return { lbl: t('.lbl'), dot: !!a.querySelector('.pl1 .dot'), n: t('.pn5'), l2: a.querySelector('.pl2').innerText.replace(/\s+/g, ' ').trim(), due: t('.pdue'), late: !!a.querySelector('.pdue.late,.pdue.soon'), h: a.getBoundingClientRect().height, gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height }; }));
-    ok('左のカード：2行で、2行目は区分ラベル（設定した人だけ）と「確認 X/5」「未確定」、済んだ人は「済」だけ。次にやること・超過は出さない', cards.length >= 4 && cards.every((c) => c.dot && c.h <= 56 && !c.late && c.lbl !== '未設定' && (c.due === '済' ? c.n === '' : /^確認 \d\/5$/.test(c.n) && c.due === '未確定') && c.l2 === [c.lbl, c.n, c.due].filter(Boolean).join(' ')) && !/次：|超過|あと\d/.test(await pg.locator('.plist').innerText()));
+    ok('左のカード：2行で、2行目は区分ラベル（設定した人だけ）と「確認 X/5」だけ、済んだ人は「済」だけ。「未確定」・次にやること・超過は出さない', cards.length >= 4 && cards.every((c) => c.dot && c.h <= 56 && !c.late && c.lbl !== '未設定' && (c.due === '済' ? c.n === '' : /^確認 \d\/5$/.test(c.n) && c.due === '') && c.l2 === [c.lbl, c.n, c.due].filter(Boolean).join(' ')) && !/未確定|次：|超過|あと\d/.test(await pg.locator('.plist').innerText()));
     ok('左のカードの差（未算出を含む）は折り返さない', cards.every((c) => c.gp === 'nowrap' && c.gph < 24));
     await pg.fill('#srchq', '河村'); await H.w(200);
     const vis = await pg.locator('.plist .pp:not([hidden])').count();
@@ -1205,8 +1205,8 @@ async function t25(b, width) {
   ok(`今週の次の一手は「面談日 12/17(木)」で、あとN日・超過は木曜から数える（${await txt('#hero .gdue')}）`, (await pg.locator('#hero .gdue b').innerText()) === '12/17(木)' && (await txt('#hero .gdue')) === '面談日 12/17(木)・1日超過');
   if (!mobile) {
     ok('上の週の切り替えに「面談日 12/17(木)」が出る（週の見出しはそのまま）', (await txt('.appbar .wmtg')) === '面談日 12/17(木)' && (await txt('.wsw b')) === '12/14(月) の週');
-    const dues = await pg.locator('.plist .pp .pdue').evaluateAll((a) => a.map((e) => e.textContent));
-    ok(`左のカードは「未確定」か「済」だけ（${dues.join(' / ')}）`, dues.length >= 4 && dues.every((x) => x === '済' || x === '未確定'));
+    const dues = await pg.locator('.plist .pp').evaluateAll((a) => a.map((e) => [e.classList.contains('fin'), [...e.querySelectorAll('.pdue')].map((x) => x.textContent).join(), !!e.querySelector('.pn5')]));
+    ok(`左のカードは、未完了なら「確認」だけ、完了なら「済」だけ（${dues.length}名）`, dues.length >= 4 && dues.every(([fin, d, n]) => (fin ? d === '済' && !n : d === '' && n)));
     await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await wt(300);
     ok(`前の週に切り替えると面談日は12/10(木)（${await txt('.appbar .wmtg')}）`, (await txt('.appbar .wmtg')) === '面談日 12/10(木)');
     await pg.locator('[data-a="week"][data-d="1"]').first().click(); await wt(300);
@@ -2354,7 +2354,7 @@ async function noOldNums(b, width) {
   ok('押すとサポートありの獲得の欄に入る', await pg.evaluate(() => document.activeElement.dataset.sup === 'wins'));
   await pg.keyboard.type('1'); await pg.keyboard.press('Tab'); await H.w(500);
   ok('入れると実績の項目が完了になる', (await txt('#gr_num .gcnt')) === '4/4' && (await txt('#gr_num .gst')) === '完了');
-  if (width > 820) ok('入力のあとも左のカードの2行目は「確認 X/5」と「未確定」のまま', await pg.evaluate(() => { const c = document.querySelector('.pp[data-tid="t22"]'); return /^確認 \d\/5$/.test(c.querySelector('.pn5').textContent) && c.querySelector('.pdue').textContent === '未確定'; }));
+  if (width > 820) ok('入力のあとも左のカードの2行目は「確認 X/5」だけのまま', await pg.evaluate(() => { const c = document.querySelector('.pp[data-tid="t22"]'); return /^確認 \d\/5$/.test(c.querySelector('.pn5').textContent) && !c.querySelector('.pdue'); }));
   // MV日報がまだの人：自分で進められないので、次の一手は先にほかの項目を出す
   await edit("s.master.metrics['t22|2026-12-14'] = { month: '2026-12', assist: 0, wkWorked: null, wins: null, winDays: null }; s.master.sup = { 't22|2026-12': { wins: 0 } };");
   await H.go('#id=t22&tab=now');
