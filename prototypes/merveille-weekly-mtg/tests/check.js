@@ -1170,11 +1170,32 @@ async function board(b, width) {
     return [...out].slice(0, 8);
   });
   ok('ボードの色はベース・赤・黄緑の3系統だけ（黄色・オレンジが無い）', col.length === 0); if (col.length) console.log('  ', col);
-  // リーダーへ一言
-  await pg.click('[data-a="mbNote"]'); await H.w(200);
-  ok('「リーダー（原）へ一言残す」で右のメモの入力欄に移る', (await t('[data-a="mbNote"]')) === 'リーダー（原）へ一言残す' && await pg.evaluate(() => document.activeElement.tagName === 'TEXTAREA' && !!document.activeElement.closest('.mb .cm')));
-  await pg.keyboard.type('契約率の場面を確認してください'); await pg.click('.mb [data-a="addCom"]'); await H.w(300);
-  ok('書いたメモはその週に残り、件数も増える', (await t('.mb .cm')).includes('契約率の場面を確認してください') && (await t('.mbtb tr[data-w="2026-12-13"]')).includes('メモ 3件'));
+  // 右のメモ欄は無く、サマリーが横いっぱい。一言はボタンを押したときだけ開く
+  const lay = () => pg.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), a = r('.mbsum'), m = r('.mbmid'), x = [...document.querySelectorAll('.mbx')].map((e) => e.getBoundingClientRect()); return { full: Math.abs(a.left - m.left) < 2 && Math.abs(a.right - m.right) < 2, rows: new Set(x.map((e) => Math.round(e.top))).size, minW: Math.min(...x.map((e) => e.width)), h: a.height, slack: Math.min(...[...document.querySelectorAll('.mbx')].map((e) => e.getBoundingClientRect().bottom - e.querySelector('ul').getBoundingClientRect().bottom)) }; });
+  const l0 = await lay();
+  ok(`右にメモ欄が無く、10秒サマリーが全幅（高さ${Math.round(l0.h)}px・1枚${Math.round(l0.minW)}px）`, (await n('.mb .cm, .mb #memo, .mb textarea, #mbnote')) === 0 && l0.full && (mobile || (l0.rows === 1 && l0.minW >= 280 && l0.slack <= 14)));
+  const nb = '[data-a="mbNote"]', draft = '#mbnote textarea', coms = () => pg.evaluate(() => Object.values(window.MV.app.state().com).length), c0 = await coms();
+  await pg.click(nb); await H.w(200);
+  const pop = await pg.evaluate(() => { const r = document.querySelector('#mbnote').getBoundingClientRect(), b = document.querySelector('[data-a="mbNote"]').getBoundingClientRect(); return { below: r.top >= b.bottom - 1 && r.top - b.bottom < 20, inn: r.left >= 0 && r.right <= innerWidth, top: r.top >= 0 && r.bottom <= innerHeight }; }), l1 = await lay();
+  ok('「リーダー（原）へ一言残す」を押すと、すぐ下に入力枠が重なって開き、そのまま書ける。ほかの表示は動かない', (await t(nb)) === 'リーダー（原）へ一言残す' && (await t('#mbnote h4')) === '12/13(日)の週のメモに残します' && pop.below && pop.inn && pop.top && Math.abs(l1.h - l0.h) < 1 && await pg.evaluate(() => document.activeElement.matches('#mbnote textarea')));
+  if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/mbn_${width}.png` });
+  await pg.click('#mbnote [data-a="addCom"]'); await H.w(200);
+  ok('空のままでは書き込まず、枠も開いたまま', (await coms()) === c0 && (await n('#mbnote')) === 1);
+  await pg.click(draft); await pg.keyboard.type('契約率の場面を'); await pg.keyboard.press('Escape'); await H.w(200);
+  ok('Escで閉じてボタンに戻る。書き込まれない', (await n('#mbnote')) === 0 && (await coms()) === c0 && await pg.evaluate(() => document.activeElement.dataset.a === 'mbNote'));
+  await pg.click(nb); await H.w(200);
+  ok('開き直すと、書きかけの文が残っている', (await pg.inputValue(draft)) === '契約率の場面を');
+  await pg.keyboard.type('確認してください'); await pg.click('#mbnote [data-a="addCom"]'); await H.w(300);
+  const cs1 = await pg.evaluate(() => Object.values(window.MV.app.state().com).filter((c) => c.text === '契約率の場面を確認してください'));
+  ok('書いたメモはその週のメモとして残り、件数が増えて枠は閉じる', cs1.length === 1 && cs1[0].tid === 't04' && cs1[0].wk === '2026-12-13' && cs1[0].name === '片桐' && (await coms()) === c0 + 1 && (await n('#mbnote')) === 0 && (await t('.mbtb tr[data-w="2026-12-13"]')).includes('メモ 3件'));
+  await pg.click(nb); await H.w(150); await pg.keyboard.type('二件目の一言'); await pg.keyboard.press('Control+Enter'); await H.w(300);
+  ok('Ctrl+Enterでも書き込める', (await coms()) === c0 + 2 && (await n('#mbnote')) === 0);
+  await pg.click(nb); await H.w(150); await pg.click('[data-a="mbNoteX"]'); await H.w(150); const cl = await n('#mbnote'); await pg.click(nb); await H.w(150); await pg.click(nb); await H.w(150);
+  ok('「閉じる」でも、ボタンをもう一度押しても閉じる', cl === 0 && (await n('#mbnote')) === 0);
+  await pg.click(nb); await H.w(150); await H.go('#p/t04/now');
+  ok('今週の面談の右のメモ欄はそのままで、書いた一言も読める', (await n('.now > #memo')) === 1 && (await n('#memo textarea')) === 1 && (await t('#memo')).includes('契約率の場面を確認してください') && (await t('#memo')).includes('二件目の一言'));
+  await H.go('#p/t04/past'); ok('画面を移って戻ると、枠は閉じている', (await n('#mbnote')) === 0);
+  if (!mobile) { await pg.reload(); await H.w(400); ok('再読み込みしても、書いた一言は残る', (await coms()) === c0 + 2); }
   // 週の詳細
   await pg.click('[data-a="mbOpen"][data-w="2026-12-06"]'); await H.w(300); const d = await t('#mbdetail');
   ok('詳細：当時の課題・アクションプラン・AI壁打ち・メモが読め、編集はできない', d.startsWith('月間一覧へ戻る') && ['12/6の週', 'この週の課題・解決策', 'この週のアクションプランと結果', 'この週のAI壁打ち', 'この週の壁打ちはありません。', 'この週のメモ', '聞くことを先に決めておくだけで'].every((x) => d.includes(x)) && (await n('#mbdetail [contenteditable], #mbdetail input, #mbdetail textarea')) === 0);
