@@ -64,7 +64,7 @@
     S = MV.initialState();
     if (old && old.v === 1) { migrate(old, S); migrated = true; }
   }
-  const uiDefault = () => ({ week: CUR, pw: {}, range: '8', cf: '', mf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, lf: '', sideGroup: 'dept', openGroups: {}, closedGroups: {}, recIv: '', recDept: '' });
+  const uiDefault = () => ({ week: CUR, pw: {}, range: '8', cf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, sideGroup: 'dept', openGroups: {}, closedGroups: {}, recIv: '', recDept: '' });
   /* ---------- 入力の上限と、共有データの点検 ---------- */
   const LIM = { name: 40, text: 2000, title: 100, memo: 1000, url: 2000, label: 100, mail: 254, num: 9999 };
   const okId = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
@@ -403,7 +403,7 @@
   }
   function optDelV(k, v) {
     S.master.opts[k] = optsOf(k).filter((x) => x !== v);
-    if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); if (S.ui.mf === v) S.ui.mf = ''; }
+    if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); }
     save();
     const n = useOf(k, v);
     return { msg: `「${v}」を選択肢から削除しました${n ? `。いま設定している${n}名の登録はそのまま残ります` : ''}` };
@@ -412,29 +412,21 @@
   /* ---------- 新人と並び ---------- */
   const endOf = (tid) => S.master.ended[tid] || null;
   const activeAt = (w) => DS.trainees().filter((t) => !endOf(t.id) && (!t.start || t.start <= add(w, 6)));
-  /** 主担当の一覧（今の週に面談対象の人の主担当）と、左の一覧の絞り込み */
-  const mains = (w) => [...new Set(activeAt(w).map(mainOf).filter(Boolean))];
-  const NXF = ':nx'; // 絞り込み「重点のみ」
   const nxOf = (tid) => (S.master.nx || {})[tid] || null;
   const optsOf = (k) => ((S.master.opts || {})[k] || []);
-  const mfOf = (w) => { const f = S.ui.mf || ''; return f === NXF || (f && optsOf('main').includes(f) && mains(w).includes(f)) ? f : ''; };
-  /** 区分での絞り込み（箱をまたぐ）。選択肢と、選択肢から外したがまだ使っている区分、未設定の人がいれば未設定 */
-  const LNONE = ':none';
-  function lblList(w) {
-    const ts = activeAt(w), used = ts.map(labelOf);
-    return [...new Set([...optsOf('label'), ...used.filter(Boolean)])].map((v) => [v, v]).concat(used.includes('') ? [[LNONE, '未設定']] : []);
-  }
-  const lfOf = (w) => { const f = S.ui.lf || ''; return f && lblList(w).some((x) => x[0] === f) ? f : ''; };
-  /** 左の一覧の並び：来週の重点 → 面談する人 → 通常。重点の人は一番上にまとめる */
+  /** 左の一覧の並び：来週の重点 → 面談する人 → 通常。
+   * ログイン中の人が主担当の新人がいれば、その人たち（own）を先に、ほかの担当（rest）を後に並べる。いなければ全員が rest */
   function groups(w) {
-    const f = mfOf(w), l = lfOf(w);
-    const list = activeAt(w).filter((t) => (f === NXF ? nxOf(t.id) : !f || mainOf(t) === f) && (!l || labelOf(t) === (l === LNONE ? '' : l))).map((t) => ({ t, c: clsOf(t.id, w).c, gap: nums(t.id, w).gap, nx: !!nxOf(t.id) }));
+    const list = activeAt(w).map((t) => ({ t, c: clsOf(t.id, w).c, gap: nums(t.id, w).gap, nx: !!nxOf(t.id) }));
     const by = (a, b) => (a.gap == null ? 1 : b.gap == null ? -1 : a.gap - b.gap);
     const rank = (a, b) => (a.c === b.c ? by(a, b) : a.c === 'focus' ? -1 : b.c === 'focus' ? 1 : a.c === 'normal' ? 1 : b.c === 'normal' ? -1 : 0);
     const top = list.filter((x) => x.nx).sort(rank);
     const meet = list.filter((x) => !x.nx && x.c !== 'normal').sort(rank);
     const norm = list.filter((x) => !x.nx && x.c === 'normal').sort(by);
-    return { top, meet, norm, order: top.concat(meet, norm) };
+    const all = top.concat(meet, norm), own = all.filter((x) => mainOf(x.t) === ME), rest = all.filter((x) => mainOf(x.t) !== ME);
+    // 課ごとのときは、箱の並び順にそろえる（左の一覧の見た目と「次の人へ」の順を同じにする）
+    if (sgOf() === 'dept') { const ns = [...new Set([...optsOf('dept'), ...all.map((x) => String(x.t.dept || '').trim())])], at = (x) => { const d = String(x.t.dept || '').trim(); return d ? ns.indexOf(d) : ns.length; }; own.sort((a, b) => at(a) - at(b)); }
+    return { top, meet, norm, own, rest, order: own.concat(rest) };
   }
 
   /* ---------- 週の記録・アクションプラン・結果・コメント ---------- */
@@ -617,18 +609,17 @@
 <span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
   }
   let SQ = ''; // 上の帯の検索（氏名・主担当）
-  let SN = ''; // 左の一覧の検索（氏名）
   let BOXT = {}, QON = false; // 箱ごとの全員（来週の重点に出している人も含む）、検索で箱の合計を絞っているか
   const qn = (x) => nfkc(x).toLowerCase().replace(/\s+/g, '');
-  const qHit = (t) => (SN.trim() ? qn(t.name).includes(qn(SN)) : !SQ.trim() || qn(t.name + mainOf(t)).includes(qn(SQ)));
+  const qHit = (t) => (!SQ.trim() || qn(t.name + mainOf(t)).includes(qn(SQ)));
   /** 左の一覧を検索の文字で絞る（描き直さずに表示だけ切り替える）。箱の人数と合計も、当てはまる人の分にする */
   function applyQ() {
-    const q = (SN.trim() || SQ.trim()), pl = root.querySelector('.plist'); if (!pl) return;
+    const q = SQ.trim(), pl = root.querySelector('.plist'); if (!pl) return;
     let n = 0;
     pl.classList.toggle('q', !!q);
     pl.querySelectorAll('.pp').forEach((a) => { const hit = !q || qHit(DS.trainee(a.dataset.tid)); a.hidden = !hit; if (hit) n++; });
     pl.querySelectorAll('.pgx').forEach((x) => {
-      const vis = x.querySelectorAll('.pp:not([hidden])').length, k = !!q && !!vis; x.classList.toggle('qopen', k); x.hidden = (!!q && !k) || (!q && x.classList.contains('empty') && mfOf(S.ui.week) === NXF);
+      const vis = x.querySelectorAll('.pp:not([hidden])').length, k = !!q && !!vis; x.classList.toggle('qopen', k); x.hidden = !!q && !k;
       if (!q && !QON) return;
       const c = x.querySelector('.gc'), sm = x.querySelector('.gsum'), ts = (BOXT[x.dataset.g] || []).filter(qHit);
       if (c && x.dataset.g !== 'ended') c.textContent = vis + '名';
@@ -637,9 +628,9 @@
     QON = !!q;
     let nf = pl.querySelector('.qnone'); if (q && !n) { if (!nf) { nf = document.createElement('p'); nf.className = 'mut sm qnone'; pl.prepend(nf); } nf.textContent = `「${q}」に当てはまる人はいません`; } else if (nf) nf.remove();
   }
-  /* ---------- 左枠の幅と、折りたたみの開閉（このブラウザに覚える） ---------- */
+  /* ---------- 左枠の幅（このブラウザに覚える） ---------- */
   const SIDEK = 'merveille-weekly-mtg:side', SW = { def: 272, min: 232, max: 420 };
-  const SIDE = (() => { let x = null; try { x = JSON.parse(localStorage.getItem(SIDEK)); } catch (e) { /* 読めないときは初期の幅 */ } x = isObj(x) ? x : {}; return { w: swFit(num(x.w) ? x.w : SW.def), open: isObj(x.open) ? x.open : {} }; })();
+  const SIDE = (() => { let x = null; try { x = JSON.parse(localStorage.getItem(SIDEK)); } catch (e) { /* 読めないときは初期の幅 */ } x = isObj(x) ? x : {}; return { w: swFit(num(x.w) ? x.w : SW.def) }; })();
   function swFit(n) { return Math.min(SW.max, Math.max(SW.min, Math.round(n))); }
   function sideSave() { try { localStorage.setItem(SIDEK, JSON.stringify(SIDE)); } catch (e) { /* 保存できないときは、開いている間だけ使う */ } }
   function sideW(n, keep) {
@@ -660,8 +651,9 @@
   document.addEventListener('pointerup', sgrEnd); document.addEventListener('pointercancel', sgrEnd);
   root.addEventListener('dblclick', (e) => { if (e.target.closest('.sgrip')) sideW(SW.def, true); });
   root.addEventListener('keydown', (e) => { if (!e.target.closest('.sgrip')) return; const d = { ArrowLeft: -8, ArrowRight: 8 }[e.key]; if (d) { e.preventDefault(); sideW(SIDE.w + d, true); } else if (e.key === 'Home') { e.preventDefault(); sideW(SW.def, true); } });
-  /** 折りたたみ1つ分。スマホでは見出しを出さず、中身を今までどおり並べる（CSS） */
-  const sacc = (k, label, note, inner, on) => `<div class="sacc${SIDE.open[k] ? ' open' : ''}" data-k="${k}"><button type="button" class="sach${on ? ' on' : ''}" data-a="sacc" data-k="${k}" aria-expanded="${!!SIDE.open[k]}" aria-controls="sacc_${k}">${CARET}<span>${label}</span>${note ? `<em>${esc(note)}</em>` : ''}</button><div class="sacb" id="sacc_${k}">${inner}</div></div>`;
+  /** 左下の「その他」。開くたびに覚えず、画面を開いたときは必ず閉じている */
+  let MORE = false;
+  const moreBox = (inner, on) => `<div class="sacc${MORE ? ' open' : ''}" data-k="more"><button type="button" class="sach${on ? ' on' : ''}" data-a="more" aria-expanded="${MORE}" aria-controls="sacc_more">${CARET}<span>その他</span></button><div class="sacb" id="sacc_more">${inner}</div></div>`;
   /* ---------- 自動アラート：いまあるデータだけで計算し、ラベルだけを氏名の横と左のカードに出す ----------
    * A1 目標未達ペース：計画と基準がある人で、生産性が基準の80%未満。または予定稼働日数の半分以上を終えて獲得が計画の70%未満（計画どおりのペースなら出さない）
    * A3 アクションプランの連続未達：継続2週目以上のアクションプランが×
@@ -777,25 +769,17 @@
     const opt = (x) => { const st = stOf(x.t.id); return `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${x.nx ? '来週の重点・' : ''}${st ? st[1] + '・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`; };
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
     const nEnd = DS.trainees().filter((t) => endOf(t.id)).length, act = activeAt(w).length > 0;
-    // 絞り込みは共有している主担当の選択肢のうち、担当している人がいる人から作る（2人以上のとき）。来週の重点の人だけを見る「重点のみ」はいつでも出す
-    const ms = optsOf('main').filter((x) => mains(w).includes(x)), f = mfOf(w);
-    const fl = [['', '全員'], ...(ms.length >= 2 ? ms.map((m) => [m, m]) : []), [NXF, '重点のみ']];
-    const filt = activeAt(w).length ? `<div class="mfil" role="group" aria-label="一覧を絞り込む">${fl.map(([k, l]) => `<button type="button" data-a="mf" data-v="${esc(k)}" class="${k === NXF ? 'nxf' : ''}${f === k ? ' on' : ''}" aria-pressed="${f === k}">${esc(l)}</button>`).join('')}</div>` : '';
-    // 区分での絞り込み：PCはチップ、スマホは「人を選ぶ」の横の選ぶ欄
-    const lf = lfOf(w), ll = [['', 'すべて'], ...lblList(w)];
-    const lfil = activeAt(w).length ? `<div class="lfil" role="group" aria-label="区分で絞り込む"><span class="lfk">区分で絞り込み</span>${ll.map(([k, l]) => `<button type="button" data-a="lf" data-v="${esc(k)}" class="${k ? lblCls(k === LNONE ? '' : k) : 'la'}${lf === k ? ' on' : ''}" aria-pressed="${lf === k}">${esc(l)}</button>`).join('')}</div>` : '';
-    const lsel = activeAt(w).length ? `<label class="lsel"><select data-a2="lf" aria-label="区分で絞り込む">${ll.map(([k, l]) => `<option value="${esc(k)}"${lf === k ? ' selected' : ''}>${k ? esc(l) : '区分：すべて'}</option>`).join('')}</select></label>` : '';
-    const empty = f === NXF && !lf ? '<p class="mut sm">来週の重点にしている人はいません</p>' : '<p class="mut sm">いません</p>';
+    // スマホの「人を選ぶ」も、自分の担当を一番上にまとめる
+    const og = (l, xs) => (xs.length ? `<optgroup label="${l} ${xs.length}名">${xs.map(opt).join('')}</optgroup>` : ''), ot = (xs) => xs.filter((x) => g.rest.includes(x));
+    // 人と箱の操作。箱の操作は、一覧が出るPCだけに出す（CSS）
+    const ab = (a, l, c = '') => `<button type="button" class="addt${c}" data-a="${a}">${l}</button>`;
+    const tools = `<div class="addrow">${ab('addT', '人を追加')}${act ? ab('boxOrg', '箱を整理', ' boxorg') + ab('gAdd', '箱を追加', ' boxadd') : ''}${SES.owner ? ab('mvMap', '氏名紐付け') : ''}${SES.owner && DS.trainees().length ? ab('delPpl', '人を削除') : ''}</div>${act && GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}`;
     return `<aside class="side">
-<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${g.top.length ? `<optgroup label="来週の重点 ${g.top.length}名">${g.top.map(opt).join('')}</optgroup>` : ''}<optgroup label="面談する人 ${g.meet.length}名">${g.meet.map(opt).join('')}</optgroup><optgroup label="通常 ${g.norm.length}名">${g.norm.map(opt).join('')}</optgroup></select></label>${lsel}
-${mvStat()}
-${act ? `<label class="sfind"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="sideq" maxlength="60" value="${esc(SN)}" placeholder="名前でさがす..." aria-label="名前でさがす" autocomplete="off"></label>
-<div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>
-${sacc('filter', '絞り込み（区分・重点）', [lf && (ll.find(([k]) => k === lf) || [])[1], f && (fl.find(([k]) => k === f) || [])[1]].filter(Boolean).join('・'), lfil + filt)}` : ''}
-${sacc('add', '追加・箱の整理', '', `<div class="addrow"><button type="button" class="addt" data-a="addT">人を追加</button>${SES.owner ? '<button type="button" class="addt" data-a="mvMap">氏名紐付け</button>' : ''}${SES.owner && DS.trainees().length ? '<button type="button" class="addt" data-a="delPpl">人を削除</button>' : ''}</div>${act ? `<div class="boxrow"><button type="button" class="addt boxadd" data-a="gAdd">箱を追加</button><button type="button" class="addt boxorg" data-a="boxOrg">箱を整理</button></div>${GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}` : ''}`)}
-<div class="plist">${plistBody(w, g, cur, row, f, empty, lf)}</div>
+<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分の担当', g.own)}${og('来週の重点', ot(g.top))}${og('面談する人', ot(g.meet))}${og('通常', ot(g.norm))}</select></label>
+${act ? `<div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>` : ''}
+<div class="plist">${plistBody(w, g, cur, row)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav>
-${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`, '', `<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.rootOwner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}</div>
+${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.rootOwner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}</div>
 <p class="savest" id="savest">${saveMsg()}</p>
 <div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>
 <div class="acct"><p class="me" title="${esc(SES.email)}"><b>${esc(ME)}</b></p><button type="button" class="lnk lo" data-a="logout">ログアウト</button><span class="em" title="${esc(SES.email)}">${esc(SES.email)}</span></div></div>${sgrip()}
@@ -804,7 +788,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
 
   /* ---------- 左の一覧：課ごと（または担当ごと）の開閉できる箱 ----------
    * 箱の見出しを押すと、その下に氏名が並ぶ。箱は開いて始まり、閉じた箱は各自のブラウザに覚える（S.ui.closedGroups）。管理終了の箱だけは閉じて始まる（S.ui.openGroups）。
-   * 来週の重点は一番上、管理終了は一番下。絞り込みや検索のときは当てはまる箱を開いて見せる */
+   * 来週の重点は一番上、管理終了は一番下。自分が主担当の新人がいるときは、その人たちの箱をさらに上に出す。検索のときは当てはまる箱を開いて見せる */
   const sgOf = () => (S.ui.sideGroup === 'main' ? 'main' : 'dept');
   const CARET = '<svg class="car" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let GREN = null; // 左の一覧で名前を変えている箱 { key, md, name }
@@ -815,7 +799,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     if (on === (key === 'ended')) o[key] = 1; else delete o[key];
   }
   function gBox(key, label, n, inner, o = {}) {
-    const open = !!o.force || gOpen(key);
+    const open = gOpen(key);
     const bx = o.box; // { md, name } 課・部署／主担当の箱（来週の重点・管理終了は含めない）
     const ren = bx && GREN && GREN.key === key;
     const head = ren
@@ -843,31 +827,31 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>計画どおり</b></span>';
     return `<div class="gsum${xs.length ? '' : ' none'}"><p><span>計画 ${one('plan', MV.nippo.BLANK)}</span><span>獲得 ${one('wins', MV.nippo.NOLINK)}</span>${gap}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
   }
-  function plistBody(w, g, cur, row, f, empty, lf) {
+  function plistBody(w, g, cur, row) {
     if (!activeAt(w).length) return '';
-    const force = !!(f || lf), has = (xs) => xs.some((x) => x.t.id === cur);
-    const head = (keys) => '<div class="psum"><p>面談する人 <b>' + g.meet.length + '</b>名<span>通常 <b>' + g.norm.length + '</b>名</span></p>' + (force || !keys.length ? '' : '<button type="button" class="lnk gall" data-a="gAll">' + (keys.some(gOpen) ? 'すべて閉じる' : 'すべて開く') + '</button>') + '</div><p class="dhint">ドラッグで移動可</p>';
-    BOXT = {}; const keys = [];
-    let out = '';
-    if (g.top.length) { keys.push('nx'); out += gBox('nx', '来週の重点', g.top.length, g.top.map(row).join(''), { cls: 'nxg', force, cur: has(g.top) }); }
-    if (f === NXF) return head(keys) + out + (g.top.length ? '' : empty);
-    const md = sgOf(), rest = g.meet.concat(g.norm), keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
+    const has = (xs) => xs.some((x) => x.t.id === cur);
+    BOXT = {};
+    // 自分の担当は「来週の重点」の人も自分の箱に残し、一番上に出す。「来週の重点」の箱は、ほかの担当の人だけにする
+    const oth = g.rest.filter((x) => x.nx), nxb = oth.length ? gBox('nx', g.own.length ? '来週の重点（ほかの担当）' : '来週の重点', oth.length, oth.map(row).join(''), { cls: 'nxg', cur: has(oth) }) : '';
+    const md = sgOf(), rest = g.own.concat(g.rest.filter((x) => !x.nx)), keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
     const all = g.order.map((x) => x.t); // 箱の合計には、上の「来週の重点」に出している人も含める
     const names = [...new Set([...optsOf(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
     const bx = names.map((nm) => [nm, rest.filter((x) => keyOf(x.t) === nm)]);
     const none = rest.filter((x) => !keyOf(x.t));
     if (none.length) bx.push(['', none]);
-    // 人がいない箱も、移し先として見えるように出す（絞り込み・検索のときは出さない）
+    // 人がいない箱も、移し先として見えるように出す（検索のときは出さない）
     // 試作データの選択肢（主担当）は、誰も入っていなければ左の一覧には出さない（「箱を整理」には残る）
     const seedOpt = (MV.seedOptions || {})[md] || [];
-    const shown = (force ? bx.filter(([, xs]) => xs.length) : bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm)));
-    shown.sort((a, b2) => (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
-    shown.forEach(([nm]) => { keys.push(md + ':' + nm); BOXT[md + ':' + nm] = all.filter((t) => keyOf(t) === nm); });
-    out += shown.map(([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { force, cur: has(xs), box: { md, name: nm }, sum: boxSum(BOXT[md + ':' + nm], w) })).join('') || empty;
+    const shown = bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm));
+    const ownAt = (xs) => { const i = g.own.findIndex((x) => xs.includes(x)); return i < 0 ? g.own.length : i; }; // 自分の担当がいる箱を先に出す
+    shown.sort((a, b2) => ownAt(a[1]) - ownAt(b2[1]) || (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
+    shown.forEach(([nm]) => { BOXT[md + ':' + nm] = all.filter((t) => keyOf(t) === nm); });
+    const box = ([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { cur: has(xs), box: { md, name: nm }, sum: boxSum(BOXT[md + ':' + nm], w) });
+    const mine = shown.filter(([, xs]) => ownAt(xs) < g.own.length), them = shown.filter((x) => !mine.includes(x));
+    let out = '<p class="dhint">ドラッグで移動可</p>' + mine.map(box).join('') + nxb + them.map(box).join('');
     const ended = DS.trainees().filter((t) => endOf(t.id));
     if (ended.length) out += gBox('ended', '管理終了', ended.length, ended.map((t) => '<a class="pe' + (t.id === cur ? ' on' : '') + '" href="' + hp(t.id, 'now') + '"><span class="pen">' + esc(t.name) + '</span><span class="mut sm">' + ymd(endOf(t.id).end) + '</span></a>').join(''), { cls: 'endg', cur: ended.some((t) => t.id === cur) });
-    if (ended.length) keys.push('ended');
-    return head(keys) + out;
+    return out;
   }
   /* ---------- 左の一覧の箱を整理（課・部署／主担当）：名前の変更・並び順・まとめる・人ごとに移す ---------- */
   const BOXL = { dept: '課・部署', main: '主担当' };
@@ -1131,7 +1115,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
       if (a === 'del') {
         if (useOf(k, v)) return;
         S.master.opts[k] = optsOf(k).filter((x) => x !== v);
-        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); if (S.ui.mf === v) S.ui.mf = ''; }
+        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); }
         BX.msg = '「' + v + '」の箱を削除しました';
         boxDone(); return;
       }
@@ -1158,7 +1142,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
         list = list.filter((x) => !gone.includes(x));
         if (!list.includes(to)) list.splice(Math.max(0, at), 0, to);
         S.master.opts[k] = list;
-        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => !gone.includes(x)); if (!S.master.people.includes(to)) S.master.people.push(to); if (gone.includes(S.ui.mf)) S.ui.mf = ''; }
+        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => !gone.includes(x)); if (!S.master.people.includes(to)) S.master.people.push(to); }
         BX.sel = [];
         BX.msg = sel.map((x) => '「' + x + '」').join('') + 'を「' + to + '」にまとめました（' + n + '名を移動）';
         boxDone(); return;
@@ -1205,17 +1189,19 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   function topbar(tid, w) {
     if (endOf(tid)) return `<div class="top"><p class="prog">管理終了した人の箱です。記録はそのまま見られます。</p>${PRB(tid)}<div class="tnav"><a class="btn sec" href="#ended">${CHEV(-1)}管理終了の一覧へ</a></div></div>`;
     const g = groups(w), i = g.order.findIndex((x) => x.t.id === tid);
-    const mt = g.top.concat(g.meet); // 来週の重点の人も面談する人として数える
+    // 自分の担当がいるときは、自分の担当とほかの担当に分けて数える
+    const mine = g.own.some((x) => x.t.id === tid), part = mine ? g.own : g.rest;
+    const mt = g.own.length ? part : g.top.concat(g.meet); // 来週の重点の人も面談する人として数える
     const im = mt.findIndex((x) => x.t.id === tid), inn = g.norm.findIndex((x) => x.t.id === tid);
     const bars = mt.map((x, k) => `<i${im < 0 || k <= im ? ' class="on"' : ''}></i>`).join('');
-    const label = i < 0 ? '今の絞り込みに入っていない人です' : im >= 0 ? `面談 ${mt.length}人中${im + 1}人目` : mt.length ? `面談する${mt.length}人が終わり、通常の確認　${g.norm.length}人中${inn + 1}人目` : `通常の確認　${g.norm.length}人中${inn + 1}人目`;
+    const label = i < 0 ? 'この週の面談の対象ではない人です' : g.own.length ? `${mine ? '自分の担当' : 'ほかの担当'} ${part.length}人中${im + 1}人目` : im >= 0 ? `面談 ${mt.length}人中${im + 1}人目` : mt.length ? `面談する${mt.length}人が終わり、通常の確認　${g.norm.length}人中${inn + 1}人目` : `通常の確認　${g.norm.length}人中${inn + 1}人目`;
     const prev = g.order[i - 1], next = g.order[i + 1];
     return `<div class="top"><p class="prog"><span class="bars" aria-hidden="true">${bars}</span><span id="progtxt">${label}</span></p>${PRB(tid)}<div class="tnav"><button class="btn sec" data-a="go" data-tid="${prev ? prev.t.id : ''}"${prev ? '' : ' disabled'}>${CHEV(-1)}前の人へ</button><button class="btn" data-a="go" data-tid="${next ? next.t.id : ''}"${next ? '' : ' disabled'}>次の人へ${CHEV(1)}</button></div></div>`;
   }
   const TABS = [['now', '今週の面談'], ['past', '過去の週'], ['trend', '推移'], ['info', '基本情報'], ['end', '管理終了']];
   function boxHead(t, w) {
     const e = endOf(t.id), c = e ? 'ended' : clsOf(t.id, w).c;
-    return `<header class="bh"><div class="bti"><div class="nml"><h1>${esc(t.name)}${badge(c)}</h1>${alTags(t, w)}</div><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}　主担当 ${esc(mainOf(t) || '未設定')}</p></div>${e ? '' : mvPill(t, w)}<p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></header>
+    return `<header class="bh"><div class="bt1"><div class="bti"><div class="nml"><h1>${esc(t.name)}${badge(c)}</h1>${alTags(t, w)}</div></div>${e ? '' : mvPill(t, w)}</div><div class="bt2"><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}　主担当 ${esc(mainOf(t) || '未設定')}</p><p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></div></header>
 <nav class="tabs" role="tablist">${TABS.map(([k, l]) => `<a role="tab" href="${hp(t.id, k)}" data-tab="${k}"${tab === k ? ' class="on" aria-selected="true"' : ''}>${l}</a>`).join('')}</nav>`;
   }
 
@@ -1652,7 +1638,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const blk = left.length ? `<div class="fblk${lt ? ' soft' : ''}" id="fblk" role="status"><p><b>${lt ? 'まだ終わっていない項目' : '確定の前に残っていること'}</b>${lt ? '<span class="mut sm">通常の人は、このままでも確定できます</span>' : ''}</p><ul>${left.map((x) => `<li class="${x.blocker ? 'rb' : ''}"><button type="button" class="lnk fj" data-a="jump" data-k="${x.k}" data-tid="${t.id}">${x.name}</button><span>${esc(x.miss)}</span></li>`).join('')}</ul></div>` : '';
     return `${blk}<div class="foot" id="foot"><span class="mut sm" id="savedat">${ts ? `最後の保存 ${fmtTs(ts)}` : r.at ? `${mdw(r.at)} 保存済み` : 'まだ記入はありません'}</span>${r.done ? `<span class="okd">${md(r.done)} 確定</span><button type="button" class="lnk" data-a="unconfirm" data-tid="${t.id}">確定を取り消す</button>` : `<button type="button" class="lnk" data-a="confirm" data-tid="${t.id}">${lt ? 'この週を確定する（結果は任意）' : 'この週の面談を確定する'}</button>`}</div>`;
   }
-  /** 右横のメモ（管理者と片桐の途中メモ。書いた人の氏名で残る） */
+  /** 右横のメモ（だれでも自由に書ける。書いた人の氏名で残る） */
   /* メモの幅：左の縁をドラッグするか「広げる」「戻す」で220pxから640pxの間で変える。本文の欄は480px残す（各自のブラウザに覚える） */
   const MW0 = 300, mwOk = (v) => Math.max(220, Math.min(640, Math.round(v)));
   const mwStyle = () => (num(S.ui.memoW) ? ' style="--mw:' + mwOk(S.ui.memoW) + 'px"' : '');
@@ -1671,15 +1657,14 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const all = comsOf(t.id, w), cf = S.ui.comF == null || S.ui.comF === 'refl' ? 'all' : S.ui.comF;
     const cs = cf === 'all' ? all : all.filter((c) => blkOf(c) === cf);
     const fsel = '<select class="ie boxed cmf" data-a2="comF" aria-label="メモを欄で絞り込む"><option value="all">すべて（' + all.length + '件）</option>' + CBLK.map(([k, l]) => { const n = all.filter((c) => blkOf(c) === k).length; return '<option value="' + k + '"' + (cf === k ? ' selected' : '') + '>' + l + '（' + n + '件）</option>'; }).join('') + '</select>';
-    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>管理者・片桐の途中メモ</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
+    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
   const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
   function comForm(t) {
     const k = `ui.draft.aside_${t.id}`;
-    const by = `<span class="asme">${esc(ME)}として書き込み</span>`;
-    return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="週の途中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
-<label class="cwk"><span>対象</span><select class="ie boxed" data-a2="comBlk" aria-label="メモの対象の欄">${CBLK.map(([k, l]) => `<option value="${k}"${(S.ui.comBlk || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="cwb">${by}<button type="button" class="btn sec sm" data-a="addCom" data-tid="${t.id}">書き込む</button></div></div>`;
+    return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="面談中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
+<label class="cwk"><span>対象</span><select class="ie boxed" data-a2="comBlk" aria-label="メモの対象の欄">${CBLK.map(([k, l]) => `<option value="${k}"${(S.ui.comBlk || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="cwb"><button type="button" class="btn sec sm" data-a="addCom" data-tid="${t.id}">書き込む</button></div></div>`;
   }
   const lastSaved = (t) => { const a = Object.entries(S.wk).filter(([k]) => k.startsWith(t.id + '|')).map(([, r]) => r.at).filter(Boolean).sort().pop(); return a ? `最後の保存 ${md(a)}` : ''; };
 
@@ -1840,7 +1825,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
 ${PRE.some(([k]) => !blankV((r.pre || {})[k])) || !blankV(r.issue) || !blankV(r.mtgMemo) ? anaSec(t, sel, { ro: 1 }) : '<section class="sec"><div class="sh"><h3>この週の課題・解決策</h3></div><p class="empty-note">この週の課題・解決策は書かれていません。</p></section>'}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
 <section class="sec"><div class="sh"><h3>この週のアクションプランと結果</h3><span class="mut sm">実行状況と効果検証は翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週のアクションプランはありません。</p>'}</div></section>
-${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h3>この週のメモ</h3><span class="mut sm">管理者・片桐</span></div>${comsOf(t.id, sel).map(comItem).join('')}</section>` : ''}
+${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h3>この週のメモ</h3></div>${comsOf(t.id, sel).map(comItem).join('')}</section>` : ''}
 </div></div>`;
   }
 
@@ -2148,12 +2133,11 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if ((typeof all === 'string' && all ? all : at).slice(0, 10) < add(DS.realToday(), -1)) return { c: 'late', t: 'MV日報 更新停止中', s: hm, h: '毎朝の自動集計が止まっています。最終更新：' + fmtTs(at) };
     return { c: 'ok', t: 'MV日報 連携中', s: hm, h: '最終更新：' + fmtTs(at) };
   }
-  const mvStat = () => { const x = mvState(); return `<div class="mvst ${x.c}" id="mvst" role="status" title="${esc(x.h)}"><b><i aria-hidden="true"></i>${x.t}</b><span>${x.s}</span></div>`; };
-  /** 氏名の右に出す、その人の実績が入っているかどうか */
+  /** その人の実績が入っているかどうか。どの人でも見出しの右上の同じ場所に出す（枠の幅も同じ）。毎朝の集計が止まっているときも、ここで知らせる */
   function mvPill(t, w) {
     const e = mvOf(t.id, monthOf(w)), at = e && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(e.at) ? e.at : '';
     if (!e) return `<span class="mvpl off">${(S.master.mvQueue || []).some((x) => x.tid === t.id) ? 'MV日報から取得待ち' : 'MV日報 未連携'}</span>`;
-    return !at ? '<span class="mvpl off">MV日報の見本データ</span>' : `<span class="mvpl"><b>MV日報から自動取得済み</b>${fmtTs(at)} 時点</span>`;
+    return !at ? '<span class="mvpl off">MV日報の見本データ</span>' : mvState().c === 'late' ? `<span class="mvpl late" title="${esc(mvState().h)}"><b>MV日報 更新停止中</b>${fmtTs(at)} 時点</span>` : `<span class="mvpl"><b>MV日報から自動取得済み</b>${fmtTs(at)} 時点</span>`;
   }
   const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, w)), std: stdOf(t.id, w), tag: mvOf(t.id, monthOf(w)) ? '<em class="mvtag">手入力不要</em>' : '' });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
@@ -2206,9 +2190,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   function openAdd() {
     if (document.querySelector('.modal')) return;
     if (INV && IV.st === 'idle') loadInvites();
-    const f = mfOf(S.ui.week);
     // リーダーが追加するときは自分を主担当にしておく（追加したあと、そのまま編集できる）
-    const main0 = !SES.owner ? ME : f && f !== NXF ? f : optsOf('main').includes(ME) ? ME : '';
+    const main0 = !SES.owner ? ME : optsOf('main').includes(ME) ? ME : '';
     const mine = (k) => (k === 'main' && !SES.owner ? ME : '');
     const m = document.createElement('div');
     m.className = 'modal';
@@ -2274,8 +2257,6 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (main && !(S.master.people || []).includes(main)) S.master.people = (S.master.people || []).concat(main);
       if (main && !optsOf('main').includes(main)) S.master.opts.main = optsOf('main').concat(main);
       addLog(id, `新人として登録（主担当 ${main || '未設定'}）`);
-      if (S.ui.mf && (S.ui.mf === NXF || S.ui.mf !== main)) S.ui.mf = '';
-      if (S.ui.lf && S.ui.lf !== (label || LNONE)) S.ui.lf = '';
       save(); m.remove();
       nav('box', id, 'now'); render();
       toast(`${name}さんを追加しました。MV日報の数字は自動で取り込みます`);
@@ -2321,8 +2302,12 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if (['targets', 'ended', 'invites'].includes(a)) return { view: a };
     return a === 'p' || a === 'me' ? { view: 'box', vtid: b, tab: a === 'p' ? c : 'now' } : null;
   }
-  const savedNav = () => { let n = history.state && history.state.mvNav; try { n = n || JSON.parse(localStorage.getItem(NAVK)); } catch (e) { /* 読めないときは最初の画面 */ } return isObj(n) ? n : null; };
-  /** 開いたとき：以前のURLがあればその画面、なければ直前の画面。どちらでもURLから # 以降を消す */
+  const savedNav = () => {
+    const h = history.state && history.state.mvNav; if (isObj(h)) return h; // 同じタブの再読み込みは、今の画面のまま
+    if (groups(S.ui.week).own.length) return null; // ログインや開き直しのときは、自分の担当の先頭の人から始める
+    let n = null; try { n = JSON.parse(localStorage.getItem(NAVK)); } catch (e) { /* 読めないときは最初の画面 */ } return isObj(n) ? n : null;
+  };
+  /** 開いたとき：以前のURLがあればその画面、なければ自分の担当の先頭の人（担当がいなければ直前の画面）。どちらでもURLから # 以降を消す */
   function startNav() { setNav(parseHash(location.hash) || savedNav() || {}); route(); saveNav(false); }
   /** 「戻る・進む」と、開いたまま以前のURLを入れたとき */
   function onNav() {
@@ -2356,8 +2341,6 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (tab === 'now' && !rec(t.id, w).quiet) body = memoBtns(body, t, w);
       main = `${topbar(t.id, w)}${canEd(t.id) ? '' : roNote(t)}<section class="box">${boxHead(t, w)}<div class="bb t-${tab}">${body}</div></section>`;
     } else if (!DS.trainees().some((t) => !endOf(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ今週の面談を書けます。</p><button type="button" class="btn" data-a="addT">人を追加</button></div></section>';
-    else if (lfOf(w)) main = '<section class="box page"><p class="empty-note">この区分の人はいません。「区分で絞り込み」を「すべて」に戻すと全員が出ます。</p></section>';
-    else if (mfOf(w) === NXF) main = '<section class="box page"><p class="empty-note">来週の重点にしている人はいません。「全員」に戻すと全員が出ます。</p></section>';
     else main = '<section class="box page"><p class="empty-note">この週に面談する人はいません。</p></section>';
     root.innerHTML = `<div class="layout">${appbar(w)}${sidebar(w, vtid)}<main class="mainc">${main}</main></div>`;
     lockView(); autosize(); applyQ(); if (view === 'targets' || view === 'box') tlFocus();
@@ -2422,8 +2405,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       boxSaveSide(); const nb = root.querySelector('.plist .pgx[data-drop="' + CSS.escape(nm) + '"]'); if (nb && nb.scrollIntoView) nb.scrollIntoView({ block: 'nearest' }); toast('「' + nm + '」の箱を追加しました');
     },
     gTog(el) { const k = el.dataset.g; gSet(k, !gOpen(k)); save(); render(); },
-    gAll() { const ks = [...root.querySelectorAll('.plist .pgx')].map((x) => x.dataset.g), on = !ks.some(gOpen); ks.forEach((k) => gSet(k, on)); save(); render(); },
-    sacc(el) { const k = el.dataset.k, on = !SIDE.open[k]; if (on) SIDE.open[k] = 1; else { delete SIDE.open[k]; if (k === 'add') GADD = false; } sideSave(); render(); const b = root.querySelector(`.sach[data-k="${k}"]`); if (b) b.focus({ preventScroll: true }); },
+    more() { MORE = !MORE; if (!MORE) GADD = false; render(); const b = root.querySelector('.sach'); if (b) b.focus({ preventScroll: true }); },
     memoJump(el) {
       const k = el.dataset.k || '';
       if (!k) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -2658,15 +2640,6 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       doSave(); if (Store.flush) Store.flush();
       aiWipe(); nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
     },
-    lf(el) { S.ui.lf = el.dataset.v; A.toFirst(); },
-    mf(el) { S.ui.mf = el.dataset.v; A.toFirst(); },
-    /** 絞り込みを変えたあと、開いている人が対象から外れたら先頭の人へ移る */
-    toFirst() {
-      save();
-      const g = groups(S.ui.week);
-      if (view === 'box' && g.order.length && !g.order.some((x) => x.t.id === vtid)) nav('box', g.order[0].t.id, tab === 'end' ? 'now' : tab);
-      render();
-    },
     addCom(el) {
       // 入力欄の今の文字を読む（変換中・貼り付け直後・すぐ押したときも取りこぼさない）
       const tid = el.dataset.tid, k = `aside_${tid}`, ta = document.getElementById(pidOf(`ui.draft.${k}`));
@@ -2721,7 +2694,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     reset() { if (rootOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
     doReset() { if (!rootOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); aiWipe(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
-    logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
+    logout() { flush(); if (Store.flush) Store.flush(); try { history.replaceState(null, '', cleanUrl()); } catch (e) { /* 履歴が使えなくてもログアウトはできる */ } opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
     invReload() { loadInvites(); render(); },
     invAdd() {
@@ -2827,7 +2800,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     const sd = document.getElementById('savedat'); if (sd && (m || pm || wm)) sd.textContent = `${md(TODAY)} 保存済み`;
     if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; }
   }
-  root.addEventListener('input', (e) => { const t = e.target; if (t.id !== 'srchq' && t.id !== 'sideq') return; const top = t.id === 'srchq', o = document.getElementById(top ? 'sideq' : 'srchq'); if (top) { SQ = t.value; SN = ''; } else { SN = t.value; SQ = ''; } if (o) o.value = ''; applyQ(); });
+  root.addEventListener('input', (e) => { if (e.target.id === 'srchq') { SQ = e.target.value; applyQ(); } });
   root.addEventListener('input', (e) => { const iv = e.target.closest('[data-iv]'); if (iv) { IV[iv.dataset.iv] = iv.value; iv.classList.remove('miss'); return; } });
   root.addEventListener('keydown', (e) => { const iv = e.target.closest('[data-iv]'); if (iv && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); A.invAdd(); } });
   root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
@@ -2835,7 +2808,6 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     const el = e.target;
     if (el.dataset && el.dataset.num) { saveNum(el); return; }
     if (el.dataset && el.dataset.sup) { saveSup(el); return; }
-    if (el.dataset.a2 === 'lf') { S.ui.lf = el.value; A.toFirst(); return; }
     if (el.dataset.a2 === 'pick') { if (el.value) { nav('box', el.value, tab === 'end' ? 'now' : tab); render(); } return; }
     if (!el.dataset.b) return;
     const prev = getP(el.dataset.b);
