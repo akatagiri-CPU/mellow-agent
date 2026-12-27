@@ -8,7 +8,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, traineesOf } from './sync-mv-nippo.mjs';
+import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
+import '../js/week-keys.js'; // 画面と同じ週の決め方（globalThis.MV に入る）
 import { buildCookie, liveCookie, parseCookie, publicKey, seal, unseal } from './mv-session.mjs';
 
 const NOW = new Date('2026-12-16T22:00:00Z'); // 日本時間 12/17(木) 07:00
@@ -39,14 +40,14 @@ function mockStore(s = state(), conflicts = 0) {
   return db;
 }
 const go = (o = {}) => { const lines = []; return run({ env, config: config(), now: NOW, wait: async () => {}, log: (l) => lines.push(l), fetchImpl: mockApi().f, ...o }).then((r) => ({ ...r, lines })); };
-const week = 'a1|2026-12-14';
+const week = 'a1|2026-12-13';
 const kind = (k) => (e) => e.kind === k;
 
-test('対象の期間：前日まで。月曜は前の週を締め、月は画面と同じ決め方', () => {
-  assert.deepEqual(periodOf('2026-12-17'), { today: '2026-12-17', asOf: '2026-12-16', week: '2026-12-14', month: '2026-12', months: ['2026-12'] });
-  assert.equal(periodOf('2026-12-21').week, '2026-12-14');
+test('対象の期間：前日まで。日曜は前の週（土曜まで）を締め、月は画面と同じ決め方', () => {
+  assert.deepEqual(periodOf('2026-12-17'), { today: '2026-12-17', asOf: '2026-12-16', week: '2026-12-13', month: '2026-12', months: ['2026-12'] });
+  assert.deepEqual(['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-26', '2026-12-27'].map((d) => periodOf(d).week), ['2026-12-13', '2026-12-13', '2026-12-20', '2026-12-20', '2026-12-20']);
   const p = periodOf('2026-12-03');
-  assert.deepEqual([p.week, p.month, p.months], ['2026-11-30', '2026-11', ['2026-11', '2026-12']]);
+  assert.deepEqual([p.week, p.month, p.months], ['2026-11-29', '2026-11', ['2026-11', '2026-12']]);
   assert.deepEqual(periodOf('2027-01-01').months, ['2026-12']);
 });
 test('整数丸めと率2桁：空・文字・負の数は0にせず未入力', () => {
@@ -81,7 +82,7 @@ test('ひな型：実在の情報がなく、そのままでは書き込みに�
   const c = JSON.parse(await readFile(new URL('./name-map.example.json', import.meta.url), 'utf8'));
   assert.throws(() => checkConfig(c), kind('config')); assert.equal(checkConfig(c, { needFields: false }).people.length, 2);
 });
-test('集計：月曜から前日までの全体実績だけを使う', () => {
+test('集計：日曜から前日までの全体実績だけを使う', () => {
   const { values: v, target, warns } = buildValues({ '2026-12': monthly() }, fields, periodOf('2026-12-17'));
   assert.deepEqual(v, { wkWorked: 3, workDays: ['2026-12-14', '2026-12-15', '2026-12-16'], wins: 3, winDays: 2, hitDays: ['2026-12-14', '2026-12-16'], hitCounts: { '2026-12-14': 2, '2026-12-16': 1 }, cum: 7, worked: 11, planned: 20, face: 142, inHome: 9, asOf: '2026-12-16' });
   assert.equal(target, 15); assert.deepEqual(warns, []);
@@ -133,7 +134,7 @@ test('手入力の保護：人が入れた値・手動の印・消した値は�
   assert.deepEqual([db.doc.master.metrics[week].cum, db.doc.master.metrics[week].face], [8, null]);
 });
 test('予定稼働日数が無いときは、同じ月の別の週の値で着地予測を出す', () => {
-  const s = state(); s.master.metrics = { 'a1|2026-12-07': { planned: 21 }, 'a1|2026-11-23': { planned: 5 } };
+  const s = state(); s.master.metrics = { 'a1|2026-12-06': { planned: 21 }, 'a1|2026-11-22': { planned: 5 } };
   applyValues(s, 'a1', periodOf('2026-12-17'), { values: { cum: 7, worked: 11 }, target: null }, NOW);
   assert.equal(s.master.metrics[week].fc, 13);
 });
@@ -177,7 +178,7 @@ test('通信：GETだけ・送り先は固定・転送に従わない。一時�
   const a = mockApi((u, n) => (n === 1 ? reply({}, 503) : null)); await go({ fetchImpl: a.f, store: mockStore() });
   for (const c of a.calls) { assert.equal(c.url.origin, API); assert.equal(c.init.method, 'GET'); assert.equal(c.init.redirect, 'manual'); }
   const db = mockStore(), r = await go({ store: db, fetchImpl: mockApi((u) => (u.searchParams.get('personId') === 'p2' ? reply({}, 500) : null)).f });
-  assert.equal(r.code, EXIT.partial); assert.equal(db.writes, 1); assert.ok(!db.doc.master.metrics['a2|2026-12-14']);
+  assert.equal(r.code, EXIT.partial); assert.equal(db.writes, 1); assert.ok(!db.doc.master.metrics['a2|2026-12-13']);
 });
 test('Firestore：読んだ版と違えば保存しない条件を付け、想定外の形なら止める', async () => {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
@@ -335,7 +336,7 @@ test('氏名だけで自動照合：氏名紐付けにも対応表にも無い�
   const db = mockStore(s), r = await go({ store: db, config: c, fetchImpl: api.f });
   assert.deepEqual(r.results.map((x) => [x.tid, x.personId]), [['b1', 'q1']]);
   assert.deepEqual(r.skipped.map((x) => [x.name, x.why]), [['架空 未登録', 'MV日報の一覧に見つかりません']]);
-  assert.ok(db.doc.master.metrics['b1|2026-12-14']);
+  assert.ok(db.doc.master.metrics['b1|2026-12-13']);
   // 同姓同名が MV日報に2人いれば、自動では決めずに外す
   const dup = mockApi((u) => (u.pathname.endsWith('eligible-members') ? reply({ members: [...mem, { id: 'q3', display_name: '見本魁' }] }) : null));
   const r2 = await go({ store: mockStore(s), config: c, fetchImpl: dup.f });
@@ -388,7 +389,7 @@ test('即時取得：依頼の人だけを取得して反映し、その依頼�
   const s = queued('a2'); s.master.mvSync = { allAt: '2026-12-16T07:00' };
   const a = mockApi(), db = mockStore(s), r = await go({ env: { ...QENV, MV_NIPPO_QUIET_LOGS: '1' }, fetchImpl: a.f, store: db }), M = db.doc.master;
   assert.deepEqual([r.code, months(a), M.mvQueue], [EXIT.ok, ['p2'], []]);
-  assert.ok(M.metrics['a2|2026-12-14'] && M.mv['a2|2026-12'] && !M.metrics[week]); assert.equal(M.targets['a2|2026-12'], 15);
+  assert.ok(M.metrics['a2|2026-12-13'] && M.mv['a2|2026-12'] && !M.metrics[week]); assert.equal(M.targets['a2|2026-12'], 15);
   assert.deepEqual([M.mvSync.at, M.mvSync.allAt], ['2026-12-17T07:00', '2026-12-16T07:00']); // 全員分の集計の日時は変えない
   assert.ok(!r.lines.join().includes('花子'));
   // 途中で入った依頼は残す
@@ -453,18 +454,18 @@ test('過去分：月数は0から3。4以上は3に丸め、数でなければ�
   await assert.rejects(back('3', { store: mockStore(), env: { TARGET_DATE: '2026-09-30' } }), kind('config'));
 });
 test('過去分：3か月の全週を入れ、月をまたぐ週は両月を合算し、累計はその週の終わりまでで計算する', async () => {
-  const db = mockStore(), s0 = db.doc; s0.master.metrics = { 'a1|2026-11-09': { planned: 20 } };
+  const db = mockStore(), s0 = db.doc; s0.master.metrics = { 'a1|2026-11-08': { planned: 20 } };
   const r = await back('3', { store: db }), M = db.doc.master, k = (w) => M.metrics[`a1|${w}`];
   assert.equal(r.code, EXIT.ok); assert.equal(db.writes, 1);
   // 10/1 を含む週は 9月の日が欠けるので作らず、今週より先も作らない
-  assert.deepEqual(Object.keys(M.metrics).filter((x) => x.startsWith('a1|')).map((x) => x.slice(3)).sort(), ['2026-10-05', '2026-10-12', '2026-10-19', '2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14']);
-  const x = k('2026-11-30'); // 11/30(月) は11月、12/1 から12/6 は12月
+  assert.deepEqual(Object.keys(M.metrics).filter((x) => x.startsWith('a1|')).map((x) => x.slice(3)).sort(), ['2026-10-04', '2026-10-11', '2026-10-18', '2026-10-25', '2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13']);
+  const x = k('2026-11-29'); // 11/29(日)と11/30 は11月、12/1 から12/5 は12月
   assert.deepEqual([x.wkWorked, x.wins, x.winDays, x.hitDays, x.hitCounts], [5, 3, 2, ['2026-11-30', '2026-12-01'], { '2026-11-30': 1, '2026-12-01': 2 }]);
   assert.deepEqual([x.month, x.cum, x.worked, x.prod, x.asOf, x.face, x.inHome], ['2026-11', 5, 21, 0.24, '2026-11-30', 210, 42]); // 5件 ÷ 21日
-  const y = k('2026-11-16'); // 11/1 から 11/22 まで：3件 ÷ 15日
-  assert.deepEqual([y.wkWorked, y.wins, y.cum, y.worked, y.prod, y.asOf], [5, 1, 3, 15, 0.2, '2026-11-22']);
+  const y = k('2026-11-15'); // 11/1 から 11/21 まで：3件 ÷ 15日
+  assert.deepEqual([y.wkWorked, y.wins, y.cum, y.worked, y.prod, y.asOf], [5, 1, 3, 15, 0.2, '2026-11-21']);
   assert.equal(y.fc, 4); // 0.20 × 20日。同じ月に入れた予定稼働日数を使う
-  assert.ok(!('fc' in k('2026-10-12')) && !('fc' in k('2026-12-07'))); // 予定稼働日数が無い月は未算出
+  assert.ok(!('fc' in k('2026-10-11')) && !('fc' in k('2026-12-06'))); // 予定稼働日数が無い月は未算出
   assert.deepEqual([M.targets['a1|2026-10'], M.targets['a1|2026-11'], M.targets['a1|2026-12']], [8, 9, 10]);
   assert.deepEqual(Object.keys(M.mv).filter((x2) => x2.startsWith('a1|')).sort(), ['a1|2026-10', 'a1|2026-11', 'a1|2026-12']);
   assert.deepEqual([M.mv['a1|2026-10'].days.length, M.mv['a1|2026-10'].asOf, M.mv['a1|2026-12'].asOf], [31, '2026-10-31', '2026-12-16']);
@@ -475,29 +476,29 @@ test('過去分：3か月の全週を入れ、月をまたぐ週は両月を合�
 });
 test('過去分：手で直した値・手動の印・手で直した月間目標は上書きしない', async () => {
   const s = state();
-  s.master.metrics = { 'a1|2026-11-16': { wins: 7, prod: 0.9, manual: { prod: true } } };
+  s.master.metrics = { 'a1|2026-11-15': { wins: 7, prod: 0.9, manual: { prod: true } } };
   s.master.targets = { 'a1|2026-11': 15, 'a1|2026-10': 12 }; s.master.targetManual = { 'a1|2026-11': true };
   const db = mockStore(s); await back('3', { store: db });
-  const M = db.doc.master, m = M.metrics['a1|2026-11-16'];
+  const M = db.doc.master, m = M.metrics['a1|2026-11-15'];
   assert.deepEqual([m.wins, m.prod, m.manual, m.cum, m.worked], [7, 0.9, { prod: true }, 3, 15]); assert.ok(!('hitDays' in m));
   assert.deepEqual([M.targets['a1|2026-11'], M.targets['a1|2026-10'], M.targets['a2|2026-11']], [15, 12, 9]);
 });
 test('過去分：一覧にいない月は読まない。稼働が始まる前の週は0件にせず空のまま', async () => {
   const api = papi({ '2026-10': ['p1'] }), db = mockStore(), r = await back('3', { store: db, api });
   assert.ok(!r.calls.some((c) => c.url.searchParams.get('personId') === 'p1' && c.url.searchParams.get('month') === '2026-10'));
-  assert.ok(!db.doc.master.metrics['a1|2026-10-12'] && db.doc.master.metrics['a2|2026-10-12'] && !db.doc.master.mv['a1|2026-10']);
+  assert.ok(!db.doc.master.metrics['a1|2026-10-11'] && db.doc.master.metrics['a2|2026-10-11'] && !db.doc.master.mv['a1|2026-10']);
   assert.ok(r.lines.some((l) => l === '過去分 2026-10：対象者1名／更新1名／対象外1名（紐付け候補なし：0名／その月のeligible-membersに不在：1名）'), r.lines.join('\n'));
-  // 11/18 から稼働した人：それより前の日が0件で並んでいても、11/9 の週までは作らない
+  // 11/18 から稼働した人：それより前の日が0件で並んでいても、11/8 の週までは作らない
   const late = pastMonth('2026-11'); late.days.forEach((d) => { if (d.date < '2026-11-18') { d.status = '研修'; d.wins = 0; } });
-  assert.deepEqual(buildPast({ '2026-11': late }, checkConfig(pconf()).fields, ['2026-11'], periodOf('2026-12-17')).map((x) => x.week).slice(0, 2), ['2026-11-16', '2026-11-23']);
+  assert.deepEqual(buildPast({ '2026-11': late }, checkConfig(pconf()).fields, ['2026-11'], periodOf('2026-12-17')).map((x) => x.week).slice(0, 2), ['2026-11-15', '2026-11-22']);
   // 獲得が空の稼働日があれば、その週の件数と累計は入れない
   const hole = pastMonth('2026-11'); hole.days.find((d) => d.date === '2026-11-17').wins = null;
-  const h = buildPast({ '2026-11': hole }, checkConfig(pconf()).fields, ['2026-11'], periodOf('2026-12-17')).find((x) => x.week === '2026-11-16').values;
+  const h = buildPast({ '2026-11': hole }, checkConfig(pconf()).fields, ['2026-11'], periodOf('2026-12-17')).find((x) => x.week === '2026-11-15').values;
   assert.ok(!('wins' in h) && !('cum' in h)); assert.equal(h.wkWorked, 5);
 });
 test('過去分：今の一覧にいない人も、過去の月にいればその分だけ入れる', async () => {
   const db = mockStore(), r = await back('3', { store: db, api: papi({ '2026-12': ['p2'] }) });
-  assert.equal(r.skipped.length, 0); assert.ok(db.doc.master.metrics['a2|2026-11-16'].prod === 0.2 && !db.doc.master.metrics['a2|2026-12-14']);
+  assert.equal(r.skipped.length, 0); assert.ok(db.doc.master.metrics['a2|2026-11-15'].prod === 0.2 && !db.doc.master.metrics['a2|2026-12-13']);
 });
 test('過去分：ログは件数だけで、氏名・番号・数値の内訳を出さない。DRY_RUN では書き込まない。即時取得では読まない', async () => {
   const s = state(); s.master.added.a3 = { id: 'a3', name: '架空 三郎' }; s.master.mvMap = { a2: { id: 'p7', name: '' } };
@@ -523,14 +524,14 @@ test('取得時刻：同じ日の2回目で数値が変わった人も変わら�
 test('生産性：稼働があって獲得0件なら0.00。月末まで済んだ週は、獲得が空の稼働日があっても月の合計で出す', () => {
   const p = periodOf('2026-12-24'), at = (r, w) => r.find((x) => x.week === w)?.values;
   const zero = buildPast({ '2026-12': monthly({ days: [day('2026-12-07', 1, 0), day('2026-12-08', 1, 0)] }) }, fields, ['2026-12'], p);
-  const s = state(), z = zero.find((x) => x.week === '2026-12-07'); applyValues(s, 'a1', z, z, NOW);
-  assert.deepEqual([z.values.cum, z.values.worked, s.master.metrics['a1|2026-12-07'].prod], [0, 2, 0]);
+  const s = state(), z = zero.find((x) => x.week === '2026-12-06'); applyValues(s, 'a1', z, z, NOW);
+  assert.deepEqual([z.values.cum, z.values.worked, s.master.metrics['a1|2026-12-06'].prod], [0, 2, 0]);
   const nov = monthly({ days: [day('2026-11-16', 1, 1), day('2026-11-17', 1, 1), day('2026-11-30', 1, null)], totals: { ...monthly().totals, m_wins: 3 } }), dec = monthly({ days: [day('2026-12-01', 1, 1)] });
   const r = buildPast({ '2026-11': nov, '2026-12': dec }, fields, ['2026-11', '2026-12'], p);
-  assert.deepEqual([at(r, '2026-11-30').cum, at(r, '2026-11-30').worked], [3, 3]);
+  assert.deepEqual([at(r, '2026-11-29').cum, at(r, '2026-11-29').worked], [3, 3]);
   // 月の途中の週は、合計が確定しないので入れない
   const mid = buildPast({ '2026-11': monthly({ days: [day('2026-11-09', 1, null), day('2026-11-10', 1, 2)] }) }, fields, ['2026-11'], p);
-  assert.ok(!('cum' in at(mid, '2026-11-09')));
+  assert.ok(!('cum' in at(mid, '2026-11-08')));
 });
 
 test('削除した人：画面で削除の印を付けた人は取得も更新もせず、印と登録は変えない', async () => {
@@ -624,4 +625,32 @@ test('ログインの保存先：画面から読めない専用の文書に、�
   status = 'PERMISSION_DENIED'; await assert.rejects(s.write({ enc: 'y', lock: 0 }, 'T1'), kind('network'));
   const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
   assert.ok(!rules.includes('syncPrivate') && /match \/\{document=\*\*\} \{\s*allow read, write: if false;/.test(rules));
+});
+
+/* ---------- 週の始まり（日曜）と、以前の月曜のキーの引き継ぎ ---------- */
+const oldState = () => {
+  const s = state();
+  s.wk = { 'a1|2026-12-14': { pre: { gap: '月曜に書いた課題', plan: '同じ解決策' }, log: [{ ts: '2026-12-15T10:00', f: 'gap' }], done: '2026-12-17' }, 'a1|2026-12-13': { pre: { gap: '日曜に書いた課題', plan: '同じ解決策' }, log: [{ ts: '2026-12-16T10:00', f: 'gap' }] }, 'a2|2026-12-07': { issue: 'そのまま移る' } };
+  s.prom = { p1: { id: 'p1', tid: 'a1', wk: '2026-12-14', at: '2026-12-14', what: '見本の施策' } }; s.com = { c1: { tid: 'a1', wk: '2026-12-07', text: '残すメモ', ts: '2026-12-08T10:00' } };
+  s.master.nx = { a1: { wk: '2026-12-14', name: '見本' } };
+  s.master.metrics = { 'a1|2026-12-14': { wins: 9, planned: 21, manual: { wins: true } }, 'a1|2026-12-13': { wins: 2, worked: 5 }, 'a1|2026-12-07': { planned: 20 } };
+  s.master.mvSync = { metrics: { 'a1|2026-12-14': { wins: 2 } } };
+  return s;
+};
+test('週の始まり：集計の週の決め方と引き継ぎは、画面（js/week-keys.js）と同じ結果になる', () => {
+  for (let d = new Date('2026-11-25T00:00:00Z'); d < new Date('2027-01-20T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) { const x = d.toISOString().slice(0, 10); assert.equal(weekStart(x), globalThis.MV.weekStart(x)); assert.equal(new Date(`${weekStart(x)}T00:00:00Z`).getUTCDay(), 0); }
+  const a = oldState(), b = oldState(); assert.equal(toSundayWeeks(a), globalThis.MV.toSundayWeeks(b)); assert.deepEqual(a, b);
+  const once = JSON.stringify(a); assert.equal(toSundayWeeks(a), 0); assert.equal(JSON.stringify(a), once); // 2回目は何も変えない
+});
+test('週の始まり：以前の月曜のキーは消さずに前日の日曜へ移し、両方にある週は文をどちらも残す', () => {
+  const s = oldState(); toSundayWeeks(s);
+  assert.deepEqual(Object.keys(s.wk).sort(), ['a1|2026-12-13', 'a2|2026-12-06']); const r = s.wk['a1|2026-12-13'];
+  assert.ok(r.pre.gap.includes('月曜に書いた課題') && r.pre.gap.includes('日曜に書いた課題')); assert.equal(r.pre.plan, '同じ解決策'); assert.deepEqual(r.log.map((x) => x.ts), ['2026-12-15T10:00', '2026-12-16T10:00']); assert.equal(r.done, '2026-12-17');
+  assert.deepEqual([s.prom.p1.wk, s.prom.p1.at, s.com.c1.wk, s.com.c1.ts, s.master.nx.a1.wk], ['2026-12-13', '2026-12-14', '2026-12-06', '2026-12-08T10:00', '2026-12-13']);
+  assert.deepEqual(s.master.metrics, { 'a1|2026-12-13': { wins: 9, worked: 5, planned: 21, manual: { wins: true } }, 'a1|2026-12-06': { planned: 20 } }); assert.deepEqual(s.master.mvSync.metrics, { 'a1|2026-12-13': { wins: 2 } });
+});
+test('週の始まり：毎朝の集計は、以前の月曜のキーが残る記録にも二重に書かず、日曜の週に入れる', async () => {
+  const s = state(); s.wk = { 'a1|2026-12-14': { pre: { gap: '残す課題' } } }; s.master.metrics = { 'a1|2026-12-14': { planned: 22 } };
+  const db = mockStore(s), r = await go({ store: db }), M = db.doc.master.metrics; assert.equal(r.code, EXIT.ok);
+  assert.ok(!Object.keys({ ...M, ...db.doc.wk }).some((k) => k.endsWith('2026-12-14'))); assert.equal(M[week].wins, 3); assert.equal(db.doc.wk[week].pre.gap, '残す課題');
 });

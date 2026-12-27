@@ -26,15 +26,14 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 export const jstDate = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 10);
 const jstStamp = (d) => new Date(d.getTime() + 9 * 3600000).toISOString().slice(0, 16);
 export const addDays = (s, n) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-export const mondayOf = (s) => addDays(s, -((new Date(`${s}T00:00:00Z`).getUTCDay() + 6) % 7));
 const monthEnd = (m) => { const [y, n] = m.split('-').map(Number); return new Date(Date.UTC(y, n, 0)).toISOString().slice(0, 10); };
 const realDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && addDays(s, 0) === s;
 /**
- * 前日までを集計する。月曜の朝は、前の週（日曜まで）を締める。
- * month は画面の「今月」と同じ決め方（その週の月曜の2日前＝前週の土曜がある月）。
+ * 前日までを集計する。日曜の朝は、前の週（土曜まで）を締める。
+ * month は画面の「今月」と同じ決め方（その週の日曜の前日＝前週の土曜がある月）。
  */
 export function periodOf(today) {
-  const asOf = addDays(today, -1), week = mondayOf(asOf), month = addDays(week, -2).slice(0, 7);
+  const asOf = addDays(today, -1), week = weekStart(asOf), month = addDays(week, -1).slice(0, 7);
   return { today, asOf, week, month, months: [...new Set([month, week.slice(0, 7), asOf.slice(0, 7)])] };
 }
 
@@ -52,7 +51,62 @@ export function recentMonths(today, n) {
   const [y, m] = today.split('-').map(Number);
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - n + i, 1)).toISOString().slice(0, 7));
 }
-const monthOfWeek = (week) => addDays(week, -2).slice(0, 7);
+const monthOfWeek = (week) => addDays(week, -1).slice(0, 7);
+
+/* ---------- 週の区切り（日曜から土曜まで） ----------
+ * 画面の js/week-keys.js と同じ処理。即時取得の実行環境は scripts だけを取り出すので、ここにも持つ。直すときは両方を直す（試験で一致を確かめている） */
+const DAY = /^\d{4}-\d{2}-\d{2}/;
+/** その日を含む週の日曜 */
+export function weekStart(s) {
+  const d = new Date(String(s).slice(0, 10) + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay());
+  return d.toISOString().slice(0, 10);
+}
+const fix = (w) => (typeof w === 'string' && DAY.test(w) && !isNaN(Date.parse(w.slice(0, 10) + 'T00:00:00Z')) ? weekStart(w) : w);
+const none = (v) => v == null || v === '';
+/** 週の記録の統合。a（日曜の記録）に b（月曜の記録）を足す。日付は新しい方、記入者の情報は後から書いた方、文は両方を残す */
+function mergeRec(a, b) {
+  Object.keys(b).forEach((k) => {
+    const x = a[k], y = b[k];
+    if (none(x)) a[k] = y;
+    else if (none(y) || JSON.stringify(x) === JSON.stringify(y)) return;
+    else if (Array.isArray(x) && Array.isArray(y)) {
+      const seen = new Set(x.map((v) => JSON.stringify(v)));
+      a[k] = x.concat(y.filter((v) => !seen.has(JSON.stringify(v)))).sort((p, q) => String((p || {}).ts || '').localeCompare(String((q || {}).ts || '')));
+    } else if (isObj(x) && isObj(y)) { if (x.ts && y.ts) a[k] = x.ts >= y.ts ? x : y; else mergeRec(x, y); }
+    else if (typeof x === 'string' && typeof y === 'string') {
+      if (DAY.test(x) && DAY.test(y)) a[k] = x > y ? x : y;
+      else if (k !== 'cls') a[k] = x.includes(y) ? x : y.includes(x) ? y : x + '\n' + y;
+    }
+  });
+  return a;
+}
+/** 数値の統合。日曜の記録を優先し、無い項目と、月曜の記録で手で直した項目を足す */
+function mergeNum(a, b) {
+  const am = isObj(a.manual) ? a.manual : {}, bm = isObj(b.manual) ? b.manual : {};
+  Object.keys(b).forEach((k) => { if (k !== 'manual' && (none(a[k]) || (bm[k] && !am[k]))) a[k] = b[k]; });
+  if (Object.keys(bm).length) a.manual = Object.assign({}, bm, am);
+  return a;
+}
+function moveKeys(map, merge) {
+  let n = 0;
+  if (!isObj(map)) return n;
+  Object.keys(map).forEach((k) => {
+    const i = k.lastIndexOf('|'), w = k.slice(i + 1), to = i > 0 ? k.slice(0, i + 1) + fix(w) : k;
+    if (to === k) return;
+    const v = map[k]; delete map[k]; n++;
+    map[to] = isObj(map[to]) && isObj(v) ? merge(map[to], v) : map[to] || v;
+  });
+  return n;
+}
+/** 共有データの週のキーを日曜にそろえる。移した件数を返す */
+export function toSundayWeeks(st) {
+  if (!isObj(st)) return 0;
+  const M = isObj(st.master) ? st.master : {};
+  let n = moveKeys(st.wk, mergeRec) + moveKeys(M.metrics, mergeNum) + moveKeys((M.mvSync || {}).metrics, mergeNum);
+  [st.prom, st.com, M.nx].forEach((m) => { if (isObj(m)) Object.values(m).forEach((x) => { if (isObj(x) && !none(x.wk) && fix(x.wk) !== x.wk) { x.wk = fix(x.wk); n++; } }); });
+  return n;
+}
 
 /* ---------- 数値 ---------- */
 /** 数として読めない・空・負・大きすぎる値は null。0 とは区別する */
@@ -225,7 +279,7 @@ export function buildValues(byMonth, fields, period) {
   };
   const read = (label, raw) => { const v = toInt(raw); if (v == null && raw != null && raw !== '') warns.push(`${label}が数として読めないため、未入力として扱いました`); return v; };
 
-  // 今週：月曜から前日まで。月をまたぐ週は両方の月の日別を合わせる
+  // 今週：日曜から前日まで。月をまたぐ週は両方の月の日別を合わせる
   const days = new Map();
   for (const [month, r] of Object.entries(byMonth)) for (const d of r.days) {
     const date = dayOf(need(d, 'day', 'date'), month);
@@ -331,7 +385,7 @@ const hasRecord = (d, F) => {
 };
 /**
  * 今週より前の週の数値を、日別の記録から作る。
- * 累計は、画面で見る月（その週の前の土曜がある月）の1日から、その週の日曜（月末を過ぎるときは月末）までの合計。
+ * 累計は、画面で見る月（その週の前の土曜がある月）の1日から、その週の土曜（月末を過ぎるときは月末）までの合計。
  * 生産性は applyValues が「累計の獲得件数 ÷ 累計の稼働日数」で出す。毎朝の集計が週の終わりに入れる値と同じ意味になる。
  */
 export function buildPast(byMonth, fields, months, period) {
@@ -347,7 +401,7 @@ export function buildPast(byMonth, fields, months, period) {
   if (!from) return out;
   // 読んだ範囲の外の日を含む週は、週の合計が欠けるので作らない
   const first = `${months[0]}-01`;
-  let w = mondayOf(first); if (w < first) w = addDays(w, 7);
+  let w = weekStart(first); if (w < first) w = addDays(w, 7);
   for (; w < period.week; w = addDays(w, 7)) {
     const end = addDays(w, 6), month = monthOfWeek(w);
     if (end < from || !all.some((x) => x.date >= w && x.date <= end)) continue;
@@ -401,7 +455,7 @@ export function applyValues(state, tid, period, { values, target }, now) {
   const prod = num(next.cum) && num(next.worked) ? rate2(Math.round(next.cum), Math.round(next.worked)) : null;
   put('prod', prod);
   const planned = num(next.planned) ? next.planned : Object.entries(M.metrics || {})
-    .filter(([k, m]) => k.startsWith(`${tid}|`) && k !== key && addDays(k.slice(-10), -2).slice(0, 7) === period.month && num(m?.planned))
+    .filter(([k, m]) => k.startsWith(`${tid}|`) && k !== key && monthOfWeek(k.slice(-10)) === period.month && num(m?.planned))
     .sort(([a], [b]) => { const x = a < key, y = b < key; return x !== y ? (x ? -1 : 1) : x ? (a < b ? 1 : -1) : (a < b ? -1 : 1); })[0]?.[1].planned;
   if (num(next.prod) && num(planned)) put('fc', Math.round(next.prod * Math.round(planned)));
 
@@ -693,6 +747,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   for (let i = 0; i < 4; i++) {
     if (i) { await wait(1000 * i); doc = await db.read(); }
     const state = structuredClone(doc.state), live = new Set(traineesOf(state).map((t) => t.tid)), lines = [];
+    toSundayWeeks(state); // 以前の月曜始まりの記録が残っていれば、日曜始まりの週へそろえてから入れる
     let n = 0, nd = 0, keptCount = 0; // n：保存する人数（日時だけの人も含む）、nd：数値か明細が変わった人数
     const touched = Object.fromEntries(past.map((m) => [m, new Set()]));
     for (const r of results) {

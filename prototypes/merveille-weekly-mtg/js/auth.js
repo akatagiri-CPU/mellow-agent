@@ -14,7 +14,7 @@
   const root = document.getElementById('app');
   const host = location.hostname;
   const LOCAL = (host === '127.0.0.1' || host === 'localhost') && new URLSearchParams(location.search).get('localtest') === '1';
-  const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/app.js'];
+  const APP_SCRIPTS = ['js/week-keys.js', 'js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/app.js'];
   const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
   const lower = (e) => String(e || '').trim().toLowerCase();
   /** 権限は admin（管理者）か leader（リーダー）。決めていない値や、role の無い以前の招待はリーダーにする */
