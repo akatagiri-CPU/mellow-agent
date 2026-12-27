@@ -118,18 +118,18 @@
       return fold(h, `aic_${h.key}_${l.id}`, 'aicr', `${head(h, i)}<b>${ch.length ? `変わった項目 ${ch.length}件：${ch.map((r) => r.name).join('・')}` : '変わった項目はありません'}</b>`, rows.map((r) => r.html).join(''), i === h.logs.length - 1);
     }).reverse().join('');
   }
-  /** st = { busy, err }、ready = 押せるだけの入力があるか、h = { logs, loading, err, saveErr, unsaved, key, open, fmt, owner, now } */
-  function view(st, ready, h) {
+  /** st = { busy, err }、ready = 押せるだけの入力があるか、h = { logs, loading, err, saveErr, unsaved, key, open, fmt, owner, now }、ro = 月間レビューの週の詳細で読むだけのとき */
+  function view(st, ready, h, ro) {
     st = st || {};
     const n = h.logs.length, last = h.logs[n - 1];
-    const btn = `<div class="aib"><button type="button" class="btn" id="aibtn" data-a="aiAsk"${ready && !st.busy ? '' : ' disabled'}>${last ? 'もう一度AIと壁打ちする' : 'AIと壁打ちする'}</button><span id="aihint" class="mut sm"${ready ? ' hidden' : ''}>課題・解決策、または翌週アクションプランを書くと押せます</span><span class="mut sm">お客様の名前や連絡先は書かないでください</span></div>`;
+    const btn = ro ? '' : `<div class="aib"><button type="button" class="btn" id="aibtn" data-a="aiAsk"${ready && !st.busy ? '' : ' disabled'}>${last ? 'もう一度AIと壁打ちする' : 'AIと壁打ちする'}</button><span id="aihint" class="mut sm"${ready ? ' hidden' : ''}>課題・解決策、または翌週アクションプランを書くと押せます</span><span class="mut sm">お客様の名前や連絡先は書かないでください</span></div>`;
     const msg = st.busy ? '<p class="aiw" role="status"><i aria-hidden="true"></i>AIサーバーを起動して分析しています</p>' : st.err ? `<p class="aie" role="alert">${esc(st.err)}</p>` : '';
     // 保存や読み込みに失敗したとき。返答は画面に残し、閉じる前にやり直せるようにする
     const warn = (h.unsaved ? `<div class="aie aiu" role="alert"><p>${esc(h.saveErr)}</p><p>この画面を閉じると、保存できていない${h.unsaved}回分は消えます。</p><button type="button" class="btn sec sm" data-a="aiSave">もう一度保存する</button></div>` : '')
       + (h.err && !h.unsaved ? `<p class="aie" role="alert">${esc(h.err)}</p>` : '');
-    if (st.busy || !last) return btn + msg + warn + (h.loading && !st.busy ? '<p class="mut sm ail">これまでの履歴を読み込んでいます</p>' : '');
+    if (st.busy || !last) return btn + msg + warn + (h.loading && !st.busy ? '<p class="mut sm ail">これまでの履歴を読み込んでいます</p>' : ro && !h.err ? '<p class="empty-note">この週の壁打ちはありません。</p>' : '');
     const past = h.logs.slice(0, -1).map((l, i) => fold(h, `aip_${h.key}_${l.id}`, 'aipr', head(h, i), card(l.res))).reverse().join('');
-    return btn + msg + warn + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${card(last.res)}</div><p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>`
+    return btn + msg + warn + `<div role="status"><p class="aih">${head(h, n - 1)}</p>${card(last.res)}</div>${ro ? '' : '<p class="ain">参考にした視点を自分の言葉で上の欄に反映してください</p>'}`
       + (n > 1 ? fold(h, `aih_${h.key}`, 'aif', `過去の壁打ち履歴（全${n}回）`, past) : '')
       + (h.owner ? fold(h, `aia_${h.key}`, 'aif aia', '管理者用：壁打ち前の入力と見比べる', `<div id="aicmp">${compare(h)}</div>`) : '');
   }

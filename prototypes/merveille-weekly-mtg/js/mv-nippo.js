@@ -37,7 +37,7 @@
 
   /**
    * c = { month, week, entry, rows（前後の月を含む日別の行）, sup, fb（週の数値の記録。MV日報がまだ無いときに使う）, target }
-   * 前の週を見ているときは、その週の日曜までの日別から計算する（あとの日の実績を混ぜない）
+   * 前の週を見ているときは、その週の土曜までの日別から計算する（あとの日の実績を混ぜない）
    */
   function calc(c) {
     const add = (s, n) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -122,7 +122,7 @@
 <div><h4>週間結果・先週比</h4><table class="mvt"><thead><tr><th scope="col">週</th><th scope="col">訪問</th><th scope="col">対面</th><th scope="col">主権</th><th scope="col">商談</th><th scope="col">獲得</th><th scope="col">生産性</th></tr></thead><tbody>${b('今週', o.w0)}${b('先週', o.w1)}<tr><th scope="row">先週比</th>${W.map((k) => `<td>${sg(d(k), (v) => Math.round(v).toLocaleString('ja-JP') + u(k))}</td>`).join('')}<td>${sg(d('prod'), (v) => v.toFixed(2))}</td></tr></tbody></table></div></div>`;
   }
 
-  /** 週報ページの一番上の欄。x = { o, sup, tid, tab, tag, ro, planned（予定稼働日数）, std（基準値） } */
+  /** 週報ページの一番上の欄。x = { o, sup, tid, tab, rookie（新人だけサポートありを出す）, ro, planned（予定稼働日数）, std（基準値） } */
   function section(x) {
     const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
     const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`), na = o.has ? BLANK : NOLINK;
@@ -135,8 +135,8 @@
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
-    return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3><div class="mvbar">${plan}${std}</div>${x.tag}</div><div class="kpis">${kpi}</div>
-<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>
+    return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3><div class="mvbar">${plan}${std}</div></div><div class="kpis">${kpi}</div>
+${x.rookie ? `<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>` : ''}
 <div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
 ${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}</section>`;
   }

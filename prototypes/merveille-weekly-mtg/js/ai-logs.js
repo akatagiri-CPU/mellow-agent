@@ -9,6 +9,9 @@
 (function () {
   const MV = (window.MV = window.MV || {});
   const LOGS = 'aiCoachLogs', BEFORE = 'aiBeforeLogs', KEY = 'merveille-weekly-mtg:ai-logs';
+  /** 週のキーは日曜。以前の月曜のキーで残した記録も、同じ週として読む（保存済みの記録は書き換えない） */
+  const weeksOf = (w) => { const d = new Date(w + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return [w, d.toISOString().slice(0, 10)]; };
+  const inWeek = (x, w) => typeof x.week === 'string' && weeksOf(w).includes(x.week);
   const newId = () => 'a' + Date.now().toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 8);
   const parse = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
   const denied = (e) => !!e && e.code === 'permission-denied';
@@ -18,17 +21,18 @@
 
   /**
    * 保管先の違いは io にまとめる。
-   *   watch(場所, 人, 週, 届いたとき, 失敗したとき) 戻り値は止める関数、put(id, 返答の記録, 直前の入力の記録)、clear()
+   *   watch(場所, 人, 週のキーの一覧, 届いたとき, 失敗したとき) 戻り値は止める関数、put(id, 返答の記録, 直前の入力の記録)、clear()
    */
   function make(io, session) {
     const owner = session.owner === true, fns = [], emit = () => fns.forEach((f) => { try { f(); } catch (e) { /* 画面側の失敗で止めない */ } });
+    let mon = null; // 月間レビューで回数を数えている人と週 { key, logs, err, stop }
     let cur = null; // 今読んでいる人・週 { key, logs, before, err, errB, stop }
     const mine = new Map(); // この画面で実行した分。保存が確かめられるまで持つ
     function watch(tid, week) {
       const key = tid + '|' + week; if (cur && cur.key === key) return;
       if (cur) cur.stop.forEach((f) => f());
       const c = (cur = { key, logs: null, before: {}, err: '', errB: '', stop: [] });
-      const on = (col, ok, ng) => { try { c.stop.push(io.watch(col, tid, week, (docs) => { if (cur === c) { ok(docs); emit(); } }, (e) => { if (cur === c) { ng(e); emit(); } })); } catch (e) { ng(e); } };
+      const on = (col, ok, ng) => { try { c.stop.push(io.watch(col, tid, weeksOf(week), (docs) => { if (cur === c) { ok(docs); emit(); } }, (e) => { if (cur === c) { ng(e); emit(); } })); } catch (e) { ng(e); } };
       on(LOGS, (d) => { c.logs = d; c.err = ''; }, (e) => { c.logs = c.logs || []; c.err = loadErr(e, owner); });
       if (owner) on(BEFORE, (d) => { c.before = Object.fromEntries(d.map((x) => [x.id, parse(x.before)])); c.errB = ''; }, (e) => { c.errB = loadErr(e, owner); });
     }
@@ -43,10 +47,25 @@
     return {
       onChange: (f) => fns.push(f),
       watch,
+      /** 月間レビューの回数用：その人の、並んでいる週の返答の記録だけを読む */
+      watchMonth(tid, weeks) {
+        const key = tid + '|' + weeks.join(); if (mon && mon.key === key) return;
+        if (mon) mon.stop();
+        const c = (mon = { key, logs: null, err: false, stop: () => {} });
+        if (!weeks.length) { c.logs = []; return; }
+        try { c.stop = io.watch(LOGS, tid, weeks.flatMap(weeksOf), (d) => { if (mon === c) { c.logs = d; c.err = false; emit(); } }, () => { if (mon === c) { c.err = true; emit(); } }); } catch (e) { c.err = true; }
+      },
+      /** その週に壁打ちした回数。読み込み中は null、読めないときは -1 */
+      count(tid, week, gen) {
+        const c = mon && mon.key.startsWith(tid + '|') ? mon : null; if (c && c.err) return -1; if (!c || !c.logs) return null;
+        const ids = new Set(c.logs.filter((x) => ['coach', 'plan'].includes(x.kind) && inWeek(x, week) && x.gen === gen).map((x) => x.id));
+        mine.forEach((m, id) => { if (m.log.traineeId === tid && inWeek(m.log, week) && m.log.gen === gen) ids.add(id); });
+        return ids.size;
+      },
       /** その人・週の記録（古い順）。以前は課題（coach）とアクションプラン（plan）を分けて残していたので、両方を時系列で並べる。gen は初期データに戻すたびに変わる印 */
       get(tid, week, gen) {
         const c = cur && cur.key === tid + '|' + week ? cur : null, by = new Map();
-        const hit = (x) => ['coach', 'plan'].includes(x.kind) && x.traineeId === tid && x.week === week && x.gen === gen;
+        const hit = (x) => ['coach', 'plan'].includes(x.kind) && x.traineeId === tid && inWeek(x, week) && x.gen === gen;
         mine.forEach((m, id) => { if (hit(m.log)) by.set(id, Object.assign({}, m.log, { id, before: owner ? parse(m.bef.before) : null, res: parse(m.log.res) })); });
         ((c && c.logs) || []).filter(hit).forEach((x) => by.set(x.id, Object.assign({}, x, { res: parse(x.res), before: owner ? c.before[x.id] || (by.get(x.id) || {}).before || null : null })));
         const ng = [...mine].filter(([, m]) => m.state === 'error' && hit(m.log));
@@ -61,14 +80,14 @@
       retry: () => Promise.all([...mine].filter(([, m]) => m.state === 'error').map(([id]) => send(id))),
       pending: () => [...mine.values()].some((m) => m.state !== 'done'),
       /** 初期データに戻す・試作データを消す操作のときだけ使う（管理者だけ） */
-      clear() { mine.clear(); if (cur) cur.stop.forEach((f) => f()); cur = null; return io.clear(); },
+      clear() { mine.clear(); if (cur) cur.stop.forEach((f) => f()); cur = null; if (mon) mon.stop(); mon = null; return io.clear(); },
     };
   }
 
   MV.createCloudAiLogs = function (fb, session) {
     const { fs, db } = fb;
     return make({
-      watch: (col, tid, week, ok, ng) => fs.onSnapshot(fs.query(fs.collection(db, col), fs.where('traineeId', '==', tid), fs.where('week', '==', week)), (qs) => {
+      watch: (col, tid, weeks, ok, ng) => fs.onSnapshot(fs.query(fs.collection(db, col), fs.where('traineeId', '==', tid), fs.where('week', 'in', weeks)), (qs) => {
         const out = []; if (qs && qs.forEach) qs.forEach((d) => out.push(Object.assign({}, d.data() || {}, { id: d.id }))); ok(out);
       }, ng),
       put(id, log, bef) {
@@ -84,8 +103,8 @@
     const read = () => { const x = (() => { try { return parse(localStorage.getItem(KEY)); } catch (e) { return null; } })() || {}; return { [LOGS]: x[LOGS] || {}, [BEFORE]: x[BEFORE] || {} }; };
     const subs = new Set();
     return make({
-      watch(col, tid, week, ok) {
-        const f = () => ok(Object.entries(read()[col]).filter(([, x]) => x && x.traineeId === tid && x.week === week).map(([id, x]) => Object.assign({}, x, { id })));
+      watch(col, tid, weeks, ok) {
+        const f = () => ok(Object.entries(read()[col]).filter(([, x]) => x && x.traineeId === tid && weeks.includes(x.week)).map(([id, x]) => Object.assign({}, x, { id })));
         subs.add(f); setTimeout(f, 0); return () => subs.delete(f);
       },
       async put(id, log, bef) {
