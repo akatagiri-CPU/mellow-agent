@@ -2,10 +2,12 @@
  * 起動：ログインと招待の確認、共有データ（Firestore の appState/main）の読み書き。
  *
  * 公開URL（merveille-weekly-mtg.onrender.com など）では、必ず Google ログイン → 招待の確認を通す。
- *   管理者（firebase-config.js の OWNER_EMAIL）か、Firestore の invites/{小文字のメールアドレス} がある人だけが使える。
+ *   最初の管理者（firebase-config.js の OWNER_EMAIL）か、Firestore の invites/{小文字のメールアドレス} がある人だけが使える。
+ *   権限は2種類。最初の管理者と、招待の role が admin の人は管理者。それ以外（role の無い以前の招待も）はリーダー。
  *   ログインと確認が終わるまで、画面の中身（試作データ・名前）は読み込まない。
  * ローカル確認モード：ホストが 127.0.0.1 か localhost で、かつ ?localtest=1 を付けたときだけ。
  *   管理者としてログインした扱いで、保存はこのブラウザ（localStorage）、招待メンバーは画面確認用の仮の一覧。
+ *   &role=leader も付けると、リーダーの画面を確かめられる。
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -15,6 +17,10 @@
   const APP_SCRIPTS = ['js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/app.js'];
   const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
   const lower = (e) => String(e || '').trim().toLowerCase();
+  /** 権限は admin（管理者）か leader（リーダー）。決めていない値や、role の無い以前の招待はリーダーにする */
+  const roleOf = (r) => (r === 'admin' ? 'admin' : 'leader');
+  /** owner は管理者かどうか、rootOwner は最初の管理者（外すことも、リーダーに変えることもできない）かどうか */
+  const sessionOf = (email, owner, name) => ({ email, owner, role: owner ? 'admin' : 'leader', rootOwner: email === OWNER, name });
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function loadScripts(list) {
@@ -89,13 +95,16 @@
     const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
     const write = (m) => localStorage.setItem(KEY, JSON.stringify(m));
     const invites = {
-      list: () => Promise.resolve(Object.values(read())),
-      add: (x) => { const m = read(); m[x.email] = { email: x.email, name: x.name || '', invitedAt: new Date().toISOString(), invitedBy: OWNER }; write(m); return Promise.resolve(); },
+      list: () => Promise.resolve(Object.values(read()).map((x) => Object.assign({}, x, { role: roleOf(x.role) }))),
+      add: (email, name, role) => { const m = read(); m[email] = { email, name: name || '', role: roleOf(role), invitedAt: new Date().toISOString(), invitedBy: OWNER }; write(m); return Promise.resolve(); },
+      setRole: (em, role) => { const m = read(); if (!m[em]) return Promise.reject(new Error('not-found')); m[em].role = roleOf(role); write(m); return Promise.resolve(); },
       remove: (em) => { const m = read(); delete m[em]; write(m); return Promise.resolve(); },
     };
+    const owner = new URLSearchParams(location.search).get('role') !== 'leader';
+    const session = owner ? sessionOf(OWNER, true, MV.OWNER_NAME || '管理者') : sessionOf('leader@example.com', false, 'リーダー');
     loadScripts(APP_SCRIPTS).then(() => {
       document.body.className = '';
-      MV.startApp({ store: MV.Store, session: { email: OWNER, owner: true, local: true, name: MV.OWNER_NAME || '片桐' }, invites, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs({ email: OWNER, owner: true }), signOut: () => { location.href = location.pathname; } });
+      MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), signOut: () => { location.href = location.pathname; } });
     });
   }
 
@@ -182,12 +191,12 @@
   }
 
   /**
-   * 画面に出す氏名：管理者は招待の表示名か「片桐」。招待メンバーは 招待の表示名 → Googleアカウント名 → メールの@の前。
+   * 画面に出す氏名：最初の管理者は決めた氏名。招待メンバー（管理者・リーダー）は 招待の表示名 → Googleアカウント名 → メールの@の前。
    * 招待メンバー本人は invites に書き込めないため、Googleアカウント名は保存せず画面の表示にだけ使う。
    */
-  function displayName(owner, invName, u, email) {
+  function displayName(root, invName, u, email) {
     if (invName) return invName;
-    if (owner) return MV.OWNER_NAME || '片桐';
+    if (root) return MV.OWNER_NAME || '片桐';
     return String((u && u.displayName) || '').trim() || email.split('@')[0];
   }
 
@@ -196,16 +205,16 @@
     const email = lower(u.email);
     // 本人のものと確かめられていないメールアドレスでは入れない（他人のアドレスを名乗る登録への対策。ルールでも止める）
     if (u.emailVerified !== true) return showError('利用できません', 'メールアドレスの確認ができていません。Googleアカウントか、ログイン用のメールで入り直してください。', email);
-    const owner = !!email && email === OWNER;
+    const isRoot = !!email && email === OWNER;
     showWait('招待を確認しています');
-    let ok = owner, invName = '';
+    let ok = isRoot, owner = isRoot, invName = '';
     if (email) {
       try {
         const d = await fb.fs.getDoc(fb.fs.doc(fb.db, MV.INVITES, email));
-        if (d.exists()) { ok = true; invName = String((d.data() || {}).name || '').trim(); }
+        if (d.exists()) { const x = d.data() || {}; ok = true; owner = isRoot || roleOf(x.role) === 'admin'; invName = String(x.name || '').trim(); }
       } catch (e) {
-        // 招待されていない人は、ルールで読み取りが拒否される（管理者は読めなくても使える）
-        if (!owner) {
+        // 招待されていない人は、ルールで読み取りが拒否される（最初の管理者は読めなくても使える）
+        if (!isRoot) {
           if (e && e.code === 'permission-denied') ok = false;
           else return showError('確認できませんでした', '招待の確認ができませんでした。通信状況を確認して、もう一度お試しください。', email);
         }
@@ -213,7 +222,7 @@
     }
     if (!ok) return showNotInvited(email);
     keep('localStorage', LASTK, email); keep('sessionStorage', PICKK, '');
-    const name = displayName(owner, invName, u, email);
+    const name = displayName(isRoot, invName, u, email);
     showWait('読み込んでいます');
     let store;
     try {
@@ -224,7 +233,7 @@
     }
     started = true;
     document.body.className = '';
-    MV.startApp({ store, session: { email, owner, name }, invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), signOut: logout });
+    MV.startApp({ store, session: sessionOf(email, owner, name), invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), signOut: logout });
   }
 
   /* ---------- 共有データ：appState/main ----------
@@ -322,10 +331,11 @@
     return {
       list: () => fs.getDocs(fs.collection(db, MV.INVITES)).then((qs) => {
         const out = [];
-        qs.forEach((d) => { const x = d.data() || {}; out.push({ email: lower(x.email || d.id), name: x.name || '' }); });
+        qs.forEach((d) => { const x = d.data() || {}; out.push({ email: lower(x.email || d.id), name: x.name || '', role: roleOf(x.role) }); });
         return out;
       }),
-      add: (x) => fs.setDoc(fs.doc(db, MV.INVITES, lower(x.email)), { email: lower(x.email), name: x.name || '', invitedAt: fs.serverTimestamp(), invitedBy: by }),
+      add: (email, name, role) => fs.setDoc(fs.doc(db, MV.INVITES, lower(email)), { email: lower(email), name: name || '', role: roleOf(role), invitedAt: fs.serverTimestamp(), invitedBy: by }),
+      setRole: (em, role) => fs.updateDoc(fs.doc(db, MV.INVITES, lower(em)), { role: roleOf(role) }),
       remove: (em) => fs.deleteDoc(fs.doc(db, MV.INVITES, lower(em))),
     };
   }

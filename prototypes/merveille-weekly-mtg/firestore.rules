@@ -1,6 +1,6 @@
 rules_version = '2';
 // 週次面談のセキュリティルール（案）
-// 使えるのは、管理者と、管理者が招待した人だけ。ここに書いていない場所は、だれも読み書きできない。
+// 使えるのは、管理者と、管理者が招待した人（管理者かリーダー）だけ。ここに書いていない場所は、だれも読み書きできない。
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -13,32 +13,56 @@ service cloud.firestore {
     function myEmail() {
       return request.auth.token.email.lower();
     }
-    function isOwner() {
+    // 最初の管理者。招待の一覧に関係なく、いつも管理者として扱う
+    function isRootOwner() {
       return signedIn() && myEmail() == 'akatagiri@mellow-jp.biz';
     }
+    function myInvite() {
+      return /databases/$(database)/documents/invites/$(myEmail());
+    }
+    // 管理者：最初の管理者と、招待の role が admin の人。role の無い以前の招待は leader（リーダー）として扱う
+    function isAdmin() {
+      return isRootOwner()
+        || (signedIn() && exists(myInvite()) && get(myInvite()).data.get('role', 'leader') == 'admin');
+    }
+    // 使える人：管理者とリーダー
     function isInvited() {
-      return isOwner()
-        || (signedIn() && exists(/databases/$(database)/documents/invites/$(myEmail())));
+      return isRootOwner() || (signedIn() && exists(myInvite()));
     }
     function text(v, max) {
       return v is string && v.size() <= max;
     }
 
-    // 招待メンバー：一覧・追加・変更・削除は管理者だけ。招待された人は自分の分だけ読める
+    // 招待メンバー：一覧・追加・権限の変更・削除は管理者だけ。招待された人は自分の分だけ読める
+    // 最初の管理者は、招待の一覧では扱わない。自分を外すことと、自分をリーダーに変えることもできない（管理者がいなくなるのを防ぐ）
     match /invites/{email} {
-      allow get: if isOwner() || (signedIn() && myEmail() == email);
-      allow list: if isOwner();
-      allow create, update: if isOwner()
-        && request.resource.data.keys().hasOnly(['email', 'name', 'invitedAt', 'invitedBy'])
-        && request.resource.data.keys().hasAll(['email', 'name', 'invitedAt', 'invitedBy'])
+      function validRole() {
+        return request.resource.data.role in ['admin', 'leader'];
+      }
+      allow get: if isAdmin() || (signedIn() && myEmail() == email);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && email != 'akatagiri@mellow-jp.biz'
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'invitedAt', 'invitedBy'])
+        && request.resource.data.keys().hasAll(['email', 'name', 'role', 'invitedAt', 'invitedBy'])
         && request.resource.data.email == email
         && email == email.lower()
         && email.size() <= 254
         && email.matches('[^@/ ]+@[^@/ ]+[.][^@/ ]+')
         && text(request.resource.data.name, 40)
+        && validRole()
         && request.resource.data.invitedAt == request.time
         && request.resource.data.invitedBy == myEmail();
-      allow delete: if isOwner();
+      // 変えられるのは権限と表示名だけ。メールアドレスと、招待した人・日時は変えられない
+      allow update: if isAdmin()
+        && email != 'akatagiri@mellow-jp.biz'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'name'])
+        && request.resource.data.keys().hasOnly(['email', 'name', 'role', 'invitedAt', 'invitedBy'])
+        && request.resource.data.get('email', email) == email
+        && text(request.resource.data.get('name', ''), 40)
+        && validRole()
+        && (email != myEmail() || request.resource.data.role == 'admin');
+      allow delete: if isAdmin() && email != 'akatagiri@mellow-jp.biz' && email != myEmail();
     }
 
     // 画面の記録（1つの文書にまとめて入れている）
@@ -65,7 +89,7 @@ service cloud.firestore {
       }
       allow get: if isInvited();
       allow create: if isInvited() && validState();
-      allow update: if isInvited() && validState() && (isOwner() || notWiped());
+      allow update: if isInvited() && validState() && (isAdmin() || notWiped());
       allow delete: if false;
     }
 
@@ -134,11 +158,11 @@ service cloud.firestore {
       allow read: if isInvited();
       allow create: if isInvited() && validAiLog(logId, 'res', 60000);
       allow update: if false;
-      allow delete: if isOwner();
+      allow delete: if isAdmin();
     }
-    // 押す直前の入力は管理者だけが読める。招待メンバーは、壁打ちをしたときに作るだけ
+    // 押す直前の入力は管理者だけが読める。リーダーは、壁打ちをしたときに作るだけ
     match /aiBeforeLogs/{logId} {
-      allow read, delete: if isOwner();
+      allow read, delete: if isAdmin();
       allow create: if isInvited() && validAiLog(logId, 'before', 200000);
       allow update: if false;
     }

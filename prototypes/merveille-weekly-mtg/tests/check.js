@@ -130,6 +130,7 @@ const notify = () => subs.forEach((f) => f());
 window.addEventListener('storage', (e) => { if (e.key === K) notify(); });
 const me = () => (sessionStorage.getItem('__fakeUser') || '').toLowerCase();
 const invited = () => me() === OWNER || !!all()['invites/' + me()];
+const admin = () => me() === OWNER || (all()['invites/' + me()] || {}).role === 'admin';
 const deny = () => { const e = new Error('denied'); e.code = 'permission-denied'; return e; };
 const snap = (id, v) => ({ id, exists: () => v !== undefined, data: () => v, metadata: { hasPendingWrites: false } });
 const online = () => (navigator.onLine ? Promise.resolve() : new Promise((r) => window.addEventListener('online', r, { once: true })));
@@ -139,17 +140,18 @@ export function collection(db, c) { return { c }; }
 export function serverTimestamp() { return { __ts: 1 }; }
 export async function getDoc(r) { if (!invited()) throw deny(); return snap(r.id, all()[r.path]); }
 export async function setDoc(r, v) {
-  if (!invited() || (r.c === 'invites' && me() !== OWNER)) throw deny();
+  if (!invited() || (r.c === 'invites' && (!admin() || r.id === OWNER || !['admin', 'leader'].includes(v.role)))) throw deny();
   const o = {}; Object.keys(v).forEach((k) => { o[k] = v[k] && v[k].__ts ? Date.now() : v[k]; });
   window.__writes = (window.__writes || 0) + 1;
   await online();
   if (window.__fakeFail) throw new Error('fail');
   const m = all(); m[r.path] = o; put(m); notify();
 }
-export async function deleteDoc(r) { if (me() !== OWNER) throw deny(); const m = all(); delete m[r.path]; put(m); notify(); }
-export async function getDocs(c) { if (me() !== OWNER) throw deny(); const m = all(); const d = Object.keys(m).filter((k) => k.startsWith(c.c + '/')).map((k) => snap(k.slice(c.c.length + 1), m[k])); return { docs: d, forEach: (f) => d.forEach(f) }; }
+export async function updateDoc(r, v) { if (!admin() || r.c !== 'invites' || r.id === OWNER || (r.id === me() && v.role !== 'admin') || !all()[r.path]) throw deny(); const m = all(); Object.assign(m[r.path], v); put(m); notify(); }
+export async function deleteDoc(r) { if (!admin() || (r.c === 'invites' && [OWNER, me()].includes(r.id))) throw deny(); const m = all(); delete m[r.path]; put(m); notify(); }
+export async function getDocs(c) { if (!admin()) throw deny(); const m = all(); const d = Object.keys(m).filter((k) => k.startsWith(c.c + '/')).map((k) => snap(k.slice(c.c.length + 1), m[k])); return { docs: d, forEach: (f) => d.forEach(f) }; }
 // AI壁打ちの2つの場所：直前の入力は管理者だけが読める。ルールが未反映のとき（__noAiRules）は、だれも読み書きできない
-const aiCol = (c) => /^ai(Coach|Before)Logs$/.test(c), aiRead = (c) => invited() && !localStorage.getItem('__noAiRules') && (c !== 'aiBeforeLogs' || me() === OWNER);
+const aiCol = (c) => /^ai(Coach|Before)Logs$/.test(c), aiRead = (c) => invited() && !localStorage.getItem('__noAiRules') && (c !== 'aiBeforeLogs' || admin());
 export function where(f, op, v) { return [f, v]; }
 export function query(c, ...w) { return { c: c.c, w }; }
 export function writeBatch() {
@@ -428,6 +430,7 @@ async function invites(b) {
     await pg.fill('[data-iv="email"]', '  Hara@Example.COM '); await pg.fill('[data-iv="name"]', '原'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(500);
     const st = await fsGet(pg);
     ok('メールアドレスは小文字・前後の空白なしで invites/{email} に保存される', !!st['invites/hara@example.com'] && st['invites/hara@example.com'].name === '原' && st['invites/hara@example.com'].invitedBy === 'akatagiri@mellow-jp.biz');
+    ok('権限を選ばずに追加すると、リーダーになる', st['invites/hara@example.com'].role === 'leader' && Object.keys(st['invites/hara@example.com']).sort().join() === 'email,invitedAt,invitedBy,name,role' && (await rows().nth(1).locator('.ivk').innerText()) === 'リーダー');
     ok('追加した人が一覧に出る', (await rows().count()) === 2 && (await rows().nth(1).innerText()).includes('hara@example.com') && (await rows().nth(1).innerText()).includes('原'));
     await pg.fill('[data-iv="email"]', 'hara@example.com'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(200);
     ok('同じアドレスは二重に追加しない', (await pg.locator('#toast').innerText()).includes('すでに招待') && (await rows().count()) === 2);
@@ -2043,7 +2046,7 @@ async function t19(b, width) {
   await H.reset();
   await H.go('#p/t22/now');
   ok('画面に古い言い方（補助）が残っていない', !(await pg.locator('body').innerText()).includes('補助'));
-  ok('先週の振り返りの案内文が出る', (await pg.locator('#lastsec #lguide').innerText()).trim() === '先週の面談で決めたアクションプランが自動で並びます。○は動かした結果を事実1行、×はできなかった理由を事実1行で書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者（片桐側）のみできます。');
+  ok('先週の振り返りの案内文が出る', (await pg.locator('#lastsec #lguide').innerText()).trim() === '先週の面談で決めたアクションプランが自動で並びます。○は動かした結果を事実1行、×はできなかった理由を事実1行で書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者のみできます。');
   const ce = pg.locator('#lastsec .rlist .rr .what .ce');
   ok('先週のアクションプランの文が枠付きで直せる', (await ce.count()) === (await pg.locator('#lastsec .rlist .rr').count()) && (await ce.first().evaluate((e) => { const c = getComputedStyle(e); return e.isContentEditable && c.borderTopWidth === '1px' && c.borderTopColor === 'rgb(201, 214, 230)' && c.borderTopLeftRadius === '6px'; })));
   const waitRow = pg.locator('#lastsec .rlist .rr', { hasText: '検証待ち' }).first();
@@ -3166,6 +3169,65 @@ async function t30(b, width) {
   await H.ctx.close();
 }
 
+/* 権限：管理者とリーダー。招待での指定、切り替え、最初の管理者と自分の保護、追加した管理者とリーダーの画面 */
+async function roles(b, width) {
+  const tag = `権限${width}`, ok = okf(tag), OW = 'akatagiri@mellow-jp.biz', SUB = 'sub@example.com', LEAD = 'lead@example.com', OLD = 'old@example.com';
+  const { ctx, pg } = await page(b, { width, user: OW, tag });
+  const boot = async (p, h = '') => { await p.goto(`${ORIGIN}/index.html${h}`); await p.waitForTimeout(1200); };
+  await pg.goto(`${ORIGIN}/index.html`); await pg.evaluate((e) => localStorage.setItem('__fakefs', JSON.stringify({ ['invites/' + e]: { email: e, name: '以前の人', invitedAt: 1, invitedBy: 'akatagiri@mellow-jp.biz' } })), OLD); await pg.reload(); await pg.waitForTimeout(1200);
+  const inv = async (p) => { await p.evaluate(() => { location.hash = '#invites'; }); await p.waitForTimeout(500); }, row = (p, e) => p.locator(`.ivr[data-em="${e}"]`), kind = (p, e) => row(p, e).locator('.ivk').innerText();
+  const chip = (p) => p.locator('.uchip em'), fits = (p) => p.evaluate(() => { const r = document.querySelector('.uchip em').getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1; });
+  ok('最初の管理者のヘッダーに「管理者」と出て、画面に収まる', (await chip(pg).innerText()) === '管理者' && await fits(pg));
+  await inv(pg);
+  ok('権限の違いを、画面の上で説明する', (await pg.locator('#invites .ivs').first().getAttribute('id')) === 'roleinfo' && (await pg.locator('#roleinfo li').count()) === 2 && !/[A-Za-z★→■▶※⇒●◆＋]/.test((await pg.locator('#roleinfo').innerText()).replace(/AI/g, '')));
+  ok('権限の無い以前の招待は「リーダー」として出る', (await kind(pg, OLD)) === 'リーダー');
+  const sel = pg.locator('[data-iv="role"]');
+  ok('招待の権限は2つから選べ、最初は「リーダー」', (await sel.locator('option').allInnerTexts()).join('|') === 'リーダー（面談の記録・AI壁打ち）|管理者（メンバー管理・人の削除・壁打ち前比較も可）' && (await sel.inputValue()) === 'leader');
+  const addM = async (p, e, n, r) => { await p.fill('[data-iv="email"]', e); await p.fill('[data-iv="name"]', n); await p.selectOption('[data-iv="role"]', r); await p.click('[data-a="invAdd"]'); await p.waitForTimeout(500); };
+  await addM(pg, SUB, '管理の人', 'admin'); const back = await sel.inputValue(); await addM(pg, LEAD, '現場の人', 'leader'); const f1 = await fsGet(pg);
+  ok('管理者とリーダーを選んで招待でき、追加のあとは「リーダー」に戻る', f1['invites/' + SUB].role === 'admin' && f1['invites/' + LEAD].role === 'leader' && (await kind(pg, SUB)) === '管理者' && (await kind(pg, LEAD)) === 'リーダー' && back === 'leader');
+  if (process.env.SHOT) await pg.locator('#invites').screenshot({ path: `${process.env.SHOT}/ro_${width}.png` });
+  ok('招待の画面で横スクロールが出ない', await fits(pg));
+  const sw = async (p, e, yes = true) => { await row(p, e).locator('[data-a="invRole"]').click(); await p.waitForTimeout(150); const t = await p.locator('.mdl').innerText(); await p.click(`.mdl [data-m="${yes ? 'ok' : 'no'}"]`); await p.waitForTimeout(500); return t; };
+  const m0 = await sw(pg, OLD, false), k0 = await kind(pg, OLD); const m1 = await sw(pg, OLD); const g1 = (await fsGet(pg))['invites/' + OLD];
+  ok('確かめてから管理者に変えられる。やめると変わらず、変えても名前や招待の記録は残る', m0.includes('以前の人を管理者に変更しますか') && k0 === 'リーダー' && m1 === m0 && g1.role === 'admin' && g1.name === '以前の人' && g1.invitedAt === 1 && (await kind(pg, OLD)) === '管理者');
+  const m2 = await sw(pg, OLD);
+  ok('リーダーに戻せる', m2.includes('以前の人をリーダーに変更しますか') && (await fsGet(pg))['invites/' + OLD].role === 'leader' && (await kind(pg, OLD)) === 'リーダー');
+  // 画面のボタンを使わず、直接呼び出したとき
+  const force = async (p, a, e, v = '') => { await p.evaluate(([x, y, z]) => { const n = document.createElement('button'); n.dataset.a = x; n.dataset.em = y; n.dataset.v = z; document.getElementById('app').append(n); n.click(); n.remove(); }, [a, e, v]); await p.waitForTimeout(200); const n = await p.locator('.modal').count(); if (n) await p.click('.mdl [data-m="no"]'); return n; };
+  ok('最初の管理者は外せず、リーダーにも変えられない', (await row(pg, OW).locator('button').count()) === 0 && (await force(pg, 'invDel', OW)) + (await force(pg, 'invRole', OW, 'leader')) === 0);
+  // 追加した管理者
+  const { pg: pa } = await page(b, { ctx, width, user: SUB, name: 'G名', tag: `${tag}・管理者` }); await boot(pa, '#p/t22/now');
+  ok('追加した管理者は「管理者」と出て、人の削除・氏名紐付け・招待・選択削除が使える', (await chip(pa).innerText()) === '管理者' && (await pa.locator('[data-a="delPpl"]').count()) === 1 && (await pa.locator('[data-a="mvMap"]').count()) === 1 && (await pa.locator('.snav a[href="#invites"]').count()) === 1 && (await pa.locator('.pck').count()) > 0 && (await pa.locator('.cm .asme').innerText()) === '管理の人として書き込み');
+  await inv(pa);
+  ok('追加した管理者は、最初の管理者と自分を外せず、自分をリーダーにできない', (await row(pa, OW).locator('button').count()) === 0 && (await row(pa, SUB).locator('button').count()) === 0 && (await row(pa, SUB).innerText()).includes('自分の権限は変えられません') && (await force(pa, 'invDel', SUB)) + (await force(pa, 'invRole', SUB, 'leader')) + (await force(pa, 'invDel', OW)) === 0);
+  await addM(pa, 'new@example.com', '', 'leader'); const f2 = (await fsGet(pa))['invites/new@example.com'];
+  ok('追加した管理者も招待でき、だれが招待したかが残る', f2.role === 'leader' && f2.invitedBy === SUB);
+  await row(pa, 'new@example.com').locator('[data-a="invDel"]').click(); await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(500);
+  ok('追加した管理者も、ほかの人の招待を外せる', !(await fsGet(pa))['invites/new@example.com']);
+  // リーダー（権限の無い以前の招待も同じ）。壁打ち前の入力は、管理者にだけ届く
+  await pa.evaluate(() => { const f = JSON.parse(localStorage.getItem('__fakefs')), g = JSON.parse(f['appState/main'].data).master.gen || '', x = { kind: 'coach', traineeId: 't22', week: '2026-12-14', gen: g, at: '2026-12-16T10:00', by: '見本', byEmail: 'x' }; f['aiCoachLogs/a00000000001'] = { ...x, res: JSON.stringify({ review: ['確認'], points: [], questions: ['問い'], plans: [] }) }; f['aiBeforeLogs/a00000000001'] = { ...x, before: JSON.stringify({ issue: '押す前の課題' }) }; localStorage.setItem('__fakefs', JSON.stringify(f)); });
+  await boot(pa, '#p/t22/now'); await pa.reload(); await pa.waitForTimeout(1200);
+  ok('追加した管理者は、壁打ち前の入力を見比べられる', (await pa.locator('.aia').count()) === 1 && (await pa.locator('#aicmp').textContent()).includes('押す前の課題'));
+  await pg.evaluate((e) => { const f = JSON.parse(localStorage.getItem('__fakefs')); delete f['invites/' + e].role; localStorage.setItem('__fakefs', JSON.stringify(f)); }, OLD);
+  const none = async (p) => (await chip(p).innerText()) === 'リーダー' && (await p.locator('[data-a="delPpl"], [data-a="mvMap"], [data-a="reset"], .snav a[href="#invites"], .pck, .aia, #aicmp').count()) === 0 && (await p.locator('[data-a="addT"]').count()) === 1 && (await p.locator('.snav a[href="#ended"]').count()) === 1 && await fits(p);
+  for (const [e, n] of [[LEAD, 'リーダー'], [OLD, '権限の無い以前の招待']]) {
+    const { pg: pl } = await page(b, { ctx, width, user: e, tag: `${tag}・${n}` }); await boot(pl, '#p/t22/now');
+    ok(`${n}は「リーダー」と出て、面談と壁打ちの返答は使え、管理者用の操作と見比べは出ない`, await none(pl) && (await pl.locator('.aic').count()) === 1 && await pl.locator('#aibtn').isEnabled() && !(await pl.content()).includes('押す前の課題'));
+    await pl.close();
+  }
+  await ctx.close();
+  // ローカル確認モードのリーダー
+  const H = await open(b, width, `${tag}・ローカル`); const adm = await chip(H.pg).innerText();
+  await H.pg.goto(`${BASE}&role=leader#p/t22/now`); await H.w(500);
+  ok('?localtest=1 は管理者、&role=leader を付けるとリーダーで開く', adm === '管理者' && await none(H.pg));
+  await H.go('#invites'); const calls = []; for (const a of ['delPpl', 'mvMap', 'reset', 'blank', 'invAdd', 'invDel', 'invRole']) calls.push(await force(H.pg, a, LEAD, 'admin'));
+  ok('リーダーは、招待の画面を開けず、直接呼び出しても管理者用の操作はできない', (await H.pg.locator('#invites').count()) === 0 && calls.every((x) => x === 0));
+  await H.pg.goto(`${BASE}#invites`); await H.w(500); await addM(H.pg, SUB, '管理の人', 'admin'); await sw(H.pg, SUB); await H.pg.reload(); await H.w(500);
+  ok('ローカル確認の仮の一覧でも、権限を選んで追加し、切り替えられる', (await kind(H.pg, SUB)) === 'リーダー');
+  await H.ctx.close();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -3173,6 +3235,7 @@ async function t30(b, width) {
   const b = await chromium.launch();
   await auth(b);
   await invites(b);
+  for (const w of [1280, 390]) await roles(b, w);
   for (const w of [1280, 390]) {
     await skeleton(b, w);
     await weekly(b, w);
