@@ -80,7 +80,7 @@ service cloud.firestore {
       function live(s) {
         return s.matches('.*"blank":true.*');
       }
-      // 管理者以外は、印の切り替えと、記録を一度に半分より小さくする保存ができない（全消去の防止）
+      // 最初の管理者のほかは（追加した管理者も）、印の切り替えと、記録を一度に半分より小さくする保存ができない（全消去の防止）
       // 記録が2万文字より少ないうちは、普段の書き直しを止めないように、大きさでは判断しない
       function notWiped() {
         return live(request.resource.data.data) == live(resource.data.data)
@@ -89,7 +89,7 @@ service cloud.firestore {
       }
       allow get: if isInvited();
       allow create: if isInvited() && validState();
-      allow update: if isInvited() && validState() && (isAdmin() || notWiped());
+      allow update: if isInvited() && validState() && (isRootOwner() || notWiped());
       allow delete: if false;
     }
 

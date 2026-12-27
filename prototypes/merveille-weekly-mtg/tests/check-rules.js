@@ -62,7 +62,8 @@ let ok = 0, ng = 0; const t = (n, v) => { if (v) ok++; else ng++; console.log(`$
   t('追加した管理者は壁打ち前の入力を読め、リーダーは読めず、消せない', await get(ADM, F, 'alog00000009') && await list(ADM, F) && await get(LEAD, L, 'alog00000009') && !(await get(LEAD, F, 'alog00000009')) && !(await list(LEAD, F)) && !(await del(LEAD, L, 'alog00000009')) && !(await del(LEAD, F, 'alog00000009')));
   t('追加した管理者は、壁打ちの履歴を消せる', await del(ADM, L, 'alog00000009') && await del(ADM, F, 'alog00000009'));
   const state = (as, data) => commit(as, [w('appState', 'main', { data, v: 2, updatedBy: as }, 'updatedAt')]), big = JSON.stringify({ x: 'a'.repeat(30000) });
-  t('リーダーは面談の記録を保存でき、全消去はできない。追加した管理者はできる', await state(LEAD, big) && await state(HARA, big + ' ') && !(await state(LEAD, '{}')) && !(await state(LEAD, '{"blank":true}' + big)) && await state(ADM, '{"blank":true}') && await raw(LEAD, 'GET', STATE));
+  t('リーダーと追加した管理者は面談の記録を保存できるが、全消去と初期化はできない', await state(LEAD, big) && await state(HARA, big + ' ') && !(await state(LEAD, '{}')) && !(await state(LEAD, '{"blank":true}' + big)) && await state(ADM, big) && !(await state(ADM, '{}')) && !(await state(ADM, '{"blank":true}')) && !(await state(ADM, '{"blank":true}' + big)) && await raw(LEAD, 'GET', STATE));
+  t('最初の管理者だけが、全消去と初期化をできる', await state(OWNER, '{"blank":true}') && !(await state(ADM, '{}')) && await state(OWNER, '{}'));
   t('外された管理者は、すぐに使えなくなる', await del(OWNER, I, ADM) && !(await lst(ADM)) && !(await raw(ADM, 'GET', STATE)));
   console.log(`結果：OK ${ok} / NG ${ng}`); process.exit(ng ? 1 : 0);
 })();

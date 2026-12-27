@@ -7,7 +7,7 @@
  *   ログインと確認が終わるまで、画面の中身（試作データ・名前）は読み込まない。
  * ローカル確認モード：ホストが 127.0.0.1 か localhost で、かつ ?localtest=1 を付けたときだけ。
  *   管理者としてログインした扱いで、保存はこのブラウザ（localStorage）、招待メンバーは画面確認用の仮の一覧。
- *   &role=leader も付けると、リーダーの画面を確かめられる。
+ *   &role=admin で追加した管理者、&role=leader でリーダーの画面を確かめられる。&name=氏名 で表示名（主担当の照らし合わせに使う）も決められる。
  */
 (function () {
   const MV = (window.MV = window.MV || {});
@@ -100,8 +100,8 @@
       setRole: (em, role) => { const m = read(); if (!m[em]) return Promise.reject(new Error('not-found')); m[em].role = roleOf(role); write(m); return Promise.resolve(); },
       remove: (em) => { const m = read(); delete m[em]; write(m); return Promise.resolve(); },
     };
-    const owner = new URLSearchParams(location.search).get('role') !== 'leader';
-    const session = owner ? sessionOf(OWNER, true, MV.OWNER_NAME || '管理者') : sessionOf('leader@example.com', false, 'リーダー');
+    const q = new URLSearchParams(location.search), role = q.get('role'), owner = role !== 'leader', nm = (q.get('name') || '').trim().slice(0, 40);
+    const session = !owner ? sessionOf('leader@example.com', false, nm || 'リーダー') : role === 'admin' ? sessionOf('admin@example.com', true, nm || '追加した管理者') : sessionOf(OWNER, true, MV.OWNER_NAME || '管理者');
     loadScripts(APP_SCRIPTS).then(() => {
       document.body.className = '';
       MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), signOut: () => { location.href = location.pathname; } });
