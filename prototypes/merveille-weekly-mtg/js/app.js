@@ -1638,7 +1638,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const blk = left.length ? `<div class="fblk${lt ? ' soft' : ''}" id="fblk" role="status"><p><b>${lt ? 'まだ終わっていない項目' : '確定の前に残っていること'}</b>${lt ? '<span class="mut sm">通常の人は、このままでも確定できます</span>' : ''}</p><ul>${left.map((x) => `<li class="${x.blocker ? 'rb' : ''}"><button type="button" class="lnk fj" data-a="jump" data-k="${x.k}" data-tid="${t.id}">${x.name}</button><span>${esc(x.miss)}</span></li>`).join('')}</ul></div>` : '';
     return `${blk}<div class="foot" id="foot"><span class="mut sm" id="savedat">${ts ? `最後の保存 ${fmtTs(ts)}` : r.at ? `${mdw(r.at)} 保存済み` : 'まだ記入はありません'}</span>${r.done ? `<span class="okd">${md(r.done)} 確定</span><button type="button" class="lnk" data-a="unconfirm" data-tid="${t.id}">確定を取り消す</button>` : `<button type="button" class="lnk" data-a="confirm" data-tid="${t.id}">${lt ? 'この週を確定する（結果は任意）' : 'この週の面談を確定する'}</button>`}</div>`;
   }
-  /** 右横のメモ（管理者と片桐の途中メモ。書いた人の氏名で残る） */
+  /** 右横のメモ（だれでも自由に書ける。書いた人の氏名で残る） */
   /* メモの幅：左の縁をドラッグするか「広げる」「戻す」で220pxから640pxの間で変える。本文の欄は480px残す（各自のブラウザに覚える） */
   const MW0 = 300, mwOk = (v) => Math.max(220, Math.min(640, Math.round(v)));
   const mwStyle = () => (num(S.ui.memoW) ? ' style="--mw:' + mwOk(S.ui.memoW) + 'px"' : '');
@@ -1657,15 +1657,14 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const all = comsOf(t.id, w), cf = S.ui.comF == null || S.ui.comF === 'refl' ? 'all' : S.ui.comF;
     const cs = cf === 'all' ? all : all.filter((c) => blkOf(c) === cf);
     const fsel = '<select class="ie boxed cmf" data-a2="comF" aria-label="メモを欄で絞り込む"><option value="all">すべて（' + all.length + '件）</option>' + CBLK.map(([k, l]) => { const n = all.filter((c) => blkOf(c) === k).length; return '<option value="' + k + '"' + (cf === k ? ' selected' : '') + '>' + l + '（' + n + '件）</option>'; }).join('') + '</select>';
-    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>管理者・片桐の途中メモ</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
+    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
   const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
   function comForm(t) {
     const k = `ui.draft.aside_${t.id}`;
-    const by = `<span class="asme">${esc(ME)}として書き込み</span>`;
-    return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="週の途中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
-<label class="cwk"><span>対象</span><select class="ie boxed" data-a2="comBlk" aria-label="メモの対象の欄">${CBLK.map(([k, l]) => `<option value="${k}"${(S.ui.comBlk || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="cwb">${by}<button type="button" class="btn sec sm" data-a="addCom" data-tid="${t.id}">書き込む</button></div></div>`;
+    return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="面談中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
+<label class="cwk"><span>対象</span><select class="ie boxed" data-a2="comBlk" aria-label="メモの対象の欄">${CBLK.map(([k, l]) => `<option value="${k}"${(S.ui.comBlk || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label><div class="cwb"><button type="button" class="btn sec sm" data-a="addCom" data-tid="${t.id}">書き込む</button></div></div>`;
   }
   const lastSaved = (t) => { const a = Object.entries(S.wk).filter(([k]) => k.startsWith(t.id + '|')).map(([, r]) => r.at).filter(Boolean).sort().pop(); return a ? `最後の保存 ${md(a)}` : ''; };
 
@@ -1826,7 +1825,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
 ${PRE.some(([k]) => !blankV((r.pre || {})[k])) || !blankV(r.issue) || !blankV(r.mtgMemo) ? anaSec(t, sel, { ro: 1 }) : '<section class="sec"><div class="sh"><h3>この週の課題・解決策</h3></div><p class="empty-note">この週の課題・解決策は書かれていません。</p></section>'}
 ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
 <section class="sec"><div class="sh"><h3>この週のアクションプランと結果</h3><span class="mut sm">実行状況と効果検証は翌週の面談で入力</span></div><div class="rlist">${ps.length ? ps.map((p) => resRow(p, { ro: 1 })).join('') : '<p class="empty-note">この週のアクションプランはありません。</p>'}</div></section>
-${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h3>この週のメモ</h3><span class="mut sm">管理者・片桐</span></div>${comsOf(t.id, sel).map(comItem).join('')}</section>` : ''}
+${comsOf(t.id, sel).length ? `<section class="sec" id="pmemo"><div class="sh"><h3>この週のメモ</h3></div>${comsOf(t.id, sel).map(comItem).join('')}</section>` : ''}
 </div></div>`;
   }
 

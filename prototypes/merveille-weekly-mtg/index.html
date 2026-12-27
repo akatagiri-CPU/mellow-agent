@@ -148,7 +148,7 @@ span.ce{display:inline-block;padding:2px 8px;min-width:8em}
 .cw textarea{width:100%;border:1px solid #d6d6d1;border-radius:7px;padding:9px 11px;font:inherit;font-size:14px;resize:none;background:var(--sf);min-height:42px}
 .cw textarea:focus{outline:none;border-color:#9aa6bf;box-shadow:0 0 0 3px #eef1f7}
 .cw textarea.miss{border-color:var(--r)}
-.cwb{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.cwb{margin-top:8px}.cwb .btn{width:100%}
 .byseg{display:inline-flex;border:1px solid #d6d6d1;border-radius:6px;overflow:hidden}
 .byseg button{border:0;background:var(--sf);padding:3px 10px;font-size:12.5px;cursor:pointer;min-height:28px}
 .byseg button+button{border-left:1px solid #d6d6d1}
@@ -409,7 +409,6 @@ body.auth{background:var(--navy)}
 .hist .ht{color:#4a4a46;white-space:pre-wrap;word-break:break-word}
 .pmeta{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}.pmeta:has(.stamp:empty):has(.hw:empty){display:none}
 .pmeta .hist{margin-top:0}.pmeta .hw:has(.hist[open]){flex-basis:100%}
-.asme{font-size:12px;color:var(--mut)}
 /* 招待メンバー */
 .ivs{margin-bottom:26px}.ivs h3{font-size:15px;margin-bottom:6px}
 .urlrow{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
@@ -798,7 +797,7 @@ button.cbk.cbkl:hover,button.cbk.cbkl:focus-visible{background:#d7e7fb;border-co
 button.cbk.cbkl:active{transform:translateY(1px)}
 .cn{flex-wrap:wrap}
 .cmfr{margin:0 0 8px}.cmf{width:100%;min-height:30px;font-size:12.5px}
-.cwk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:6px 0 0}.cwk select{flex:1 1 auto;width:auto;min-height:30px;font-size:12.5px}
+.cwk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);margin:6px 0 0}.cwk span{flex:none}.cwk select{min-width:0;flex:1 1 auto;width:auto;min-height:30px;font-size:12.5px}
 .cw textarea{background:#fff;border:1px solid #c9d6e6}
 @media (min-width:821px){
   .now{align-items:start}
