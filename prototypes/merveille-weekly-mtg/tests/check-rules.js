@@ -12,7 +12,7 @@ const OWNER = 'akatagiri@mellow-jp.biz', HARA = 'hara@example.com', OUT = 'other
 const tok = (em, v = true) => (em === 'admin' ? 'owner' : `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: em, user_id: em, email: em, email_verified: v, aud: P, iss: `https://securetoken.google.com/${P}`, iat: 1, exp: 9999999999 })}.`);
 const val = (v) => (typeof v === 'string' ? { stringValue: v } : Number.isInteger(v) ? { integerValue: String(v) } : { booleanValue: v });
 const call = (as, url, body, method = 'POST', v) => fetch(`${B}/v1/${url}`, { method, headers: { 'content-type': 'application/json', ...(as ? { authorization: `Bearer ${tok(as, v)}` } : {}) }, body: body && JSON.stringify(body) });
-const w = (col, id, o, time = true) => ({ update: { name: `${DB}/documents/${col}/${id}`, fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)])) }, ...(time ? { updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }] } : {}) });
+const w = (col, id, o, time = true) => ({ update: { name: `${DB}/documents/${col}/${id}`, fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)])) }, ...(time ? { updateTransforms: [{ fieldPath: time === true ? 'createdAt' : time, setToServerValue: 'REQUEST_TIME' }] } : {}) });
 const commit = async (as, writes, v) => (await call(as, `${DB}/documents:commit`, { writes }, 'POST', v)).status === 200;
 const get = async (as, col, id) => (await call(as, `${DB}/documents/${col}/${id}`, null, 'GET')).status === 200;
 const list = async (as, col) => (await call(as, `${DB}/documents:runQuery`, { structuredQuery: { from: [{ collectionId: col }], where: { compositeFilter: { op: 'AND', filters: [['traineeId', 't22'], ['week', '2026-12-14']].map(([f, x]) => ({ fieldFilter: { field: { fieldPath: f }, op: 'EQUAL', value: val(x) } })) } } } })).status === 200;
@@ -44,5 +44,25 @@ let ok = 0, ng = 0; const t = (n, v) => { if (v) ok++; else ng++; console.log(`$
   t('招待メンバーは消せない', !(await del(HARA, L, 'alog00000001')) && !(await del(HARA, F, 'alog00000001')));
   t('管理者は消せる', await del(OWNER, L, 'alog00000001') && await del(OWNER, F, 'alog00000001'));
   t('ほかの場所は今までどおり使えない・使える', !(await get(HARA, 'other', 'x')) && !(await list(HARA, 'invites')) && (await call(HARA, `${DB}/documents/appState/main`, null, 'GET')).status === 404);
+  // 権限：管理者（role: admin）とリーダー。role の無い招待（HARA）はリーダー
+  const I = 'invites', ADM = 'sub@example.com', LEAD = 'lead@example.com', STATE = `${DB}/documents/appState/main`;
+  const inv = (em, by, o = {}) => w(I, em, { email: em, name: '見本', role: 'leader', invitedBy: by, ...o }, 'invitedAt');
+  const upd = (as, em, o) => commit(as, [{ ...w(I, em, o, false), updateMask: { fieldPaths: Object.keys(o) } }]), raw = async (as, m, u) => (await call(as, u, null, m)).status === 200;
+  const lst = async (as) => raw(as, 'GET', `${DB}/documents/${I}`);
+  t('最初の管理者は、管理者とリーダーを招待できる', await commit(OWNER, [inv(ADM, OWNER, { role: 'admin' })]) && await commit(OWNER, [inv(LEAD, OWNER)]));
+  t('追加した管理者も、一覧を読み、招待し、外せる', await lst(ADM) && await get(ADM, I, HARA) && await commit(ADM, [inv(OUT, ADM)]) && await del(ADM, I, OUT));
+  for (const [as, n] of [[LEAD, 'リーダー'], [HARA, 'role の無い以前の招待'], [OUT, '招待していない人']]) t(`${n}は、一覧の閲覧・招待・権限の変更・削除ができない（自分を管理者にもできない）`, !(await lst(as)) && !(await get(as, I, ADM)) && !(await commit(as, [inv('x@example.com', as)])) && !(await commit(as, [inv(as, as, { role: 'admin' })])) && !(await upd(as, as, { role: 'admin' })) && !(await upd(as, ADM, { role: 'leader' })) && !(await del(as, I, ADM)) && !(await del(as, I, as)));
+  t('リーダーは、自分の招待だけ読める', await get(LEAD, I, LEAD) && await get(HARA, I, HARA));
+  t('招待の形の違い（権限なし・決めていない権限・余計な項目・他人の名義・大文字）は断る', !(await commit(OWNER, [w(I, OUT, { email: OUT, name: '', invitedBy: OWNER }, 'invitedAt')])) && !(await commit(OWNER, [inv(OUT, OWNER, { role: 'owner' })])) && !(await commit(OWNER, [inv(OUT, OWNER, { x: 'y' })])) && !(await commit(OWNER, [inv(OUT, ADM)])) && !(await commit(OWNER, [inv('Big@example.com', OWNER)])));
+  t('権限を切り替えられる（role の無い以前の招待も）', await upd(OWNER, LEAD, { role: 'admin' }) && await upd(ADM, LEAD, { role: 'leader' }) && await upd(ADM, HARA, { role: 'admin' }) && await lst(HARA) && await upd(ADM, HARA, { role: 'leader' }) && !(await lst(HARA)));
+  t('権限と名前のほかは変えられず、決めていない権限にもできない', !(await upd(OWNER, LEAD, { role: 'leader', invitedBy: ADM })) && !(await upd(OWNER, LEAD, { email: OUT })) && !(await upd(OWNER, LEAD, { role: 'other' })) && await upd(OWNER, LEAD, { name: '変えた名前' }));
+  t('自分をリーダーに変えることも、自分を外すこともできない', !(await upd(ADM, ADM, { role: 'leader' })) && !(await del(ADM, I, ADM)));
+  t('最初の管理者は、招待の一覧に入れることも、外すこともできない', !(await commit(ADM, [inv(OWNER, ADM)])) && !(await commit(OWNER, [inv(OWNER, OWNER, { role: 'admin' })])) && !(await del(ADM, I, OWNER)) && !(await del(OWNER, I, OWNER)));
+  await commit(LEAD, [w(L, 'alog00000009', log(LEAD)), w(F, 'alog00000009', bef(LEAD))]);
+  t('追加した管理者は壁打ち前の入力を読め、リーダーは読めず、消せない', await get(ADM, F, 'alog00000009') && await list(ADM, F) && await get(LEAD, L, 'alog00000009') && !(await get(LEAD, F, 'alog00000009')) && !(await list(LEAD, F)) && !(await del(LEAD, L, 'alog00000009')) && !(await del(LEAD, F, 'alog00000009')));
+  t('追加した管理者は、壁打ちの履歴を消せる', await del(ADM, L, 'alog00000009') && await del(ADM, F, 'alog00000009'));
+  const state = (as, data) => commit(as, [w('appState', 'main', { data, v: 2, updatedBy: as }, 'updatedAt')]), big = JSON.stringify({ x: 'a'.repeat(30000) });
+  t('リーダーは面談の記録を保存でき、全消去はできない。追加した管理者はできる', await state(LEAD, big) && await state(HARA, big + ' ') && !(await state(LEAD, '{}')) && !(await state(LEAD, '{"blank":true}' + big)) && await state(ADM, '{"blank":true}') && await raw(LEAD, 'GET', STATE));
+  t('外された管理者は、すぐに使えなくなる', await del(OWNER, I, ADM) && !(await lst(ADM)) && !(await raw(ADM, 'GET', STATE)));
   console.log(`結果：OK ${ok} / NG ${ng}`); process.exit(ng ? 1 : 0);
 })();

@@ -1,7 +1,7 @@
 /*
  * 週次面談 試作版（v4：1人ずつの箱）
  * 1人の新人の箱の中で、実績の確認・先週のアクションプラン・課題と解決策・翌週のアクションプランまで行き来する。
- * 使うのは招待された管理者（各新人の主担当）と片桐。記入者はログインした人の氏名で記録する。新人本人が開く画面は持たない。
+ * 使うのは招待された管理者とリーダー（各新人の主担当など）。記入者はログインした人の氏名で記録する。新人本人が開く画面は持たない。
  * 箱の外に出るのは、別の人に移るとき（左の人物リスト・前の人へ／次の人へ）だけ。
  * 外部データは data-source.js、保存は渡された保存先（共有：Firestore／ローカル確認：store.js）を通す。データはすべて架空。
  * ログインと招待の確認は auth.js が行い、通った人だけ MV.startApp で画面を作る。
@@ -11,6 +11,7 @@
   const MV = window.MV, DS = MV.DataSource, Store = opts.store;
   const SES = opts.session || { email: '', owner: false };
   const INV = opts.invites || null;
+  const ROLE = { admin: '管理者', leader: 'リーダー' };
   const REC = opts.recordings || null, AILOG = opts.aiLogs;
   const root = document.getElementById('app');
 
@@ -45,7 +46,7 @@
   /** 主担当の氏名（以前の形式の mainId は担当者の名前に読み替える） */
   const mainOf = (t) => (t ? String(t.main || (t.mainId ? uname(t.mainId) : '') || '').trim() : '');
   // ログインしている人の氏名（auth.js が 招待の表示名 → Googleアカウント名 → メールの@の前 の順で決める）
-  const ME = String(SES.name || '').trim() || (SES.owner ? '片桐' : String(SES.email || '').split('@')[0]) || '管理者';
+  const ME = String(SES.name || '').trim() || (SES.rootOwner ? MV.OWNER_NAME : String(SES.email || '').split('@')[0]) || '管理者';
   const p2 = (n) => String(n).padStart(2, '0');
   /** 編集日時（日付と時刻）。記入者の表示と編集履歴に使う */
   const nowTs = () => { const d = new Date(); return `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -560,7 +561,7 @@
     return `<header class="appbar"><div class="brand">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></div>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
 <label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
-<span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b>${SES.owner ? '<em>管理者</em>' : ''}</span></header>`;
+<span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
   }
   let SQ = ''; // 上の帯の検索（氏名・主担当）
   let SN = ''; // 左の一覧の検索（氏名）
@@ -1124,7 +1125,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
       const b = e.target.closest('[data-dla]'); if (!b) return;
       if (b.dataset.dla === 'close') return close();
       const ts = ppl().filter((t) => sel.has(t.id)); if (!ts.length) return;
-      modal(`${ts.length}名を削除しますか`, `<ul class="mdlist">${ts.map((t) => `<li>${esc(t.name)}</li>`).join('')}</ul><span class="mdn">管理者全員の画面から消えます。この画面からは元に戻せません。MV日報のデータは変わりません。</span>`, '削除する', () => { close(); tryRemote(); delPeople(ts); }, 1); // 開いている間に届いた相手の変更を取り込んでから消す
+      modal(`${ts.length}名を削除しますか`, `<ul class="mdlist">${ts.map((t) => `<li>${esc(t.name)}</li>`).join('')}</ul><span class="mdn">全員の画面から消えます。この画面からは元に戻せません。MV日報のデータは変わりません。</span>`, '削除する', () => { close(); tryRemote(); delPeople(ts); }, 1); // 開いている間に届いた相手の変更を取り込んでから消す
     });
   }
   function delPeople(ts) {
@@ -1419,7 +1420,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
   const dateOpts = (w, cur) => { const o = [['', '未設定']]; for (let i = 0; i < 21; i++) { const d = add(w, i); o.push([d, ymd(d)]); } if (cur && !o.some((x) => x[0] === cur)) o.splice(1, 0, [cur, ymd(cur)]); return o; };
   const dl = (label, body, cls) => `<div class="dl ${cls || ''}"><span class="dk">${label}</span>${body}</div>`;
   const roTxt = (v) => (v ? '<span class="ptx">' + esc(v) + '</span>' : '<span class="mut">未記入</span>');
-  /** 削除ボタン：管理者（片桐側）だけに出す。持ち越しのアクションプランは、管理者以外には削除できないことを小さく出す */
+  /** 削除ボタン：管理者だけに出す。持ち越しのアクションプランは、管理者以外には削除できないことを小さく出す */
   function delBtn(p, editable) {
     if (!editable || SES.owner) return '';
     return p.carry ? '<span class="mut sm delno">削除は管理者のみ</span>' : '';
@@ -1477,7 +1478,7 @@ ${sacc('admin', `管理メニュー（終了${SES.owner ? '・招待' : ''}）`,
     const body = ps.length ? ps.map((p) => resRow(p)).join('') : '<p class="empty-note">前週のアクションプランはありません。</p>';
     const vl = verifyList(t.id, w);
     const vsec = vl.length ? `<div class="vsec"><p class="vh">効果の検証が残っているアクションプラン<span class="mut sm">${vl.length}件　実行したあと、効果をまだ確かめていないアクションプランです</span></p>${vl.map((p) => resRow(p, { verify: 1 })).join('')}</div>` : '';
-    const lg = `<p class="lguide" id="lguide">先週の面談で決めたアクションプランが自動で並びます。○は動かした結果を事実1行、×はできなかった理由を事実1行で書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者（片桐側）のみできます。</p>`;
+    const lg = `<p class="lguide" id="lguide">先週の面談で決めたアクションプランが自動で並びます。○は動かした結果を事実1行、×はできなかった理由を事実1行で書き、続けるものは「翌週のアクションプランへ繰り越す」を押してください。何週続いているかは「継続2週目」のように出ます。削除は管理者のみできます。</p>`;
     return `<section class="sec" id="lastsec">${o.noHead ? '' : `<div class="sh"><h3>先週のアクションプラン<span>${md(pw)}の週に決めたアクションプラン　○・×で判定</span>${o.opt || ''}</h3>${cnt}</div>`}${selBar(ps, 'last')}${o.cmp ? '<div class="lbox">' : ''}<div class="rlist">${body}</div>${vsec}${o.cmp ? '</div>' : ''}${o.cmp ? cmp('lastg', t.id, 'この欄の使い方', '', lg) : lg}</section>`;
   }
   /* ---------- 記入者と編集履歴 ----------
@@ -2009,11 +2010,13 @@ ${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>'
 <div class="pad"><div class="kv wide"><span class="k">${mLabel(mo)}の月間目標（全員共通）</span><div class="v">${ie(`master.tgdef.${mo}`, { int: 1, label: '月間目標（全員共通）', cls: 'n boxed', ph: '-', r: 1 })}<span class="unit">件</span><small class="mut">この人の月間目標が空の人は、この値を使います</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>予定稼働日数<br>（月間）</span><span>基準値<br>（自動）</span><span>この人だけの<br>基準値</span><span>着地予測</span><span>今の区分</span></div>
 ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, w), as = autoStd(t.id, w), np = x.planned == null; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-t="int" value="${np ? '' : x.planned}" placeholder="-" aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="基準値（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの基準値">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（基準値・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
-<div class="opsec"><h2 class="oph">所属の箱・区分ラベル・主担当の選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、管理者全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}${optEd('main')}</div></div></div></section>`;
+<div class="opsec"><h2 class="oph">所属の箱・区分ラベル・主担当の選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}${optEd('main')}</div></div></div></section>`;
   }
 
   /* ---------- 招待メンバー（管理者だけ） ---------- */
-  const IV = { st: 'idle', list: [], email: '', name: '' };
+  const IV = { st: 'idle', list: [], email: '', name: '', role: 'leader' };
+  /** 失敗の知らせ。権限のエラーは、ルールの公開がまだのときと、開いている間に自分の権限が変わったときに起きる */
+  const invNg = (e, what) => (e && e.code === 'permission-denied' ? `${what}できませんでした。最新の firestore.rules が公開されているかと、自分の権限を確認してください` : `${what}できませんでした。通信を確認して、もう一度お試しください`);
   const OWNER = String(MV.OWNER_EMAIL || '').toLowerCase();
   function loadInvites() {
     IV.st = 'loading';
@@ -2036,17 +2039,23 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   function viewInvites() {
     if (IV.st === 'idle') loadInvites();
     const others = IV.list.filter((x) => x.email !== OWNER).sort((a, b) => (a.email < b.email ? -1 : 1));
-    const row = (x, own) => `<div class="ivr"><span class="ivn">${av(x.name || x.email)}<b>${x.name ? esc(x.name) : '<span class="mut">Googleアカウント名を使用</span>'}</b></span><span class="ive">${esc(x.email)}</span><span class="ivk">${own ? '<span class="tag own">管理者</span>' : '<span class="tag">招待済み</span>'}</span><span class="iva">${own ? '<span class="mut sm">外せません</span>' : `<button type="button" class="btn sec sm" data-a="invDel" data-em="${esc(x.email)}">招待を外す</button>`}</span></div>`;
-    const ownRow = row({ email: OWNER, name: (IV.list.find((x) => x.email === OWNER) || {}).name || (SES.owner ? ME : '片桐') }, true);
-    const list = IV.st === 'loading' || IV.st === 'idle' ? '<p class="empty-note">読み込んでいます</p>' : IV.st === 'err' ? '<p class="empty-note">招待メンバーを読み込めませんでした。<button type="button" class="lnk" data-a="invReload">もう一度読み込む</button></p>' : ownRow + (others.map((x) => row(x, false)).join('') || '<p class="empty-note">まだ誰も招待していません。下の欄から追加してください。</p>');
+    /** 最初の管理者と自分には、権限を変えるボタンも外すボタンも出さない */
+    const row = (x, fix) => {
+      const adm = x.role === 'admin', em = esc(x.email);
+      return `<div class="ivr" data-em="${em}"><span class="ivn">${av(x.name || x.email)}<b>${x.name ? esc(x.name) : '<span class="mut">Googleアカウント名を使用</span>'}</b></span><span class="ive">${em}</span><span class="ivk"><span class="tag${adm ? ' own' : ''}">${ROLE[x.role]}</span></span><span class="iva">${fix ? `<span class="mut sm">${fix}</span>` : `<button type="button" class="btn sec sm" data-a="invRole" data-em="${em}" data-v="${adm ? 'leader' : 'admin'}">${adm ? 'リーダーに変更' : '管理者に変更'}</button><button type="button" class="btn sec sm" data-a="invDel" data-em="${em}">招待を外す</button>`}</span></div>`;
+    };
+    const ownRow = row({ email: OWNER, role: 'admin', name: (IV.list.find((x) => x.email === OWNER) || {}).name || (SES.rootOwner ? ME : MV.OWNER_NAME || '') }, '外せません');
+    const list = IV.st === 'loading' || IV.st === 'idle' ? '<p class="empty-note">読み込んでいます</p>' : IV.st === 'err' ? '<p class="empty-note">招待メンバーを読み込めませんでした。<button type="button" class="lnk" data-a="invReload">もう一度読み込む</button></p>' : ownRow + (others.map((x) => row(x, x.email === SES.email ? '自分の権限は変えられません' : '')).join('') || '<p class="empty-note">まだ誰も招待していません。下の欄から追加してください。</p>');
     return `<section class="box page" id="invites"><header class="ph2"><h1>招待メンバー</h1><p class="mut sm">ここに登録したGoogleアカウントだけが、ログインしてこのアプリを使えます。登録していないアカウントでは、ログインしても中身は表示されません。</p></header>
 <div class="pad">
+<section class="ivs" id="roleinfo"><h3>権限は2種類です</h3><ul class="rlx"><li><b>リーダー</b>面談の記録、AI壁打ち、録音、人や箱の追加ができます。</li><li><b>管理者</b>リーダーの操作に加えて、メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べ、データの全消去ができます。</li></ul></section>
 <section class="ivs"><h3>共有するURL</h3><p class="mut sm">招待した人には、このURLを伝えてください。登録したメールアドレスのGoogleアカウントでログインすると使えます。</p>
 <div class="urlrow"><code id="appurl">${esc(MV.APP_URL || '')}</code><button type="button" class="btn sec sm" data-a="copyUrl">URLをコピー</button></div></section>
 <section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモ・記入者・主担当の名前として画面に出ます。</p><div class="ivl">${list}</div></section>
 <section class="ivs"><h3>招待を追加</h3><p class="mut sm">Googleアカウントのメールアドレスと、画面に出す氏名を入れてください。表示名を空けたときは、その人がログインしたときのGoogleアカウント名を使います。</p>
 <div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" maxlength="${LIM.mail}" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
 <label><span>表示名</span><input class="ie boxed" maxlength="${LIM.name}" data-iv="name" value="${esc(IV.name)}" placeholder="例：原" aria-label="表示名"></label>
+<label class="ivro"><span>権限</span><select class="ie boxed" data-iv="role" aria-label="権限"><option value="leader"${IV.role === 'admin' ? '' : ' selected'}>リーダー（面談の記録・AI壁打ち）</option><option value="admin"${IV.role === 'admin' ? ' selected' : ''}>管理者（メンバー管理・人の削除・壁打ち前比較も可）</option></select></label>
 <button type="button" class="btn" data-a="invAdd">招待に追加</button></div></section>
 <section class="ivs" id="datasec"><h3>データの管理</h3><p class="mut sm">${S.master.blank ? `今は実運用のデータです（${md(S.master.since)}の週から）。` : '今は試作の架空データです。実際の新人さんを登録して使い始めるときは、試作データを消して空から始めてください。'}</p>
 <div class="dbtns">${S.master.blank ? '' : '<button type="button" class="btn danger" data-a="blank">試作データをすべて消して空から始める</button>'}<button type="button" class="btn sec" data-a="reset">試作データに戻す</button></div></section>
@@ -2572,7 +2581,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       MV.nippo.openBig(t.name, mvCalc(t, w), monthOf(w), () => { const b = root.querySelector('.mvbig'); if (b) b.focus({ preventScroll: true }); setTimeout(tryRemote, 0); });
     },
     blank() {
-      if (ownerOnly()) modal('試作データをすべて消して空から始めますか', `架空の新人と、アクションプラン・記入・メモ・編集履歴・AI壁打ちの履歴・月間目標をすべて消します。${Store.cloud ? '管理者全員の画面が空になります。' : ''}招待メンバーはそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
+      if (ownerOnly()) modal('試作データをすべて消して空から始めますか', `架空の新人と、アクションプラン・記入・メモ・編集履歴・AI壁打ちの履歴・月間目標をすべて消します。${Store.cloud ? '全員の画面が空になります。' : ''}招待メンバーはそのまま残ります。消した内容は元に戻せません。`, '消して空から始める', () => A.doBlank(), 1);
     },
     doBlank() {
       if (!ownerOnly()) return;
@@ -2643,7 +2652,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     undo() { if (undoSnap) { restoreSnap(undoSnap); undoSnap = null; document.getElementById('toast')?.remove(); render(); } },
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
-    reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '管理者全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
+    reset() { if (ownerOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
     doReset() { if (!ownerOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); aiWipe(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); opts.signOut && opts.signOut(); },
@@ -2657,18 +2666,28 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       if (em.length > LIM.mail || nm.length > LIM.name) return bad(`メールアドレスは${LIM.mail}文字、表示名は${LIM.name}文字以内で入れてください`);
       if (em === OWNER) return bad('このアドレスは管理者です。招待しなくても使えます');
       if (IV.list.some((x) => x.email === em)) return bad('このアドレスはすでに招待しています');
-      INV.add({ email: em, name: nm }).then(() => {
+      const role = IV.role === 'admin' ? 'admin' : 'leader';
+      INV.add(em, nm, role).then(() => {
         // 表示名は主担当の候補として、全員で共有する
         if (nm && !(S.master.people || []).includes(nm)) { S.master.people = (S.master.people || []).concat(nm); save(); }
         if (nm && S.master.opts && !optsOf('main').includes(nm)) { S.master.opts.main = optsOf('main').concat(nm); save(); }
-        IV.email = ''; IV.name = ''; toast(`${nm || em}を招待に追加しました`); loadInvites(); render(); }, () => toast('招待を追加できませんでした。通信を確認して、もう一度お試しください'));
+        IV.email = ''; IV.name = ''; IV.role = 'leader'; toast(`${nm || em}を${ROLE[role]}として招待に追加しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '招待を追加')));
+    },
+    invRole(el) {
+      if (!INV || !ownerOnly()) return;
+      const em = el.dataset.em, to = el.dataset.v === 'admin' ? 'admin' : 'leader', x = IV.list.find((i) => i.email === em);
+      if (!x || em === OWNER || em === SES.email) return;
+      const who = x.name || em, can = to === 'admin' ? 'メンバーの招待と権限の変更、人の削除、データの全消去、壁打ち前の入力の見比べができるようになります。' : '面談の記録とAI壁打ちは続けて使えます。メンバーの管理、人の削除、壁打ち前の入力の見比べはできなくなります。';
+      modal(`${who}を${ROLE[to]}に変更しますか`, `${can}本人の画面は、開き直すと切り替わります。`, `${ROLE[to]}に変更する`, () => {
+        INV.setRole(em, to).then(() => { toast(`${who}を${ROLE[to]}に変更しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '権限を変更')));
+      });
     },
     invDel(el) {
       if (!INV || !ownerOnly()) return;
       const em = el.dataset.em, x = IV.list.find((i) => i.email === em) || { email: em };
-      if (em === OWNER) return;
+      if (em === OWNER || em === SES.email) return;
       modal(`${x.name || em}の招待を外しますか`, `${esc(em)} でログインしても、このアプリを使えなくなります。入力済みの記録は消えません。`, '招待を外す', () => {
-        INV.remove(em).then(() => { toast(`${x.name || em}の招待を外しました`); loadInvites(); render(); }, () => toast('招待を外せませんでした。通信を確認して、もう一度お試しください'));
+        INV.remove(em).then(() => { toast(`${x.name || em}の招待を外しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '招待を外すことが')));
       }, 1);
     },
   };
