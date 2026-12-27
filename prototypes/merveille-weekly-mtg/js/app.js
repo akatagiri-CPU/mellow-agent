@@ -1531,11 +1531,11 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
   /** メモの対象の欄。以前の「教育担当者の振り返り」へのメモは、課題・解決策のメモとして見せる */
   const blkOf = (c) => (c.block === 'refl' ? 'ana' : c.block || '');
   const cblkName = (k) => (CBLK.find((x) => x[0] === (k || '')) || CBLK[0])[1];
-  function comAside(t, w, mb) {
+  function comAside(t, w) {
     const all = comsOf(t.id, w), cf = S.ui.comF == null || S.ui.comF === 'refl' ? 'all' : S.ui.comF;
     const cs = cf === 'all' ? all : all.filter((c) => blkOf(c) === cf);
     const fsel = '<select class="ie boxed cmf" data-a2="comF" aria-label="メモを欄で絞り込む"><option value="all">すべて（' + all.length + '件）</option>' + CBLK.map(([k, l]) => { const n = all.filter((c) => blkOf(c) === k).length; return '<option value="' + k + '"' + (cf === k ? ' selected' : '') + '>' + l + '（' + n + '件）</option>'; }).join('') + '</select>';
-    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）${mb ? `　${md(w)}の週に残ります` : ''}</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
+    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
   const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
@@ -1658,7 +1658,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
    * 1か月分の数字・施策・翌週の結果を1画面で見返す。数字は既存のデータから自動で集計し、書き込みはしない（右のメモだけ書ける）。
    * 色は3系統だけ：ベース（白・グレー・紺）、要注意（赤）、順調・定着（黄緑）。途中と標準はグレー。
    * 週は日曜から土曜までで、その週の日曜がある月に入れる。月によって4週か5週になる */
-  let MB = {}; // 開いている月と週の詳細 { tid, mo, w }。画面を移ると一覧に戻る
+  let MB = {}; // 開いている月と週の詳細 { tid, mo, w } と、一言の入力枠 { note }。画面を移ると一覧に戻る
   const MBMIN = 0.8; // 基準の80%未満を要注意（赤）にする。目標未達ペースのラベルと同じ線
   const rt = (a, b) => (num(a) && num(b) && b > 0 ? a / b : null), pc2 = (v) => (num(v) ? (v * 100).toFixed(2) + '%' : '-');
   const sg2 = (v) => { const n = Math.round(v * 100) / 100; return (n > 0 ? '+' : n < 0 ? '-' : '±') + Math.abs(n).toFixed(2); };
@@ -1765,6 +1765,8 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const res = ps.length ? `<ol class="mbl">${ps.map((p, i) => { const q = resOf(p), v = q && q.v, f = factOf(q); return `<li><i>${i + 1}</i><div><b class="mox ${v || 'none'}">${{ done: '○', no: '×', partial: '△' }[v] || '未判定'}</b> ${q ? (blankV(f) ? `<span class="mut">${v === 'done' ? '結果' : '理由'}は未記入</span>` : esc(f)) : `<span class="mut">${w === CUR ? '翌週の面談で判定' : ''}</span>`}</div></li>`; }).join('')}</ol>` : '<p class="mut">-</p>';
     return `<tr data-w="${w}"><td data-l="週と実績"><p class="mbw">${wkL(w)}</p><p class="mut">${md(w)}から${md(add(w, 6))}</p>${chip}<p class="mbn2">${nums2}</p></td><td data-l="課題と打った施策">${blankV(gap) ? '' : `<p><span class="mbk2">課題</span>${esc(gap)}</p>`}${blankV(pre.plan) ? '' : `<p><span class="mbk2">解決策</span>${esc(pre.plan)}</p>`}${plan}</td><td data-l="翌週の実行結果と事実">${res}</td><td data-l="数字への効き目">${mbEffect(t, x)}</td><td data-l="詳細・メモ">${open}${cnt}</td></tr>`;
   }
+  /** 「一言残す」を押したときだけ、ボタンのすぐ下に重ねて開く入力枠。上の帯の週のメモとして残る（保存のしかたは今週の面談のメモと同じ） */
+  const mbNoteBox = (t, w) => `<div class="mbnote" id="mbnote" role="dialog" aria-labelledby="mbnoteh"><div class="mbnh"><h4 id="mbnoteh">${wkL(w)}のメモに残します</h4><button type="button" class="lnk" data-a="mbNoteX">閉じる</button></div>${comForm(t)}</div>`;
   function mbBoard(t, w, mo) {
     const ms = mbMonths(t), ys = [...new Set(ms.map((m) => m.slice(0, 4)))], y = mo.slice(0, 4), std0 = S.master.blank && S.master.since ? DS.weekStart(S.master.since) : '', o = moTot(t, mo);
     const list = mbWeeks(t, mo).reverse().map((x) => { const blank = !filled(t.id, x), pre = !!std0 && x < std0 && blank; return { w: x, act: wkAct(t, x), blank, pre, due: !pre && (x < CUR || !blank || mtgOf(x) <= TODAY) }; });
@@ -1772,8 +1774,8 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const due = list.filter((x) => x.due), nOk = due.filter((x) => !x.blank).length, nNo = due.length - nOk, st = stages(t, mo, o), can = canEd(t.id) && !endOf(t.id), mn = mainOf(t);
     const pills = ms.filter((m) => m.startsWith(y)).map((m) => `<button type="button" data-a="mbMo" data-v="${m}"${m === mo ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${mLabel(m)}</button>`).join('');
     const cards = st.map((s) => `<div class="mst ${s.c}"><p>${s.i + 1}. ${s.name}</p><b>${!num(s.v) ? '-' : s.i ? (s.v * 100).toFixed(2) + '<small>%</small>' : int(s.v) + '<small>件/日</small>'}</b><em>${s.few ? '件数が少ない' : stName(s.c)}</em><small>${num(s.base) ? `${s.by} ${stTxt(s.i, s.base)}` : '比べる実績なし'}</small></div>`).join('');
-    return `<div class="mb${endOf(t.id) ? ' nomemo' : ''}" id="mboard"><header class="mbh"><h2>管理者向け 月間レビューボード</h2><div class="mbm" role="group" aria-label="月を選ぶ">${pills}</div><p class="mbs"><span>記入済み <b class="${due.length && nOk === due.length ? 'c-g' : ''}">${nOk}/${due.length}週</b></span><span>未記入 <b class="${nNo ? 'c-r' : ''}">${nNo}週</b></span><label>年 <select data-a2="mbYear" aria-label="年を選ぶ">${ys.map((v) => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></label></p></header>
-<section class="mbsum"><div class="mbt"><h3>管理者向け 10秒サマリー（自動集計）</h3>${can ? `<button type="button" class="btn sm" data-a="mbNote"><span>リーダー（<span class="mn">${esc(mn || '主担当は未設定')}</span>）へ一言残す</span></button>` : ''}</div><div class="mbxs">${mbSummary(t, o, st, list, mo)}</div></section>${endOf(t.id) ? '' : comAside(t, w, 1)}
+    return `<div class="mb" id="mboard"><header class="mbh"><h2>管理者向け 月間レビューボード</h2><div class="mbm" role="group" aria-label="月を選ぶ">${pills}</div><p class="mbs"><span>記入済み <b class="${due.length && nOk === due.length ? 'c-g' : ''}">${nOk}/${due.length}週</b></span><span>未記入 <b class="${nNo ? 'c-r' : ''}">${nNo}週</b></span><label>年 <select data-a2="mbYear" aria-label="年を選ぶ">${ys.map((v) => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></label></p></header>
+<section class="mbsum"><div class="mbt"><h3>管理者向け 10秒サマリー（自動集計）</h3>${can ? `<button type="button" class="btn sm" data-a="mbNote" aria-expanded="${!!MB.note}" aria-controls="mbnote"><span>リーダー（<span class="mn">${esc(mn || '主担当は未設定')}</span>）へ一言残す</span></button>${MB.note ? mbNoteBox(t, w) : ''}` : ''}</div><div class="mbxs">${mbSummary(t, o, st, list, mo)}</div></section>
 <div class="mbmid"><section class="mbst"><div class="mbt"><h3>営業4工程の現在地（月間累計）</h3></div><div class="msts">${cards}</div><p class="mut sm">定着は平均の1.1倍以上、詰まりは0.9倍未満です。${o.asOf && o.has ? `${md(o.asOf)}までの実績` : 'MV日報の実績がまだありません'}</p></section>
 <section class="mbch"><div class="mbt"><h3>週ごとの生産性推移</h3></div>${list.length ? mbChart(list, o.std) : '<p class="empty-note">この月の週はまだありません。</p>'}<p class="mut sm">その週の獲得 ÷ その週の稼働日数。赤は基準の80%未満です</p></section></div>
 <section class="mbtb"><div class="mbt"><h3>週ごとの施策と結果のつながり（${mLabel(mo)}・全${list.length}週）</h3><span class="mut sm">新しい週が上です。月をまたぐ週は、日曜がある月に出します</span></div>${list.length ? `<table><thead><tr>${['週と実績', '課題と打った施策', '翌週の実行結果と事実', '数字への効き目', '詳細・メモ'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${list.map((x) => mbRow(t, x)).join('')}</tbody></table>` : '<p class="empty-note">この月の記録はまだありません。</p>'}</section></div>`;
@@ -2545,19 +2547,25 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       // 絞り込み中で、書いたメモが隠れるときは「すべて」に戻す
       if (S.ui.comF != null && S.ui.comF !== 'all' && S.ui.comF !== blk) S.ui.comF = 'all';
       S.ui.draft[k] = ''; touch(tid, S.ui.week);
-      COMPEND = Date.now();
+      COMPEND = Date.now(); const nb = MB.note; delete MB.note;
       clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush();
       render();
       const cml = root.querySelector('.cm .cml'), ci = root.querySelector('.cm [data-cid="' + id + '"]');
       if (cml) cml.scrollTop = cml.scrollHeight;
       if (ci) { ci.classList.add('newc'); if (!cml) ci.scrollIntoView({ block: 'nearest' }); setTimeout(() => ci.classList.remove('newc'), 2400); }
-      toast('メモを書き込みました');
+      if (nb) { const b = root.querySelector('[data-a="mbNote"]'); if (b) b.focus({ preventScroll: true }); }
+      toast(nb ? `${wkL(S.ui.week)}のメモに書き込みました` : 'メモを書き込みました');
     },
     mbMo(el) { MB = { tid: vtid, mo: el.dataset.v }; render(); const b = root.querySelector('.mbm .on'); if (b) b.focus({ preventScroll: true }); },
     mbOpen(el) { MB = { tid: vtid, mo: root.querySelector('.mbm .on')?.dataset.v, w: el.dataset.w }; render(); const b = root.querySelector('[data-a="mbBack"]'); if (b) b.focus({ preventScroll: true }); },
     mbBack() { const w = MB.w; delete MB.w; render(); const b = root.querySelector(`[data-a="mbOpen"][data-w="${w}"]`); if (b) { b.scrollIntoView({ block: 'center' }); b.focus({ preventScroll: true }); } },
     mbEdit(el) { if (!WEEKS.includes(el.dataset.w)) return; S.ui.week = el.dataset.w; save(); nav('box', vtid, 'now'); render(); },
-    mbNote() { const e = document.getElementById(pidOf(`ui.draft.aside_${vtid}`)); if (e) { e.scrollIntoView({ block: 'center' }); e.focus({ preventScroll: true }); } },
+    mbNote() {
+      if (MB.note) { A.mbNoteX(); return; }
+      MB.note = true; render();
+      const e = document.getElementById(pidOf(`ui.draft.aside_${vtid}`)); if (e) { e.focus({ preventScroll: true }); e.setSelectionRange(e.value.length, e.value.length); e.closest('.mbnote').scrollIntoView({ block: 'nearest' }); }
+    },
+    mbNoteX() { delete MB.note; render(); const b = root.querySelector('[data-a="mbNote"]'); if (b) b.focus({ preventScroll: true }); },
     range(el) { S.ui.range = el.dataset.v; save(); render(); },
     setCls(el) {
       const tid = el.dataset.tid, v = el.dataset.v;
@@ -2791,6 +2799,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if (el.dataset && el.dataset.a2 === 'comF') { S.ui.comF = el.value; save(); render(); return; }
     if (el.dataset && el.dataset.a2 === 'recDept') { S.ui.recDept = el.value; save(); refreshRec(); }
   });
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && MB.note && e.target.closest('.mbsum')) A.mbNoteX(); });
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id && e.target.closest('.cw.aside')) { e.preventDefault(); const b = e.target.closest('.cw.aside').querySelector('[data-a="addCom"]'); onEdit(e.target); e.target.blur(); if (b) A.addCom(b); } });
   root.addEventListener('pointerdown', (e) => {
     const h = e.target.closest && e.target.closest('[data-msplit]'); if (!h) return;
