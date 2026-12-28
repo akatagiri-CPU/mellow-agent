@@ -1177,7 +1177,7 @@ async function board(b, width) {
   const nb = '[data-a="mbNote"]', draft = '#mbnote textarea', coms = () => pg.evaluate(() => Object.values(window.MV.app.state().com).length), c0 = await coms();
   await pg.click(nb); await H.w(200);
   const pop = await pg.evaluate(() => { const r = document.querySelector('#mbnote').getBoundingClientRect(), b = document.querySelector('[data-a="mbNote"]').getBoundingClientRect(); return { below: r.top >= b.bottom - 1 && r.top - b.bottom < 20, inn: r.left >= 0 && r.right <= innerWidth, top: r.top >= 0 && r.bottom <= innerHeight }; }), l1 = await lay();
-  ok('「リーダー（原）へ一言残す」を押すと、すぐ下に入力枠が重なって開き、そのまま書ける。ほかの表示は動かない', (await t(nb)) === 'リーダー（原）へ一言残す' && (await t('#mbnote h4')) === '12/13(日)の週のメモに残します' && pop.below && pop.inn && pop.top && Math.abs(l1.h - l0.h) < 1 && await pg.evaluate(() => document.activeElement.matches('#mbnote textarea')));
+  ok('「リーダーへフィードバック」を押すと、すぐ下に入力枠が重なって開き、そのまま書ける。ほかの表示は動かない', (await t(nb)) === 'リーダーへフィードバック' && (await pg.getAttribute('#mbnote', 'aria-label')) === 'リーダーへフィードバック' && (await t('#mbnote h4')) === '12/13(日)の週のメモに残します' && pop.below && pop.inn && pop.top && Math.abs(l1.h - l0.h) < 1 && await pg.evaluate(() => document.activeElement.matches('#mbnote textarea')));
   if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/mbn_${width}.png` });
   await pg.click('#mbnote [data-a="addCom"]'); await H.w(200);
   ok('空のままでは書き込まず、枠も開いたまま', (await coms()) === c0 && (await n('#mbnote')) === 1);
@@ -1196,6 +1196,10 @@ async function board(b, width) {
   ok('今週の面談の右のメモ欄はそのままで、書いた一言も読める', (await n('.now > #memo')) === 1 && (await n('#memo textarea')) === 1 && (await t('#memo')).includes('契約率の場面を確認してください') && (await t('#memo')).includes('二件目の一言'));
   await H.go('#p/t04/past'); ok('画面を移って戻ると、枠は閉じている', (await n('#mbnote')) === 0);
   if (!mobile) { await pg.reload(); await H.w(400); ok('再読み込みしても、書いた一言は残る', (await coms()) === c0 + 2); }
+  // 主担当がほかの人でも、未設定でも、ボタンの言葉は同じ
+  const lb = [];
+  for (const v of ["'河村'", "''", 'null']) { await put(`const E = s.master.edits; if (${v} == null) { if (s.tmpE) E.t04 = s.tmpE; else delete E.t04; delete s.tmpE; } else { if (!('tmpE' in s)) s.tmpE = E.t04 || null; E.t04 = Object.assign({}, E.t04, { main: ${v} }); }`); await H.go('#p/t04/past'); lb.push([await t(nb), (await t('.box')).includes('主担当 河村'), (await t('.box')).includes('主担当 原')].join('/')); }
+  ok(`主担当がほかの人でも未設定でも「リーダーへフィードバック」（${lb.join('、')}）`, lb.join() === 'リーダーへフィードバック/true/false,リーダーへフィードバック/false/false,リーダーへフィードバック/false/true');
   // 週の詳細
   await pg.click('[data-a="mbOpen"][data-w="2026-12-06"]'); await H.w(300); const d = await t('#mbdetail');
   ok('詳細：当時の課題・アクションプラン・AI壁打ち・メモが読め、編集はできない', d.startsWith('月間一覧へ戻る') && ['12/6の週', 'この週の課題・解決策', 'この週のアクションプランと結果', 'この週のAI壁打ち', 'この週の壁打ちはありません。', 'この週のメモ', '聞くことを先に決めておくだけで'].every((x) => d.includes(x)) && (await n('#mbdetail [contenteditable], #mbdetail input, #mbdetail textarea')) === 0);
