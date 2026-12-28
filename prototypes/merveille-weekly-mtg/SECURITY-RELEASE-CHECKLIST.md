@@ -43,7 +43,9 @@
 
 - [ ] [Render](https://dashboard.render.com/) で週次面談のサイトを開き、「Headers」を開く
 - [ ] `render-headers.yaml` にある5つを、path・name・value のとおりに登録する
-- [ ] Google でのログイン、メールでのログイン、録音の再生を確かめる
+- [ ] `Content-Security-Policy` の `frame-src` に `'self'` が入っていることを確かめる（無いと、公開URLでのGoogleログインが止まる）
+- [ ] 「Redirects/Rewrites」に、`/__/*` を `https://merveille-weekly-mtg.firebaseapp.com/__/*` へ渡す Rewrite があることを確かめる（消さない）
+- [ ] Google でのログイン（PCと携帯）、メールでのログイン、録音の再生を確かめる
 - [ ] どれかが止まったときは、`Content-Security-Policy` だけを消す
 
 ## 6. 試作データを消して、本番のURLを確かめる

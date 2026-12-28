@@ -5,9 +5,13 @@
  */
 (function () {
   const MV = (window.MV = window.MV || {});
+  // 公開URLでは、ログインの受け渡し（/__/auth/）も同じドメインで行う。別のドメインだと、iPhoneなどが保存を制限してログインが止まる。
+  // Render の Rewrite（/__/* を firebaseapp.com へ渡す設定）が前提。ほかのホストでは firebaseapp.com を使う
+  const PUBLIC_HOST = 'merveille-weekly-mtg.onrender.com';
+  const samePlace = typeof location !== 'undefined' && location.hostname === PUBLIC_HOST;
   MV.firebaseConfig = {
     apiKey: 'AIzaSyBdV0yxdhh1AQN-bmpPLoQSOkiRHyYYJUQ',
-    authDomain: 'merveille-weekly-mtg.firebaseapp.com',
+    authDomain: samePlace ? PUBLIC_HOST : 'merveille-weekly-mtg.firebaseapp.com',
     projectId: 'merveille-weekly-mtg',
     storageBucket: 'merveille-weekly-mtg.firebasestorage.app',
     messagingSenderId: '1096195615855',

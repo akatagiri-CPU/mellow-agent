@@ -61,8 +61,8 @@
   /** iPhone・iPad かどうか。iPadのSafariはMacと名乗るので、指で触れる画面かどうかで見分ける */
   const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1);
   const storeOk = () => { try { const k = '__mvt'; sessionStorage.setItem(k, '1'); sessionStorage.removeItem(k); return true; } catch (e) { return false; } };
-  /** ページを移動するログインが英語のエラー画面で止まる環境。移動先は別のドメインなので、保存を制限するブラウザでは戻ってこられない */
-  const noRedirect = () => isIos() || inApp() || !storeOk();
+  /** 携帯・タブレットかどうか。窓（ポップアップ）を使わず、ページを移動してログインする */
+  const isMobile = () => isIos() || /Android|Mobi/i.test(navigator.userAgent || '');
   const GUIDE = () => (isIos() ? '右下のSafariマークから通常のSafariで開き直すか、' : 'ChromeやSafariなど通常のブラウザで開き直すか、') + '下の『メールでログイン（パスワード不要）』をお使いください';
   /** Googleログインが開けないときは、案内を出してメールの入力欄へ進んでもらう */
   function guideMail() {
@@ -72,7 +72,7 @@
     m.focus({ preventScroll: true });
     g.scrollIntoView({ block: 'center' });
   }
-  const MAILK = 'merveille-weekly-mtg:mail', LASTK = 'merveille-weekly-mtg:last', PICKK = 'merveille-weekly-mtg:pick';
+  const MAILK = 'merveille-weekly-mtg:mail', LASTK = 'merveille-weekly-mtg:last', PICKK = 'merveille-weekly-mtg:pick', GOK = 'merveille-weekly-mtg:go';
   /** ブラウザの保存が使えないときも、ログインは続けられるようにする */
   const keep = (st, k, v) => { try { const s = window[st]; if (v === undefined) return s.getItem(k) || ''; if (v) s.setItem(k, v); else s.removeItem(k); } catch (e) { /* 保存できなくても続ける */ } return ''; };
   const mailOk = (v) => v.length <= 254 && /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(v);
@@ -90,12 +90,12 @@
     document.getElementById('pick').addEventListener('click', () => login(true));
     document.getElementById('mailf').addEventListener('submit', (e) => { e.preventDefault(); sendMail(e.target.querySelector('button')); });
   }
-  /** Googleログインの準備ができるまでは、ボタンを押せないようにする（準備の前に押すと、iPhoneではログインの窓を開けない） */
-  function gate() {
+  /** Googleログインの準備ができるまでは、ボタンを押せないようにする（準備の前に押すと、ログインの窓がふさがれることがある） */
+  function gate(going) {
     const a = document.getElementById('login'), b = document.getElementById('pick');
     if (!a || !b) return;
-    a.disabled = b.disabled = !ready;
-    a.textContent = ready ? 'Googleアカウントでログイン' : '準備しています';
+    a.disabled = b.disabled = !ready || !!going;
+    a.textContent = going ? 'Googleの画面へ移動しています' : ready ? 'Googleアカウントでログイン' : '準備しています';
   }
   const setReady = () => { if (!ready) { ready = true; gate(); } };
   function showWait(text) { card(`<p class="lead wait">${esc(text)}</p>`); }
@@ -136,7 +136,15 @@
   // ready：Googleログインのボタンを押せるか。Firebaseの準備が終わったときと、読み込めずに理由を伝えるときに true
   let fb = null, sdk = null, ready = false, started = false, linking = false, linkNg = '';
   function startCloud() {
-    if (location.search.includes('oobCode=')) showWait('ログインを確認しています'); else showLogin('');
+    // back：Googleの画面から戻ってきたところ。確認が終わるまではログインのボタンを出さない
+    const byMail = location.search.includes('oobCode='), back = !byMail && !!keep('sessionStorage', GOK);
+    keep('sessionStorage', GOK, '');
+    if (byMail || back) showWait('ログインを確認しています'); else showLogin('');
+    // 「戻る」で前の画面のまま表示されたときに、ボタンを押せる状態へ戻す
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { keep('sessionStorage', GOK, ''); gate(); } });
+    // 戻ってきたあとに確認が進まないときは、待たせ続けずログイン画面を出す
+    const late = back ? new Promise((r) => setTimeout(() => r({ code: 'mv/not-done' }), 15000)) : null;
+    if (late) late.then(() => { if (!fb) { ready = true; showLogin(SDKNG); } });
     const B = MV.FIREBASE_SDK;
     sdk = Promise.all([import(B + 'firebase-app.js'), import(B + 'firebase-auth.js'), import(B + 'firebase-firestore.js')]).then(([ap, au, fs]) => {
       const app = ap.initializeApp(MV.firebaseConfig);
@@ -147,22 +155,35 @@
       fb.auth.languageCode = 'ja';
       linking = fb.au.isSignInWithEmailLink(fb.auth, location.href);
       if (linking) openMailLink(location.href);
-      fb.au.getRedirectResult(fb.auth).catch((e) => showLogin(authMsg(e)));
+      // ページを移動するログインの結果。成功は onAuthStateChanged に届くので、ここでは入れなかった理由だけを受け取る
+      let user = null, told = false;
+      const got = fb.au.getRedirectResult(fb.auth).then((r) => (r || !back ? null : { code: 'mv/not-done' }), (e) => e || {});
+      const result = late ? Promise.race([got, late]) : got;
+      result.then((e) => { if (e && !user && !started && !linking) { told = true; loginNg(e); } });
       // 最初の知らせは、ログインの窓を開くための部品まで読み終えたあとに届く。届かないときも、少し待って押せるようにする
       setTimeout(setReady, 5000);
       fb.au.onAuthStateChanged(fb.auth, (u) => {
         setReady();
+        user = u;
         if (linking) return; // メールのリンクの確認が終わるまで、前のログインや未ログインの画面を出さない
         if (u) onUser(u);
         else if (started) location.reload(); // ログアウトしたら画面の中身を残さない
-        else showLogin(linkNg); // リンクで入れなかった理由は、ログイン画面に出したままにする
+        else result.then(() => { if (user) return; if (told) told = false; else showLogin(linkNg); }); // リンクで入れなかった理由は、ログイン画面に出したままにする
       });
     }).catch(() => { ready = true; showLogin(SDKNG); });
   }
+  /** Googleの画面から戻ったのに入れなかったとき：理由と、メールでログインする案内を出す */
+  function loginNg(e) {
+    ready = true;
+    showLogin(authMsg(e));
+    if (!STOPPED.includes(e.code)) guideMail();
+  }
+  const STOPPED = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled', 'auth/redirect-cancelled-by-user'];
   const SDKNG = 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。';
   const authMsg = (e) => {
     const c = (e && e.code) || '';
-    if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return 'ログインを中止しました。もう一度お試しください。';
+    if (STOPPED.includes(c)) return 'ログインを中止しました。もう一度お試しください。';
+    if (c === 'mv/not-done') return 'ログインが完了しませんでした。もう一度お試しください。';
     if (c === 'auth/network-request-failed') return '通信できませんでした。通信状況を確認して、もう一度お試しください。';
     if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests') return '送信できる回数の上限に達しました。時間をおくか、Googleアカウントでログインしてください。';
     if (c === 'auth/operation-not-allowed') return 'メールでのログインは、まだ使えません。Googleアカウントでログインするか、管理者に連絡してください。';
@@ -182,16 +203,26 @@
     const last = keep('localStorage', LASTK);
     if (pick) p.setCustomParameters({ prompt: 'select_account' });
     else if (last) p.setCustomParameters({ login_hint: last });
-    // 押した操作の中で、そのまま窓を開く。間に .then() などを挟むと、iPhoneでは押した操作とみなされず窓がふさがれる
+    // 移動するログインは、このブラウザに控えを残せないと戻ってこられない
+    if (!storeOk() && isMobile()) { guideMail(); return; }
+    if (isMobile()) { goGoogle(p); return; }
+    // 押した操作の中で、そのまま窓を開く。間に .then() などを挟むと、押した操作とみなされず窓がふさがれることがある
     fb.au.signInWithPopup(fb.auth, p).catch((e) => {
       const c = (e && e.code) || '';
       if (NOPOP.includes(c)) {
-        if (noRedirect()) { guideMail(); return; }
+        if (!storeOk()) { guideMail(); return; }
         // それ以外のブラウザでは、ページを移動するログインに切り替える
-        if (c !== 'auth/web-storage-unsupported') return fb.au.signInWithRedirect(fb.auth, p);
+        if (c !== 'auth/web-storage-unsupported') return goGoogle(p);
       }
       throw e;
     }).catch((e) => say(authMsg(e)));
+  }
+  /** ページを移動するログイン。戻ってきたことが分かるように印を残し、移動できなかったときは印を消して理由を出す */
+  function goGoogle(p) {
+    keep('sessionStorage', GOK, '1');
+    gate(true);
+    setTimeout(() => gate(), 8000); // 移動を途中で取り消したときも、もう一度押せるようにする
+    return fb.au.signInWithRedirect(fb.auth, p).then(() => gate()).catch((e) => { keep('sessionStorage', GOK, ''); loginNg(e || {}); });
   }
   /** ログインの窓を開けない、または窓との受け渡しに使う保存がブラウザに制限されている */
   const NOPOP = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/operation-not-supported-in-environment', 'auth/web-storage-unsupported'];

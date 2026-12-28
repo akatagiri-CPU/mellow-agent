@@ -19,18 +19,20 @@ const CASES = [
   ['Androidのアプリ内の画面', AND + '; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36', true],
 ];
 /* ---------- 携帯のGoogleログイン ----------
- * 押した操作の中でそのまま窓を開くこと、窓を開けない環境ではページを移動せずメールの欄へ案内すること。
- * window.__block に入れたエラーで窓を開けない状態を、window.__popup と __redirect で呼び出しの回数を表す。 */
+ * 携帯・タブレットは窓を使わずページを移動し、PCは押した操作の中でそのまま窓を開くこと。戻ってきたあとに入れなくても、日本語で案内すること。
+ * window.__block に入れたエラーで窓を開けない状態を、window.__popup と __redirect で呼び出しの回数を表す。
+ * window.__back は、Googleの画面から戻ったときの結果（user は成功、hang は返事なし、ほかはエラー）を表す。 */
 const FAKE = {
   'firebase-app.js': 'export const initializeApp = () => ({});',
   'firebase-auth.js': `const ls = []; const ng = (c) => Object.assign(new Error(c), { code: 'auth/' + c });
-export const getAuth = () => ({}), isSignInWithEmailLink = () => false, getRedirectResult = () => Promise.resolve(null);
+export const getAuth = () => ({}), isSignInWithEmailLink = () => false, getRedirectResult = () => { const b = window.__back; return !b ? Promise.resolve(null) : b === 'user' ? Promise.resolve({ user: U }) : b === 'hang' ? new Promise(() => {}) : Promise.reject(ng(b)); };
+const U = { email: 'a@example.com', emailVerified: true };
 export class GoogleAuthProvider { setCustomParameters(p) { window.__param = p; } }
-export const onAuthStateChanged = (a, f) => { ls.push(f); if (!window.__late) setTimeout(() => f(null), 0); };
+export const onAuthStateChanged = (a, f) => { ls.push(f); if (!window.__late) setTimeout(() => f(window.__back === 'user' ? U : null), 0); };
 export async function sendSignInLinkToEmail(a, m) { window.__mail = m; }
-export async function signInWithPopup() { window.__popup = (window.__popup || 0) + 1; if (window.__block) throw ng(window.__block); const u = { email: 'a@example.com', emailVerified: true }; ls.forEach((f) => f(u)); return { user: u }; }
-export async function signInWithRedirect() { window.__redirect = (window.__redirect || 0) + 1; }
-export async function signOut() {}`,
+export async function signInWithPopup() { window.__popup = (window.__popup || 0) + 1; if (window.__block) throw ng(window.__block); ls.forEach((f) => f(U)); return { user: U }; }
+export async function signInWithRedirect() { window.__redirect = (window.__redirect || 0) + 1; if (window.__rng) throw ng(window.__rng); return new Promise(() => {}); }
+export async function signOut() { window.__back = ''; ls.forEach((f) => f(null)); }`,
   'firebase-firestore.js': `export const getFirestore = () => ({}), doc = () => ({}); export async function getDoc() { throw Object.assign(new Error('x'), { code: 'permission-denied' }); }`,
 };
 async function phoneLogin(b, base) {
@@ -47,17 +49,17 @@ async function phoneLogin(b, base) {
   };
   const ready = (pg, timeout = 5000) => pg.waitForFunction(() => { const x = document.getElementById('login'); return x && !x.disabled; }, null, { timeout });
   const calls = (pg) => pg.evaluate(() => [window.__popup || 0, window.__redirect || 0].join());
-  const press = (pg, id) => pg.evaluate((x) => { document.getElementById(x).click(); return window.__popup || 0; }, id);
+  const press = (pg, id) => pg.evaluate((x) => { document.getElementById(x).click(); return [window.__popup || 0, window.__redirect || 0].join(); }, id);
   const bt = (pg) => pg.evaluate(() => ['login', 'pick'].map((x) => document.getElementById(x)).map((e) => [e.disabled, e.textContent].join()).join('|'));
   const WAIT = 'true,準備しています|true,別のGoogleアカウントを選ぶ', DONE = 'false,Googleアカウントでログイン|false,別のGoogleアカウントを選ぶ';
   {
     let go; const gate = new Promise((r) => { go = r; });
-    const { ctx, pg } = await boot({ ua: SAF }, (c) => c.route(/firebase-auth\.js/, async (rt) => { await gate; await rt.fallback(); }));
+    const { ctx, pg } = await boot({ w: 1280 }, (c) => c.route(/firebase-auth\.js/, async (rt) => { await gate; await rt.fallback(); }));
     await pg.waitForTimeout(300);
     const b0 = await bt(pg), n0 = await press(pg, 'login'), m0 = await pg.locator('#mail').isEnabled(); go(); await ready(pg);
-    ok('準備が終わるまでは「準備しています」と出て押せず、終わると押せるようになる', b0 === WAIT && n0 === 0 && (await bt(pg)) === DONE);
+    ok('準備が終わるまでは「準備しています」と出て押せず、終わると押せるようになる', b0 === WAIT && n0 === '0,0' && (await bt(pg)) === DONE);
     ok('準備を待っている間も、メールの欄は使える', m0);
-    ok('ボタンを押した操作の中で、間を置かずにログインの窓を開く（signInWithPopup を同期で呼ぶ）', (await press(pg, 'login')) === 1);
+    ok('PC：ボタンを押した操作の中で、間を置かずにログインの窓を開く（signInWithPopup を同期で呼ぶ）', (await press(pg, 'login')) === '1,0');
     await pg.waitForTimeout(300); ok('そのまま招待の確認へ進み、ページを移動するログインは使わない', (await pg.innerText('body')).includes('このアカウントは招待されていません') && (await calls(pg)) === '1,0');
     await ctx.close();
   }
@@ -66,35 +68,73 @@ async function phoneLogin(b, base) {
     ok('ログイン状態の知らせが届かなくても、少し待つと押せるようになる', b0 === WAIT && (await bt(pg)) === DONE); await ctx.close();
   }
   {
-    const { ctx, pg } = await boot({ ua: SAF }); await ready(pg);
-    ok('「別のGoogleアカウントを選ぶ」も、その場で窓を開いて選ぶ画面を出す', (await press(pg, 'pick')) === 1 && (await pg.evaluate(() => window.__param.prompt)) === 'select_account'); await ctx.close();
-    const x = await boot({ ua: SAF }); await ready(x.pg); await x.pg.evaluate(() => { window.__block = 'popup-closed-by-user'; }); await x.pg.click('#login'); await x.pg.waitForTimeout(150);
-    ok('窓を閉じただけのときは、中止の知らせだけで案内は出さない', (await x.pg.innerText('#amsg')).includes('ログインを中止しました') && !(await x.pg.locator('#aguide').isVisible()) && (await calls(x.pg)) === '1,0'); await x.ctx.close();
+    const { ctx, pg } = await boot({ w: 1280 }); await ready(pg);
+    ok('PC：「別のGoogleアカウントを選ぶ」も、その場で窓を開いて選ぶ画面を出す', (await press(pg, 'pick')) === '1,0' && (await pg.evaluate(() => window.__param.prompt)) === 'select_account'); await ctx.close();
+    const x = await boot({ w: 1280 }); await ready(x.pg); await x.pg.evaluate(() => { window.__block = 'popup-closed-by-user'; }); await x.pg.click('#login'); await x.pg.waitForTimeout(150);
+    ok('PC：窓を閉じただけのときは、中止の知らせだけで案内は出さない', (await x.pg.innerText('#amsg')).includes('ログインを中止しました') && !(await x.pg.locator('#aguide').isVisible()) && (await calls(x.pg)) === '1,0'); await x.ctx.close();
+    const y = await boot({ w: 1280 }); await ready(y.pg); await y.pg.evaluate(() => { window.__block = 'popup-blocked'; }); await y.pg.click('#login'); await y.pg.waitForTimeout(150);
+    ok('PC：窓がふさがれたら、これまでどおりページを移動するログインに切り替える', (await calls(y.pg)) === '1,1'); await y.ctx.close();
   }
+  const GO = 'merveille-weekly-mtg:go', IPAD = (c) => c.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }));
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
   const noStore = (c) => c.addInitScript(() => { const f = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (this === window.sessionStorage) throw new Error('denied'); return f.call(this, k, v); }; });
-  for (const [nm, o, text, code, before] of [
-    ['iPhoneのSafariの画面（アプリ内から開いたものを含む）', { ua: SAF }, IT],
-    ['iPhoneのSafari（保存が使えないと返ったとき）', { ua: SAF }, IT, 'web-storage-unsupported'],
-    ['iPhoneのアプリ内の画面（窓に対応していないと返ったとき）', { ua: IOS + ' Mobile/15E148' }, IT, 'operation-not-supported-in-this-environment'],
-    ['iPad（Macと名乗るSafari）', { ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', w: 820, touch: true }, IT, '', (c) => c.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }))],
-    ['Androidのアプリ内の画面', { ua: AND + '; wv)' + CR + ' Version/4.0 Chrome/120.0 Mobile Safari/537.36' }, OT],
-    ['PCで sessionStorage が使えないとき', { w: 1280 }, OT, '', noStore],
-    ['AndroidのChrome', { ua: AND + ')' + CR + ' Chrome/120.0 Mobile Safari/537.36' }, ''],
-    ['PC', { w: 1280 }, ''],
+  // 携帯・タブレット：窓を使わず、ページを移動する
+  for (const [nm, o, before] of [
+    ['iPhoneのSafariの画面（アプリ内から開いたものを含む）', { ua: SAF }],
+    ['iPhoneのアプリ内の画面', { ua: IOS + ' Mobile/15E148' }],
+    ['iPad（iPadと名乗る）', { ua: SAF.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS'), w: 820, touch: true }],
+    ['iPad（Macと名乗るSafari）', { ua: MAC, w: 820, touch: true }, IPAD],
+    ['AndroidのChrome', { ua: AND + ')' + CR + ' Chrome/120.0 Mobile Safari/537.36' }],
+    ['Androidのタブレット', { ua: AND + ')' + CR + ' Chrome/120.0 Safari/537.36', w: 820, touch: true }],
   ]) {
     const { ctx, pg } = await boot(o, before); await ready(pg);
-    const hid = !(await pg.locator('#aguide').isVisible()); await pg.evaluate((c) => { window.__block = c; }, code || 'popup-blocked');
-    await pg.click('#login'); await pg.waitForTimeout(200); const n = await calls(pg);
-    if (!text) { ok(`${nm}：窓がふさがれたら、これまでどおりページを移動するログインに切り替える`, n === '1,1' && !(await pg.locator('#aguide').isVisible())); await ctx.close(); continue; }
-    const s = await pg.evaluate(() => { const g = document.getElementById('aguide'), r = g.getBoundingClientRect(), f = document.getElementById('mailf').getBoundingClientRect(); return { t: g.textContent, up: r.bottom <= f.top, in: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight, focus: document.activeElement.id, msg: document.getElementById('amsg').textContent, fit: document.documentElement.scrollWidth <= innerWidth }; });
-    ok(`${nm}：ページを移動せず、日本語の案内を出してメールの欄へ進める`, hid && n === '1,0' && s.t === text && s.up && s.in && s.focus === 'mail' && s.msg === '' && s.fit);
-    if (process.env.SHOT && nm.startsWith('iPhoneのSafariの画面')) await pg.screenshot({ path: `${process.env.SHOT}/ph_390.png` });
-    await pg.fill('#mail', 'a@example.com'); await pg.click('#mailf button'); await pg.waitForTimeout(150);
-    const mail = (await pg.innerText('#amsg')).includes('ログイン用のメールを送りました') && (await pg.evaluate(() => window.__mail)) === 'a@example.com';
-    await pg.evaluate(() => { window.__block = 'popup-closed-by-user'; }); await pg.click('#login'); await pg.waitForTimeout(150);
-    ok(`${nm}：そのままメールを受け取れ、もう一度押すと案内は消える`, mail && !(await pg.locator('#aguide').isVisible())); await ctx.close();
+    const n = await press(pg, 'login'), s = await pg.evaluate((k) => [document.getElementById('login').disabled, document.getElementById('login').textContent, sessionStorage.getItem(k)].join(), GO);
+    ok(`${nm}：窓を使わず、押した操作の中でページを移動するログインを呼ぶ`, n === '0,1' && s === 'true,Googleの画面へ移動しています,1'); await ctx.close();
   }
-  ok('接続先（authDomain）は変えていない', fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8').includes("authDomain: 'merveille-weekly-mtg.firebaseapp.com'"));
+  { const { ctx, pg } = await boot({ ua: MAC, w: 1280 }); await ready(pg); ok('指で触れる画面のないMacはPCとして扱い、窓を開く', (await press(pg, 'login')) === '1,0'); await ctx.close(); }
+  {
+    const { ctx, pg } = await boot({ ua: SAF }); await ready(pg); await press(pg, 'pick');
+    ok('携帯：「別のGoogleアカウントを選ぶ」もページを移動し、選ぶ画面を出す', (await calls(pg)) === '0,1' && (await pg.evaluate(() => window.__param.prompt)) === 'select_account');
+    await pg.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    ok('携帯：「戻る」で元の画面に戻ると、もう一度押せる', (await bt(pg)) === DONE && (await pg.evaluate((k) => sessionStorage.getItem(k), GO)) === null); await ctx.close();
+  }
+  { const { ctx, pg } = await boot({ ua: SAF }); await ready(pg); await press(pg, 'login'); const b0 = await bt(pg); await ready(pg, 12000); ok('携帯：移動が途中で止まっても、少し待つともう一度押せる', b0.startsWith('true,Googleの画面へ') && (await bt(pg)) === DONE); await ctx.close(); }
+  const guide = async (pg) => { const s = await pg.evaluate(() => { const g = document.getElementById('aguide'), r = g.getBoundingClientRect(), f = document.getElementById('mailf').getBoundingClientRect(); return { t: g.textContent, up: r.bottom <= f.top, in: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight, focus: document.activeElement.id, msg: document.getElementById('amsg').textContent, fit: document.documentElement.scrollWidth <= innerWidth }; }); return { ...s, good: s.up && s.in && s.focus === 'mail' && s.fit }; };
+  // ログインを始められないとき
+  for (const [nm, o, text, set] of [['iPhone', { ua: SAF }, IT], ['PC', { w: 1280 }, OT]]) {
+    const { ctx, pg } = await boot(o, noStore); await ready(pg); await pg.evaluate(() => { window.__block = 'popup-blocked'; }); await pg.click('#login'); await pg.waitForTimeout(150); const g = await guide(pg);
+    ok(`${nm}：sessionStorage が使えないときは移動せず、日本語の案内を出してメールの欄へ進める`, (await calls(pg)) === (nm === 'PC' ? '1,0' : '0,0') && g.t === text && g.good);
+    await pg.fill('#mail', 'a@example.com'); await pg.click('#mailf button'); await pg.waitForTimeout(150);
+    ok(`${nm}：案内のあと、そのままメールを受け取れる`, (await pg.innerText('#amsg')).includes('ログイン用のメールを送りました') && (await pg.evaluate(() => window.__mail)) === 'a@example.com'); await ctx.close();
+  }
+  { const { ctx, pg } = await boot({ ua: SAF }); await ready(pg); await pg.evaluate(() => { window.__rng = 'network-request-failed'; }); await pg.click('#login'); await pg.waitForTimeout(150); const g = await guide(pg); ok('携帯：移動できなかったときは理由と案内を出し、もう一度押せる', g.msg.includes('通信できませんでした') && g.t === IT && g.good && (await bt(pg)) === DONE && (await pg.evaluate((k) => sessionStorage.getItem(k), GO)) === null); await ctx.close(); }
+  // Googleの画面から戻ってきたとき
+  const back = (v, late) => (c) => c.addInitScript(([k, x, l]) => { if (!sessionStorage.getItem('__once')) { sessionStorage.setItem('__once', '1'); sessionStorage.setItem(k, '1'); window.__back = x; if (l) window.__late = 1; } }, [GO, v, late]);
+  {
+    let go; const gate = new Promise((r) => { go = r; });
+    const { ctx, pg } = await boot({ ua: SAF }, async (c) => { await back('user')(c); await c.route(/firebase-auth\.js/, async (rt) => { await gate; await rt.fallback(); }); });
+    await pg.waitForTimeout(200); const w = await pg.innerText('body'); go(); await pg.waitForTimeout(400);
+    ok('戻ってきた直後は「ログインを確認しています」と出し、そのまま招待の確認へ進む', w.includes('ログインを確認しています') && (await pg.innerText('body')).includes('このアカウントは招待されていません'));
+    await pg.click('#relogin'); await pg.waitForTimeout(200); ok('入り直すを押すと、ログイン画面に戻る', !!(await pg.$('#login')) && (await bt(pg)) === DONE && (await pg.innerText('#amsg')) === ''); await ctx.close();
+  }
+  for (const [nm, v, msg, g0] of [
+    ['エラーのとき', 'internal-error', 'ログインできませんでした', true], ['通信が切れたとき', 'network-request-failed', '通信できませんでした', true], ['受け渡しの控えが無いとき', '', 'ログインが完了しませんでした', true],
+    ['保存が使えないとき', 'web-storage-unsupported', 'ログインできませんでした', true], ['許可していないドメインのとき', 'unauthorized-domain', 'このURLではログインできません', true], ['本人がやめたとき', 'user-cancelled', 'ログインを中止しました', false],
+  ]) {
+    const { ctx, pg } = await boot({ ua: SAF }, back(v)); await ready(pg); await pg.waitForTimeout(250); const g = await guide(pg);
+    ok(`戻ってきたが入れなかった（${nm}）：白い画面にならず、日本語の理由${g0 ? 'とメールの案内' : ''}が残る`, g.msg.includes(msg) && (g0 ? g.t === IT && g.good : !(await pg.locator('#aguide').isVisible())) && (await bt(pg)) === DONE);
+    if (process.env.SHOT && v === '') await pg.screenshot({ path: `${process.env.SHOT}/back_390.png` });
+    if (v === '') { await pg.reload(); await ready(pg); ok('読み込み直すと、理由は消えて普通のログイン画面になる', (await pg.innerText('#amsg')) === ''); }
+    await ctx.close();
+  }
+  await Promise.all([['返事が来ないとき', back('hang', 1), 'ログインが完了しませんでした'], ['部品の読み込みが終わらないとき', async (c) => { await back('')(c); await c.route(/firebase-auth\.js/, () => {}); }, 'ログインの準備ができませんでした']].map(async ([nm, before, msg]) => {
+    const { ctx, pg } = await boot({ ua: SAF }, before); await ready(pg, 20000);
+    ok(`戻ってきたあと${nm}も、待たせ続けずログイン画面と理由を出す`, (await pg.innerText('#amsg')).includes(msg)); await ctx.close();
+  }));
+  // 接続先
+  const conf = (host) => { const w = {}; new Function('window', ...(host ? ['location'] : []), fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8'))(w, { hostname: host }); return w.MV.firebaseConfig.authDomain; };
+  const FB = 'merveille-weekly-mtg.firebaseapp.com', RD = 'merveille-weekly-mtg.onrender.com';
+  ok('接続先（authDomain）は、公開URLのときだけ同じドメイン。ほかは firebaseapp.com のまま', conf(RD) === RD && ['127.0.0.1', 'localhost', FB, 'x.' + RD, RD + '.example.com', ''].every((h) => conf(h) === FB));
   return [pass, fail];
 }
 
