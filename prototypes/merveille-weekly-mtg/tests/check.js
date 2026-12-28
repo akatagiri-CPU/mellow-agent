@@ -428,7 +428,7 @@ async function invites(b) {
     const st = await fsGet(pg);
     ok('メールアドレスは小文字・前後の空白なしで invites/{email} に保存される', !!st['invites/hara@example.com'] && st['invites/hara@example.com'].name === '原' && st['invites/hara@example.com'].invitedBy === 'akatagiri@mellow-jp.biz');
     ok('権限を選ばずに追加すると、リーダーになる', st['invites/hara@example.com'].role === 'leader' && Object.keys(st['invites/hara@example.com']).sort().join() === 'email,invitedAt,invitedBy,name,role' && (await rows().nth(1).locator('.ivk').innerText()) === 'リーダー');
-    ok('追加した人が一覧に出る', (await rows().count()) === 2 && (await rows().nth(1).innerText()).includes('hara@example.com') && (await rows().nth(1).innerText()).includes('原'));
+    ok('追加した人が一覧に出る', (await rows().count()) === 2 && (await rows().nth(1).innerText()).includes('hara@example.com') && (await rows().nth(1).locator('[data-ivn]').inputValue()) === '原');
     await pg.fill('[data-iv="email"]', 'hara@example.com'); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(200);
     ok('同じアドレスは二重に追加しない', (await pg.locator('#toast').innerText()).includes('すでに招待') && (await rows().count()) === 2);
     await pg.fill('[data-iv="email"]', ''); await H0blur(pg);
@@ -786,15 +786,12 @@ async function t32(b, width) {
   await pg.selectOption('[data-a2="comBlk"]', 'rec');
   await pg.fill('.cw.aside textarea', '録音についてのメモ'); await pg.click('[data-a="addCom"]'); await H.w(300);
   ok('録音データへのメモに「録音データ」の印が付く', (await pg.locator('#memo .ci').last().locator('.cbk').innerText()) === '録音データ');
-  await pg.click('#recsec [data-a="recAdd"]'); await H.w(300); await H.blur();
-  await pg.locator('#recsec [data-a="recSel"]').first().click(); await H.w(500);
-  ok('箱を選ぶと、選んだ件数の帯が出る', (await pg.locator('#recselbar').count()) === 1);
-  await pg.fill('[data-recu]', 'javascript:alert(1)'); await pg.click('[data-a="recUrl"]'); await H.w(200);
+  await pg.fill('[data-rnew="url"]', 'javascript:alert(1)'); await pg.click('[data-a="recUrl"]'); await H.w(200);
   ok('javascript: のURLは受け付けない', (await pg.locator('.rci').count()) === 0 && (await pg.innerText('#toast')).includes('http://'));
-  await pg.fill('[data-recu]', 'https://example.com/a'); await pg.click('[data-a="recUrl"]'); await H.w(700);
+  await pg.fill('[data-rnew="url"]', 'https://example.com/a'); await pg.click('[data-a="recUrl"]'); await H.w(700);
   ok('https のURLは追加できる', (await pg.locator('.rci a').getAttribute('href')) === 'https://example.com/a');
   ok('録音の欄を描き直しても、選んだメモの対象はそのまま', (await pg.locator('.cwk select').evaluate((e) => e.selectedOptions[0].textContent)) === '録音データ');
-  ok('入力欄に文字数の上限がある', (await pg.locator('.cw.aside textarea').getAttribute('maxlength')) === '2000' && (await pg.locator('.rbt').getAttribute('maxlength')) === '100' && (await pg.locator('[data-recu]').getAttribute('maxlength')) === '2000');
+  ok('入力欄に文字数の上限がある', (await pg.locator('.cw.aside textarea').getAttribute('maxlength')) === '2000' && (await pg.locator('[data-rnew="title"]').getAttribute('maxlength')) === '100' && (await pg.locator('.rbt').getAttribute('maxlength')) === '100' && (await pg.locator('[data-rnew="url"]').getAttribute('maxlength')) === '2000');
   const ce = pg.locator('#anasec [contenteditable]').first();
   await ce.evaluate((e) => { e.focus(); e.textContent = 'あ'.repeat(2100); e.dispatchEvent(new InputEvent('input', { bubbles: true })); }); await H.w(100);
   ok('文章の欄は2000文字で止める', (await ce.evaluate((e) => e.textContent.length)) === 2000);
@@ -842,7 +839,6 @@ async function t32csp(b) {
   const relay = await pg.evaluate(() => new Promise((r) => { const f = document.createElement('iframe'); f.src = '/__/auth/iframe'; f.onload = () => { let t = ''; try { t = f.contentDocument.body.textContent; } catch (e) { /* 止められたときは読めない */ } f.remove(); r(t); }; document.body.append(f); }));
   ok('ヘッダー付きでも、同じドメインのログインの受け渡し（/__/auth/iframe）を読める', relay === 'relay');
   await pg.goto(`${org}/index.html?localtest=1#id=t04&tab=now`); await pg.waitForTimeout(500);
-  await pg.click('#recsec [data-a="recAdd"]'); await pg.waitForTimeout(200); await pg.evaluate(() => document.activeElement.blur());
   const wav = Buffer.alloc(8044, 128); wav.write('RIFF', 0); wav.writeUInt32LE(8036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000, 40);
   await pg.setInputFiles('[data-recf]', { name: 'a.wav', mimeType: 'audio/wav', buffer: wav }); await pg.waitForTimeout(700);
   await pg.click('[data-a="recPlay"]'); await pg.waitForTimeout(700);
@@ -1156,7 +1152,7 @@ async function board(b, width) {
   ok('営業4工程：訪問数は件/日の整数、率は小数2桁で、4枚とも判定が出る', ['訪問数', '主権対面率', '商談移行率', '契約率'].every((x, i) => st[i].includes(`${i + 1}. ${x}`)) && /\n\d+\s*件\/日/.test(st[0]) && st.slice(1).every((x) => /\d+\.\d{2}\s*%/.test(x)) && st.every((x) => /定着|標準|詰まり/.test(x)));
   if (!mobile) ok('4枚は横1列に並ぶ', await pg.evaluate(() => new Set([...document.querySelectorAll('.mst')].map((e) => Math.round(e.getBoundingClientRect().top))).size === 1));
   // 計算の確認：日別の値から、画面とは別に数え直す
-  const chk = await pg.evaluate(() => { const D = window.MV.DataSource, S = window.MV.app.state(), e = (S.master.mv || {})['t04|2026-12'] || window.MV.seedExternal.mv['t04|2026-12'], R = window.MV.nippo.rowsOf(e, '2026-12').filter((r) => r.date <= e.asOf), s = (k) => R.reduce((a, r) => a + (r[k] || 0), 0); return [Math.round(s('visits') / s('work')) + '', (s('main') / s('face') * 100).toFixed(2), ((s('inTalk') + s('outTalk')) / s('main') * 100).toFixed(2), ((s('inDeal') + s('outDeal')) / (s('inTalk') + s('outTalk')) * 100).toFixed(2)]; });
+  const chk = await pg.evaluate(() => { const D = window.MV.DataSource, S = window.MV.app.state(), e = (S.master.mv || {})['t04|2026-12'] || window.MV.seedExternal.mv['t04|2026-12'], R = window.MV.nippo.rowsOf(e, '2026-12').filter((r) => r.date <= e.asOf), s = (k) => R.reduce((a, r) => a + (r[k] || 0), 0); return [Math.round(s('visits') / s('work')) + '', (s('main') / s('face') * 100).toFixed(2), ((s('inTalk') + s('outTalk')) / s('face') * 100).toFixed(2), ((s('inDeal') + s('outDeal')) / (s('inTalk') + s('outTalk')) * 100).toFixed(2)]; });
   ok(`4工程の値は、日別の合計から数え直した値と一致する（${chk.join('・')}）`, st.every((x, i) => x.includes(chk[i])));
   const ch = await pg.evaluate(() => { const g = [...document.querySelectorAll('.mbc .mbb')], l = document.querySelector('.mbc .sd').getBoundingClientRect(); return { w: g.map((e) => e.dataset.w), c: g.map((e) => e.classList[1]), hit: g.some((e) => { const v = e.querySelector('.v').getBoundingClientRect(); return v.top + 3 < l.bottom && v.bottom - 3 > l.top; }), sl: document.querySelector('.mbc .sl').textContent }; });
   ok('グラフ：その月の全週の棒と基準の破線。80%未満は赤で、数値は破線と重ならない', ch.w.join() === '2026-12-06,2026-12-13' && ch.c.join() === 'r,r' && !ch.hit && ch.sl === '基準 0.59');
@@ -1840,7 +1836,7 @@ async function teamTotals(b, width) {
   // 管理終了の一覧
   await boot(`s.master.ended = { t25: { end: '2026-12-10', start: '', reason: 'indep', memo: '', final: '' } };`); await H.go('#ended');
   ok('管理終了の一覧に丸枠がない', (await pg.locator('.elist .er2').count()) >= 1 && (await pg.locator('.elist .av').count()) === 0);
-  ok('右上のログイン中の人の丸枠は残る', (await pg.locator('.uchip .av').count()) === 1);
+  ok('右上のログイン中の人に、丸い1文字アイコンは無い', (await pg.locator('.uchip .av').count()) === 0 && (await pg.locator('.uchip b').textContent()).trim().length > 0);
   // 即時取得で最終更新が新しくても、全員分の集計が止まっていれば知らせる
   await boot(`const d = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 16); s.master.mvSync = { at: d, allAt: '2026-12-01T07:00' }; s.master.mv = Object.assign({}, s.master.mv, { 't24|2026-12': Object.assign({}, window.MV.DataSource.mv('t24', '2026-12'), { at: d }) });`);
   const pill = () => pg.locator('.mvpl').innerText();
@@ -1906,7 +1902,7 @@ async function weekReport(b, width) {
     const o = N.calc({ month: '2026-12', week: '2026-12-20', entry: { asOf: '2026-12-23', days, sum }, rows: N.rowsOf({ days }, '2026-12'), target: 20 });
     const d = document.createElement('div'); d.innerHTML = N.section({ o, sup: { work: 4, talk: 12, wins: 3 }, tid: 'x', tag: '' });
     const small = (el) => [...el.querySelectorAll('.kp')].slice(6).map((e) => [...e.children].map((c) => c.textContent).join(' ')), kp = small(d);
-    const rates = [{ main: 0, inTalk: 0, outTalk: 0, inDeal: 0, outDeal: 0 }, { main: 20, inTalk: 4, inDeal: 1 }, { main: 20, inTalk: 0, outTalk: 2, inDeal: 0, outDeal: 1 }, { main: null }].map((x) => { const e = document.createElement('div'); e.innerHTML = N.section({ o: Object.assign({}, o, { inTalk: null, outTalk: null, inDeal: null, outDeal: null }, x), sup: {}, tid: 'x', tag: '' }); return [...e.querySelectorAll('.kp small')].slice(6).map((c) => c.textContent).join(); });
+    const rates = [{ face: 0, inTalk: 0, outTalk: 0, inDeal: 0, outDeal: 0 }, { face: 20, inTalk: 4, inDeal: 1 }, { face: 20, inTalk: 0, outTalk: 2, inDeal: 0, outDeal: 1 }, { face: null }].map((x) => { const e = document.createElement('div'); e.innerHTML = N.section({ o: Object.assign({}, o, { inTalk: null, outTalk: null, inDeal: null, outDeal: null }, x), sup: {}, tid: 'x', tag: '' }); return [...e.querySelectorAll('.kp small')].slice(6).map((c) => c.textContent).join(); });
     const past = N.calc({ month: '2026-12', week: '2026-12-06', entry: { asOf: '2026-12-23', days, sum }, rows: N.rowsOf({ days }, '2026-12'), target: 20 });
     const none = N.calc({ month: '2026-12', week: '2026-12-20', entry: null, rows: [], target: null });
     const o17 = N.calc({ month: '2026-12', week: '2026-12-20', entry: { asOf: '2026-12-23', days: [], sum: { work: 17, wins: 10 } }, rows: [], target: 20 });
@@ -1916,8 +1912,8 @@ async function weekReport(b, width) {
   ok('以前の稼働・商談が残っていてもエラーにせず、同じ結果になる', JSON.stringify(calc.old) === JSON.stringify(calc.s));
   ok('全体の稼働日数が0か未取得なら、生産性だけ未算出', [calc.zero, calc.blank].every((x) => x.solo === 7 && x.ratio === 70 && x.sp === null && x.ap === null));
   ok('サポートありの入力欄は獲得の1つだけ', (await pg.locator('.spr input').count()) === 1 && (await pg.locator('.spr [data-sup="wins"]').count()) === 1);
-  ok('転換率・合算予実・1日目標目安がイメージの数字と合う', ['25.13%', '34.98%', '15.49%', '9.15%', '20.45%', '3.85%', '合算予実 14件', '残獲得 10件', '訪問 404回 / 総対面 102回 / 主権対面 36回 / 商談 9件 / 契約 2件'].every((x) => calc.t.includes(x)));
-  ok('主要数値の「商談」「契約」は宅内と宅外の率を出し、合計・残獲得は出さない', calc.kp.join('|') === '商談（内/外） 44 / 26 率 15.49% / 9.15%|契約（内/外） 9 / 1 率 20.45% / 3.85%');
+  ok('転換率・合算予実・1日目標目安がイメージの数字と合う', ['25.13%', '34.98%', '5.42%', '3.20%', '20.45%', '3.85%', '合算予実 14件', '残獲得 10件', '訪問 404回 / 総対面 102回 / 主権対面 36回 / 商談 9件 / 契約 2件'].every((x) => calc.t.includes(x)));
+  ok('主要数値の「商談」「契約」は宅内と宅外の率を出し、合計・残獲得は出さない', calc.kp.join('|') === '商談（内/外） 44 / 26 率 5.42% / 3.20%|契約（内/外） 9 / 1 率 20.45% / 3.85%');
   ok('率の分母が0か未取得の側だけ「-」になる（両方なら「率 - / -」）', calc.rates.join('|') === '率 - / -,率 - / -|率 20.00% / -,率 25.00% / -|率 0.00% / 10.00%,率 - / 50.00%|率 - / -,率 - / -');
   ok('前の週を見るときは、その週までの日別だけで計算する。無い数字は0にしない', calc.past.join() === '12,10,' && calc.none.every((x) => x === null) && calc.over.includes('超えています'));
   // 廃止した取り込みと、左上の表示
@@ -2932,48 +2928,73 @@ async function t26(b, width) {
   // 録音データ
   await H.go('#id=t21&tab=now'); await H.w(200);
   ok('今週の面談に「録音データ」の欄がある', (await pg.locator('#recsec h3').innerText()) === '録音データ');
-  ok('保存容量の目安（無料枠 1,024 MB）が出る', /^保存容量の目安：\d+\.\d MB \/ 1,024 MB（無料枠）$/.test(await pg.locator('#recsec .rcap span').first().innerText()));
-  ok('「箱を追加」ボタン（「＋」なし）', (await pg.locator('#recsec [data-a="recAdd"]').innerText()) === '箱を追加');
-  await pg.locator('#recsec [data-a="recAdd"]').click(); await H.w(200);
-  ok('録音データの表題の案内にも、具体例が無い', (await pg.locator('#recsec .rbt').first().getAttribute('placeholder')) === '表題（あとで見分けられる短い名前）');
-  await pg.locator('#recsec .rbt').first().fill('12/17 ロープレ振り返り'); await pg.keyboard.press('Enter'); await H.w(200);
-  let bx = Object.values((await st()).recBoxes);
-  ok('箱を追加すると表題を書ける（面談実施者や課の入力は不要）', bx.length === 1 && bx[0].title === '12/17 ロープレ振り返り' && bx[0].traineeId === 't21');
-  ok('録音データに担当者の絞り込み・課の絞り込み・面談実施者・課の欄はない', (await pg.locator('#recsec .rchips').count()) === 0 && (await pg.locator('#recsec [data-a2="recDept"]').count()) === 0 && (await pg.locator('#recsec [data-f="interviewer"], #recsec [data-f="dept"]').count()) === 0 && (await pg.locator('#recsec .sh .mut').innerText()) === 'トリミングした音声ファイルやURLをそのまま保管できます');
-  await pg.locator('#recsec [data-a="recAdd"]').click(); await H.w(200);
-  await pg.locator('#recsec .rbt').nth(1).fill('同行後の振り返り'); await pg.keyboard.press('Enter'); await H.w(200);
-  const mm = pg.locator('#recsec .rbx').nth(1).locator('[data-f="memo"]');
-  await mm.fill('冒頭の切り返しを次回確認'); await mm.press('Tab'); await H.w(300);
-  bx = Object.values((await st()).recBoxes);
-  ok('メモを書くとそのまま保存される', bx.some((x) => x.title === '同行後の振り返り' && x.memo === '冒頭の切り返しを次回確認'));
-  await pg.locator('#recsec .rbx').first().locator('input.rfile').setInputFiles({ name: 'roleplay-1217.wav', mimeType: 'audio/wav', buffer: wavBuf() });
-  await pg.waitForSelector('#recsec .rci .rk.f', { timeout: 5000 }).catch(() => {});
-  ok('音声ファイルを直接保存でき、ファイル名・MB・記入者・日時が出る', (await pg.locator('#recsec .rci').count()) === 1 && /roleplay-1217\.wav/.test(await pg.locator('#recsec .rci').innerText()) && /0\.0 MB/.test(await pg.locator('#recsec .rci .rs').innerText()) && /片桐 \d+\/\d+\(.\) \d\d:\d\d/.test(await pg.locator('#recsec .rci .rby').innerText()));
-  await pg.locator('#recsec .rci [data-a="recPlay"]').click(); await H.w(400);
+  ok('保存容量の目安が「（無料枠）」なしで出る', /^保存容量の目安：\d+\.\d MB \/ 1,024 MB$/.test(await pg.locator('#recsec .rcap span').first().innerText()) && !(await pg.locator('body').innerText()).includes('無料枠'));
+  const L = () => pg.locator('#recsec .rci'), boxes = async () => Object.values((await st()).recBoxes), T1 = '[data-rnew="title"]', U1 = '[data-rnew="url"]', say = () => pg.locator('#toast').innerText();
+  ok('箱の追加・チェック・面談実施者・課の欄は無く、タイトル・音声ファイル・URLがそのまま並ぶ', (await pg.locator('#recsec [data-a="recAdd"], #recsec input[type=checkbox], #recsec .rbx, #recsec .rchips, #recsec [data-a2="recDept"], #recsec [data-f="interviewer"], #recsec [data-f="dept"]').count()) === 0 && (await pg.locator('#recsec .radd').count()) === 1 && (await pg.locator('.rpick').innerText()).trim() === '音声ファイルを選ぶ' && (await pg.locator('#recsec [data-a="recUrl"]').innerText()) === 'URLを追加' && !(await pg.locator('#recsec').innerText()).includes('箱'));
+  ok('タイトルの案内に、具体例が無い', (await pg.locator(T1).getAttribute('placeholder')) === 'タイトル（あとで見分けられる短い名前）');
+  ok('開いただけでは、共有データに何も作らない', (await boxes()).length === 0);
+  // 1回の操作で登録
+  await pg.fill(T1, '12/17 ロープレ振り返り');
+  await pg.locator('input.rfile').setInputFiles({ name: 'roleplay-1217.wav', mimeType: 'audio/wav', buffer: wavBuf() });
+  await pg.waitForSelector('#recsec .rci .rk.f', { timeout: 5000 }).catch(() => {}); await H.w(500);
+  let bx = await boxes();
+  ok('タイトルを書いてファイルを選ぶだけで登録でき、ファイル名・MB・記入者・日時が出る', (await L().count()) === 1 && (await L().locator('.rbt').inputValue()) === '12/17 ロープレ振り返り' && /roleplay-1217\.wav/.test(await L().innerText()) && /0\.0 MB/.test(await L().locator('.rs').innerText()) && /片桐 \d+\/\d+\(.\) \d\d:\d\d/.test(await L().locator('.rby').innerText()));
+  ok('共有データには以前と同じ形で1件だけ残り、タイトルの欄は空に戻る', bx.length === 1 && bx[0].title === '12/17 ロープレ振り返り' && bx[0].traineeId === 't21' && (await pg.inputValue(T1)) === '');
+  await L().locator('[data-a="recPlay"]').click(); await H.w(400);
   ok('「再生」を押すと、その行に再生バーが出る（押したときだけ読み込む）', await pg.evaluate(() => { const a = document.querySelector('#recsec .rci audio'); return !!a && a.controls && a.src.startsWith('blob:'); }));
-  await pg.locator('#recsec .rbx').first().locator('input.rfile').setInputFiles({ name: 'big.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(25 * 1024 * 1024 + 10) }); await H.w(500);
-  ok('25MBを超える音声は保存せず、トリミングかURLを案内する', (await pg.locator('#recsec .rci').count()) === 1 && /25MBを超える音声は保存できません/.test(await pg.locator('#toast').innerText()));
-  const u1 = pg.locator('#recsec .rbx').nth(1).locator('[data-recu]');
-  await u1.fill('javascript:alert(1)'); await pg.locator('#recsec .rbx').nth(1).locator('[data-a="recUrl"]').click(); await H.w(200);
-  ok('javascript: などのURLは追加しない', (await pg.locator('#recsec .rci').count()) === 1);
-  await pg.locator('#recsec .rbx').nth(1).locator('[data-recu]').fill('https://drive.google.com/file/d/abc/view');
-  await pg.locator('#recsec .rbx').nth(1).locator('[data-recl]').fill('同行の録音');
-  await pg.locator('#recsec .rbx').nth(1).locator('[data-a="recUrl"]').click(); await H.w(400);
-  const ln = pg.locator('#recsec .rbx').nth(1).locator('.rci a');
-  ok('URLを追加すると「リンクを開く」で別のタブに開く', (await ln.innerText()) === 'リンクを開く' && (await ln.getAttribute('target')) === '_blank' && (await ln.getAttribute('rel')) === 'noopener noreferrer' && (await ln.getAttribute('href')) === 'https://drive.google.com/file/d/abc/view');
-  ok('箱ごと・行ごとの削除ボタンは無い', (await pg.locator('#recsec button', { hasText: '削除' }).count()) === 0);
-  await pg.reload(); await H.w(500);
-  ok('再読み込みしても箱と録音が残る', (await pg.locator('#recsec .rbx').count()) === 2 && (await pg.locator('#recsec .rci').count()) === 2);
-  ok('録音データの欄に禁止記号・「＋」・時間の表記がない', !(await pg.evaluate(BADSCAN)));
-  await pg.locator('#recsec .rbx').first().locator('.rbh input[type=checkbox]').click(); await H.w(200);
-  ok('箱をチェックすると「選択した1件を削除」が出る', (await pg.locator('#recselbar .btn.danger').innerText()) === '選択した1件を削除');
-  await pg.locator('#recselbar .btn.danger').click(); await H.w(200);
-  ok('削除の前に確認（キャンセル・削除する）が出て、中の録音も消えると伝える', (await pg.locator('.modal [data-m="no"]').innerText()) === 'キャンセル' && (await pg.locator('.modal [data-m="ok"]').innerText()) === '削除する' && /中の録音/.test(await pg.locator('.modal').innerText()));
+  const [dl] = await Promise.all([pg.waitForEvent('download'), L().locator('[data-a="recSave"]').click()]);
+  ok('「保存」で、元のファイル名のまま手元に保存できる', dl.suggestedFilename() === 'roleplay-1217.wav');
+  await pg.locator('input.rfile').setInputFiles({ name: 'big.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(25 * 1024 * 1024 + 10) }); await H.w(500);
+  ok('25MBを超える音声は保存せず、トリミングかURLを案内する。空の記録も残さない', (await L().count()) === 1 && /25MBを超える音声は保存できません/.test(await say()) && (await boxes()).length === 1);
+  await pg.fill(U1, 'javascript:alert(1)'); await pg.click('[data-a="recUrl"]'); await H.w(200);
+  ok('javascript: などのURLは追加せず、空の記録も残さない', (await L().count()) === 1 && (await boxes()).length === 1);
+  await pg.fill(T1, '同行の録音'); await pg.fill(U1, 'https://drive.google.com/file/d/abc/view'); await pg.press(U1, 'Enter'); await H.w(700);
+  const ln = L().locator('a');
+  ok('URLを追加すると「リンクを開く」で別のタブに開く', (await ln.count()) === 1 && (await ln.innerText()) === 'リンクを開く' && (await ln.getAttribute('target')) === '_blank' && (await ln.getAttribute('rel')) === 'noopener noreferrer' && (await ln.getAttribute('href')) === 'https://drive.google.com/file/d/abc/view' && (await pg.inputValue(U1)) === '');
+  // ドラッグと貼り付け
+  const give = (sel, ev, files, text) => pg.evaluate(([q, e, fs1, tx]) => { const d = new DataTransfer(); fs1.forEach(([n, t]) => d.items.add(new File([new Uint8Array(900)], n, { type: t }))); if (tx) d.setData('text', tx); const x = e === 'paste' ? new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }) : new DragEvent(e, { dataTransfer: d, bubbles: true, cancelable: true }); document.querySelector(q).dispatchEvent(x); return x.defaultPrevented; }, [sel, ev, files, text || '']);
+  await pg.fill(T1, 'ドラッグの録音'); await give(T1, 'drop', [['one.mp3', 'audio/mpeg']]); await H.w(900);
+  ok('タイトルを書いている途中にファイルを落としても、すぐ一覧に出て、書く位置は欄に残る', (await L().count()) === 3 && (await L().locator('.rbt').evaluateAll((e) => e.map((x) => x.value))).includes('ドラッグの録音') && (await pg.inputValue(T1)) === '' && await pg.evaluate((q) => document.activeElement === document.querySelector(q), T1));
+  await L().filter({ hasText: 'one.mp3' }).locator('[data-a="recDel"]').click(); await pg.locator('.modal [data-m="ok"]').click(); await H.w(700);
+  await give('.radd', 'drop', [['drop-a.mp3', 'audio/mpeg'], ['drop-b.m4a', 'audio/mp4']]); await H.w(900);
+  ok('枠にドラッグした複数の音声が、1件ずつファイル名のタイトルで登録される', (await L().count()) === 4 && (await L().locator('.rbt').evaluateAll((e) => e.map((x) => x.value))).filter((x) => /^drop-[ab]$/.test(x)).length === 2 && (await boxes()).length === 4);
+  const pf = await give('body', 'paste', [['paste.wav', 'audio/wav']]); await H.w(700);
+  ok('音声ファイルを貼り付けると登録される', pf && (await L().count()) === 5);
+  const pu = await give('.radd', 'paste', [], 'https://example.com/pasted'); await H.w(700);
+  ok('枠を選んでURLを貼り付けると登録される', pu && (await L().count()) === 6 && (await L().locator('a[href="https://example.com/pasted"]').count()) === 1);
+  const keep = [await give(T1, 'paste', [], 'https://example.com/x'), await give('.cw.aside textarea', 'paste', [], 'https://example.com/x'), await give('body', 'paste', [], 'https://example.com/x'), await give('body', 'paste', [['a.png', 'image/png']])]; await H.w(400);
+  ok('文字の欄への貼り付けや、枠の外のURL・画像の貼り付けでは登録しない', keep.every((x) => !x) && (await L().count()) === 6);
+  // タイトルをその場で直す
+  const row = (u) => L().filter({ has: pg.locator(`a[href="${u}"]`) }), GD = 'https://drive.google.com/file/d/abc/view';
+  await row(GD).locator('.rbt').fill('同行後の振り返り'); await pg.keyboard.press('Enter'); await H.w(900);
+  await pg.reload(); await H.w(600);
+  ok('タイトルを一覧で直すと、再読み込みしても残る', (await L().count()) === 6 && (await row(GD).locator('.rbt').inputValue()) === '同行後の振り返り');
+  ok('録音データの欄に禁止記号・「＋」・時間の表記がなく、横スクロールも出ない', !(await pg.evaluate(BADSCAN)) && await H.noHScroll());
+  // 確認つきの削除
+  await row(GD).locator('[data-a="recDel"]').click(); await H.w(200);
+  const md = await pg.locator('.modal').innerText();
+  ok('削除の前に、タイトルと確認（キャンセル・削除する）を出す', md.includes('同行後の振り返り') && (await pg.locator('.modal [data-m="no"]').innerText()) === 'キャンセル' && (await pg.locator('.modal [data-m="ok"]').innerText()) === '削除する');
   await pg.locator('.modal [data-m="no"]').click(); await H.w(200);
-  ok('キャンセルすると何も消えない', (await pg.locator('#recsec .rbx').count()) === 2);
-  await pg.locator('#recselbar .btn.danger').click(); await H.w(200);
-  await pg.locator('.modal [data-m="ok"]').click(); await H.w(600);
-  ok('削除すると箱と中の録音が消え、もう一方の箱は残る', (await pg.locator('#recsec .rbx').count()) === 1 && (await pg.locator('#recsec .rci').count()) === 1 && Object.keys((await st()).recBoxes).length === 1);
+  ok('キャンセルすると何も消えない', (await L().count()) === 6);
+  await row(GD).locator('[data-a="recDel"]').click(); await pg.locator('.modal [data-m="ok"]').click(); await H.w(900);
+  ok('削除するとその1件だけが消え、ほかは残る', (await L().count()) === 5 && (await row(GD).count()) === 0 && (await boxes()).length === 5);
+  // 以前の「箱」（1つの箱に2件、メモつき。空の箱）と、箱の情報が無い録音
+  const old = { traineeId: 't22', title: '以前の箱', interviewer: '原', dept: '1課', memo: '以前のメモ', createdBy: '原', createdByEmail: '', createdAt: '2026-12-10T10:00', updatedBy: '', updatedByEmail: '', updatedAt: '' };
+  await pg.evaluate(async (o) => { const R = window.MV.createLocalRecordings(); await R.addUrl({ ...o, boxId: 'rbold' }, 'https://example.com/o1', '1件目'); await R.addUrl({ ...o, boxId: 'rbold', title: '' }, 'https://example.com/o2', '2件目'); await R.addUrl({ ...o, boxId: 'rbgone', title: '箱の無い録音' }, 'https://example.com/o3', ''); const k = 'merveille-weekly-mtg:v2', s = JSON.parse(localStorage.getItem(k)), { createdByEmail, updatedByEmail, ...b } = o; s.recBoxes.rbold = { id: 'rbold', ...b, log: [{ f: 'memo', name: '原', ts: '2026-12-10T10:05', prev: '', next: '以前のメモ' }] }; s.recBoxes.rbempty = { id: 'rbempty', ...b, title: '空の箱', memo: '空の箱のメモ', log: [] }; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, old);
+  await H.w(900); await pg.reload(); await H.w(500); const b0 = JSON.stringify((await st()).recBoxes.rbold);
+  await H.go('#id=t22&tab=now'); await H.w(500);
+  const o1 = 'https://example.com/o1', o2 = 'https://example.com/o2', o3 = 'https://example.com/o3', memos = () => pg.locator('#recsec .rme').evaluateAll((e) => e.map((x) => x.value).sort().join('|'));
+  ok('以前の箱の録音は、箱の表題をタイトルとして全件が同じ一覧に出る。1件ごとの名前も読める', (await L().count()) === 4 && (await row(o1).locator('.rbt').inputValue()) === '以前の箱' && (await row(o1).innerText()).includes('1件目') && (await row(o2).innerText()).includes('2件目') && (await row(o3).locator('.rbt').inputValue()) === '箱の無い録音');
+  ok('以前のメモと、録音の入っていない箱も失われず1度ずつ出る。見ただけでは書き換えない', (await memos()) === ['以前のメモ', '空の箱のメモ'].sort().join('|') && JSON.stringify((await st()).recBoxes.rbold) === b0);
+  await row(o1).locator('.rbt').fill('直した1件目'); await H.blur(); await H.w(500);
+  await row(o3).locator('.rbt').fill('直した3件目'); await H.blur(); await H.w(900); await pg.reload(); await H.w(600);
+  const ro = (await st()).recBoxes;
+  ok('以前の箱でも1件だけタイトルを直せて、もう1件・箱の表題・メモ・記録は変わらない', (await row(o1).locator('.rbt').inputValue()) === '直した1件目' && (await row(o2).locator('.rbt').inputValue()) === '以前の箱' && (await row(o3).locator('.rbt').inputValue()) === '直した3件目' && ro.rbold.title === '以前の箱' && ro.rbold.memo === '以前のメモ' && ro.rbold.interviewer === '原' && ro.rbold.log[0].next === '以前のメモ');
+  await row(o1).locator('[data-a="recDel"]').click(); await pg.locator('.modal [data-m="ok"]').click(); await H.w(700);
+  ok('以前の箱の1件を消しても、同じ箱のもう1件とメモは残る', (await L().count()) === 3 && (await row(o2).count()) === 1 && (await memos()).includes('以前のメモ') && !!(await st()).recBoxes.rbold);
+  await row(o2).locator('[data-a="recDel"]').click(); const mm = await pg.locator('.modal').innerText(); await pg.locator('.modal [data-m="ok"]').click(); await H.w(700);
+  ok('最後の1件を消すときは、メモも消えると伝えてから消す', mm.includes('一緒に書いてあるメモ') && (await L().count()) === 2 && !(await st()).recBoxes.rbold);
+  await H.go('#id=t21&tab=now'); await H.w(300);
   // メモ：改行・幅
   const ta = pg.locator('.cw.aside textarea');
   await ta.click(); await pg.keyboard.type('1行目'); await pg.keyboard.press('Enter'); await pg.keyboard.type('2行目'); await H.w(150);
@@ -3223,12 +3244,12 @@ async function roles(b, width) {
   ok('リーダーに戻せる', m2.includes('以前の人をリーダーに変更しますか') && (await fsGet(pg))['invites/' + OLD].role === 'leader' && (await kind(pg, OLD)) === 'リーダー');
   // 画面のボタンを使わず、直接呼び出したとき
   const force = async (p, a, e, v = '') => { await p.evaluate(([x, y, z]) => { const n = document.createElement('button'); n.dataset.a = x; n.dataset.em = y; n.dataset.v = z; document.getElementById('app').append(n); n.click(); n.remove(); }, [a, e, v]); await p.waitForTimeout(200); const n = await p.locator('.modal').count(); if (n) await p.click('.mdl [data-m="no"]'); return n; };
-  ok('最初の管理者は外せず、リーダーにも変えられない', (await row(pg, OW).locator('button').count()) === 0 && (await force(pg, 'invDel', OW)) + (await force(pg, 'invRole', OW, 'leader')) === 0);
+  ok('最初の管理者は外せず、リーダーにも変えられない', (await row(pg, OW).innerText()).includes('外せません') && (await row(pg, OW).locator('[data-a="invDel"], [data-a="invRole"]').count()) === 0 && (await force(pg, 'invDel', OW)) + (await force(pg, 'invRole', OW, 'leader')) === 0);
   // 追加した管理者
   const { pg: pa } = await page(b, { ctx, width, user: SUB, name: 'G名', tag: `${tag}・管理者` }); await boot(pa, '#p/t22/now');
   ok('追加した管理者は「管理者」と出て、人の削除・氏名紐付け・招待・選択削除が使える', (await chip(pa).innerText()) === '管理者' && (await pa.locator('[data-a="delPpl"]').count()) === 1 && (await pa.locator('[data-a="mvMap"]').count()) === 1 && (await pa.locator('.snav a[href="#invites"]').count()) === 1 && (await pa.locator('.pck').count()) > 0 && (await pa.locator('.acct .me').innerText()).trim() === '管理の人');
   await inv(pa);
-  ok('追加した管理者は、最初の管理者と自分を外せず、自分をリーダーにできない', (await row(pa, OW).locator('button').count()) === 0 && (await row(pa, SUB).locator('button').count()) === 0 && (await row(pa, SUB).innerText()).includes('自分の権限は変えられません') && (await force(pa, 'invDel', SUB)) + (await force(pa, 'invRole', SUB, 'leader')) + (await force(pa, 'invDel', OW)) === 0);
+  ok('追加した管理者は、最初の管理者と自分を外せず、自分をリーダーにできない', (await row(pa, OW).locator('[data-a="invDel"], [data-a="invRole"]').count()) === 0 && (await row(pa, SUB).locator('[data-a="invDel"], [data-a="invRole"]').count()) === 0 && (await row(pa, SUB).innerText()).includes('自分の権限は変えられません') && (await force(pa, 'invDel', SUB)) + (await force(pa, 'invRole', SUB, 'leader')) + (await force(pa, 'invDel', OW)) === 0);
   await addM(pa, 'new@example.com', '', 'leader'); const f2 = (await fsGet(pa))['invites/new@example.com'];
   ok('追加した管理者も招待でき、だれが招待したかが残る', f2.role === 'leader' && f2.invitedBy === SUB);
   await row(pa, 'new@example.com').locator('[data-a="invDel"]').click(); await pa.click('.mdl [data-m="ok"]'); await pa.waitForTimeout(500);
@@ -3254,6 +3275,45 @@ async function roles(b, width) {
   await H.pg.goto(`${BASE}#invites`); await H.w(500); await addM(H.pg, SUB, '管理の人', 'admin'); await sw(H.pg, SUB); await H.pg.reload(); await H.w(500);
   ok('ローカル確認の仮の一覧でも、権限を選んで追加し、切り替えられる', (await kind(H.pg, SUB)) === 'リーダー');
   await H.ctx.close();
+}
+
+/* 招待メンバーの表示名：一覧でその場で直す。主担当の名前もそろい、最初の管理者の表示名も残る */
+async function nameEdit(b, width) {
+  const tag = `表示名${width}`, ok = okf(tag), OW = fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8').match(/OWNER_EMAIL = '([^']+)'/)[1], SUB = 'sub@example.com', LEAD = 'lead@example.com', LEAD2 = 'lead2@example.com';
+  const { ctx, pg } = await page(b, { width, user: OW, tag });
+  const boot = async (p, h = '') => { await p.goto(`${ORIGIN}/index.html${h}`); await p.waitForTimeout(1200); };
+  await boot(pg); await pg.evaluate((l) => { const f = JSON.parse(localStorage.getItem('__fakefs') || '{}'); l.forEach(([e, name, role]) => { f['invites/' + e] = { email: e, name, role, invitedAt: 1, invitedBy: 'first@example.com' }; }); localStorage.setItem('__fakefs', JSON.stringify(f)); }, [[SUB, '見本 管理', 'admin'], [LEAD, '河村', 'leader'], [LEAD2, '', 'leader']]);
+  const inv = async (p) => { await p.goto(`${ORIGIN}/js/week-keys.js`); await boot(p, '#invites'); }, row = (e, p = pg) => p.locator(`.ivr[data-em="${e}"]`), box = (e, p) => row(e, p).locator('[data-ivn]'), btn = (e, p) => row(e, p).locator('[data-a="invName"]'), say = (p = pg) => p.locator('#toast').innerText(), data = async () => JSON.parse((await fsGet(pg))['appState/main'].data);
+  const set = async (e, v, p = pg) => { await box(e, p).fill(v); await btn(e, p).click(); await p.waitForTimeout(900); };
+  const mains = (p = pg) => p.evaluate(() => window.MV.DataSource.trainees().map((t) => t.main || '').sort().join());
+  await inv(pg);
+  ok('一覧に丸い1文字アイコンが無く、表示名の欄と権限の印がそれぞれ同じ位置にそろう', (await pg.locator('.ivr').count()) === 4 && (await pg.locator('#invites .av, .uchip .av').count()) === 0 && await pg.evaluate((m) => { const x = (q, k) => new Set([...document.querySelectorAll(q)].map((e) => Math.round(e.getBoundingClientRect()[k]))).size === 1; return x('.ivn input', 'left') && x('.ivn input', 'width') && x('.ivk .tag', m ? 'right' : 'left'); }, width < 500));
+  ok('追加の欄の案内は「例：山田 太郎（フルネーム）」', (await pg.locator('[data-iv="name"]').getAttribute('placeholder')) === '例：山田 太郎（フルネーム）');
+  const hid = await btn(LEAD).isVisible(); await box(LEAD).fill('   '); const vis = await btn(LEAD).isVisible(); await btn(LEAD).click(); await pg.waitForTimeout(300); const t0 = await say();
+  ok('「保存」は直したときだけ出る。空では保存しない', !hid && vis && t0.includes('表示名を入れてください') && (await fsGet(pg))['invites/' + LEAD].name === '河村');
+  await set(LEAD, '見本 管理');
+  ok('同じ表示名の人がいるときは保存しない', (await say()).includes('同じ表示名の人がいます') && (await fsGet(pg))['invites/' + LEAD].name === '河村');
+  const b0 = await mains(), c0 = JSON.stringify((await data()).com); await box(LEAD).fill('見本　花子'); await box(LEAD).press('Enter'); await pg.waitForTimeout(1200);
+  const g = (await fsGet(pg))['invites/' + LEAD], d1 = await data();
+  ok('一覧で直してEnterで保存でき、権限と招待の記録は変わらない', g.name === '見本 花子' && g.role === 'leader' && g.invitedAt === 1 && g.invitedBy === 'first@example.com' && (await box(LEAD).inputValue()) === '見本 花子');
+  ok('担当の新人の主担当と、主担当の候補も新しい名前にそろう。ほかの主担当とメモの記録は変わらない', b0.includes('河村') && (await mains()) === b0.split(',').map((x) => (x === '河村' ? '見本 花子' : x)).sort().join() && d1.master.opts.main.includes('見本 花子') && !d1.master.opts.main.includes('河村') && JSON.stringify(d1.com) === c0);
+  const { pg: pl } = await page(b, { ctx, width, user: LEAD, name: 'G名', tag: `${tag}・リーダー` }); await boot(pl, '#p/t23/now');
+  ok('名前を変えたリーダーは、右上に新しい名前が出て、自分の担当の新人を今までどおり編集できる', (await pl.locator('.uchip b').textContent()) === '見本 花子' && (await pl.locator('#rolock').count()) === 0 && (await pl.locator('#anasec [contenteditable]').count()) > 0);
+  await set(LEAD2, '見本 次郎');
+  ok('表示名が空だった人にも付けられ、主担当の確認を案内する', (await fsGet(pg))['invites/' + LEAD2].name === '見本 次郎' && (await say()).includes('基本情報の主担当'));
+  // 最初の管理者
+  await set(OW, '見本 一郎'); await inv(pg);
+  ok('最初の管理者の表示名も一覧で直せて、開き直しても一覧と右上に出る', (await box(OW).inputValue()) === '見本 一郎' && (await pg.locator('.uchip b').textContent()) === '見本 一郎' && (await data()).master.ownerName === '見本 一郎' && !(await fsGet(pg))['invites/' + OW] && (await row(OW).innerText()).includes('外せません'));
+  const { pg: pa } = await page(b, { ctx, width, user: SUB, name: 'G名', tag: `${tag}・管理者` }); await inv(pa);
+  const seen = await box(OW, pa).inputValue(); await set(SUB, '見本 三郎', pa); const s1 = (await fsGet(pa))['invites/' + SUB];
+  ok('追加した管理者にも同じ名前が見え、自分の表示名も直せる。権限の制約は変わらない', seen === '見本 一郎' && s1.name === '見本 三郎' && s1.role === 'admin' && (await pa.locator('.uchip b').textContent()) === '見本 三郎' && (await row(SUB, pa).innerText()).includes('自分の権限は変えられません') && (await pa.locator(`.ivr[data-em="${OW}"] [data-a="invDel"], .ivr[data-em="${OW}"] [data-a="invRole"]`).count()) === 0);
+  // 保存できなかったとき（招待が先に外されていた）
+  await inv(pg); await pg.evaluate((e) => { const f = JSON.parse(localStorage.getItem('__fakefs')); delete f['invites/' + e]; localStorage.setItem('__fakefs', JSON.stringify(f)); }, LEAD);
+  await set(LEAD, '見本 四郎');
+  ok('保存できなかったときは知らせ、主担当の名前も変えない', (await say()).includes('表示名を変更できませんでした') && (await box(LEAD).inputValue()) === '見本 四郎' && (await mains()).includes('見本 花子') && !(await mains()).includes('見本 四郎'));
+  await inv(pg); await pg.click('#datasec [data-a="blank"]'); await pg.click('.mdl [data-m="ok"]'); await pg.waitForTimeout(1200);
+  ok('空から始めても、最初の管理者の表示名は残る', (await data()).master.ownerName === '見本 一郎' && await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await ctx.close();
 }
 
 /* 編集できる範囲：全消去は最初の管理者だけ、リーダーの編集は自分が主担当の新人だけ（閲覧は全員分） */
@@ -3288,7 +3348,7 @@ async function scope(b, width) {
 
   // 3. リーダー：自分が主担当の新人
   await lead('#p/t23/now');
-  ok('リーダー：自分が主担当の新人は、閲覧専用にならず、記入・壁打ち・録音・メモが使える', (await pg.locator('#rolock').count()) === 0 && await pg.locator('#aibtn').isEnabled() && (await pg.locator('[data-a="recAdd"]').count()) === 1 && (await pg.locator('.rdz').count()) === 1 && (await pg.locator('[data-a="addCom"]').count()) === 1);
+  ok('リーダー：自分が主担当の新人は、閲覧専用にならず、記入・壁打ち・録音・メモが使える', (await pg.locator('#rolock').count()) === 0 && await pg.locator('#aibtn').isEnabled() && (await pg.locator('.radd').count()) === 1 && (await pg.locator('[data-a="recDel"]').count()) === 1 && (await pg.locator('[data-a="addCom"]').count()) === 1);
   await pg.fill('#anasec [data-b$=".pre.gap"]', '自分の担当に書いた課題'); await H.w(400);
   await pg.fill('#memo textarea', '自分の担当へのメモ'); await pg.click('[data-a="addCom"]'); await H.w(300);
   const s1 = JSON.parse(await dump());
@@ -3302,7 +3362,7 @@ async function scope(b, width) {
   await H.go('#p/t04/now');
   ok('リーダー：ほかの人が主担当の新人は、理由つきで閲覧専用と出る', (await pg.locator('#rolock').innerText()) === '閲覧専用（主担当：原さん、または管理者のみ編集できます）' && await pg.locator('#rolock').isVisible());
   if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/sc_${width}.png`, fullPage: true });
-  const ACT = ['aiAsk', 'recAdd', 'recSel', 'recUrl', 'recDel', 'res', 'chg', 'chgEv', 'ev', 'carryP', 'pSel', 'pDelSel', 'addProm', 'addCom', 'mbNote', 'mbEdit', 'setCls', 'reason', 'endIt', 'restore'];
+  const ACT = ['aiAsk', 'recUrl', 'recDel', 'res', 'chg', 'chgEv', 'ev', 'carryP', 'pSel', 'pDelSel', 'addProm', 'addCom', 'mbNote', 'mbEdit', 'setCls', 'reason', 'endIt', 'restore'];
   const free = () => pg.evaluate((A) => [...document.querySelectorAll('.bb [contenteditable], .bb input, .bb textarea, .bb select')].filter((x) => x.isContentEditable || (!x.disabled && !x.matches('.cmf, [data-a2="mbYear"]'))).length + document.querySelectorAll(A.map((a) => `.bb [data-a="${a}"]`).join()).length, ACT);
   const left = {}; for (const t of ['now', 'past', 'trend', 'info', 'end']) { await H.go(`#p/t04/${t}`); left[t] = [await free(), (await pg.locator('#rolock').count()) === 1]; }
   ok('閲覧専用：5つのタブのどれにも、使える入力欄と編集のボタンが無い', Object.values(left).every(([n, r]) => n === 0 && r)); if (Object.values(left).some(([n]) => n)) console.log('  残り', JSON.stringify(left));
@@ -3311,7 +3371,7 @@ async function scope(b, width) {
   ok('閲覧専用：課題・解決策、アクションプラン、結果、メモ、録音の箱は読める。印刷のボタンは無い', ['着地予測6件で目標10件', '同行して、決めた切り返しを確かめる', '○ できた', '同行1回目', '水曜の朝礼'].every((x) => see.includes(x)) && (await pg.locator('.rbt').inputValue()) === '見本の箱' && (await pg.locator('[data-a="prMonth"]').count()) === 0 && !/[★→■▶※⇒●◆＋]/.test(await pg.locator('#rolock').innerText()));
   ok('閲覧専用：横スクロールが出ない', await H.noHScroll());
   const b0 = await dump(), pid = JSON.parse(b0); const p04 = Object.values(pid.prom).filter((p) => p.tid === 't04').map((p) => p.id); let fm = 0;
-  for (const a of ACT) { const d = /^(res|chg|chgEv|ev|carryP|pSel)$/.test(a) ? { id: p04[0], v: 'no' } : a === 'recUrl' ? { id: 'rbx1' } : { tid: 't04', v: 'quit', sec: 'prom', force: '1' }; fm += await force(a, d); }
+  for (const a of ACT) { const d = /^(res|chg|chgEv|ev|carryP|pSel)$/.test(a) ? { id: p04[0], v: 'no' } : a === 'recUrl' || a === 'recDel' ? { tid: 't04', bid: 'rbx1' } : { tid: 't04', v: 'quit', sec: 'prom', force: '1' }; fm += await force(a, d); }
   ok('閲覧専用：直接呼び出しても、どの編集も動かない', fm === 0 && (await dump()) === b0 && (await say()).includes('閲覧専用（主担当：原さん'));
   await pg.evaluate((id) => {
     const put = (d, v) => { const n = document.createElement('input'); Object.assign(n.dataset, d); document.getElementById('app').append(n); n.value = v; n.focus(); ['input', 'change'].forEach((e) => { document.getElementById('app').append(n); n.dispatchEvent(new Event(e, { bubbles: true })); }); n.remove(); };
@@ -3557,6 +3617,7 @@ async function noAdmin(b, width) {
   await invites(b);
   for (const w of [1280, 390]) await noAdmin(b, w);
   for (const w of [1280, 390]) await roles(b, w);
+  for (const w of [1280, 390]) await nameEdit(b, w);
   for (const w of [1280, 390]) await scope(b, w);
   for (const w of [1280, 390]) await ownFirst(b, w);
   for (const w of [1280, 390]) await logoHome(b, w);

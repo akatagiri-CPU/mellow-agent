@@ -73,7 +73,7 @@ test('匿名化：氏名や連絡先の項目、仮IDでない番号は断り、
 }));
 
 test('追加した指標と比較：決めた項目の数字だけを通し、それ以外と氏名の項目は通さない', () => up({}, async ({ ask, calls }) => {
-  const kpi = { plan: 10, wins: 5, visitsPerDay: 157, talkIn: 21, talkOut: 16, dealIn: 4, dealOut: 1, faceRate: 24.84, mainRate: 34.03, talkInRate: 14.38, talkOutRate: 10.96, dealInRate: 19.05, dealOutRate: 6.25, supportWins: 2, soloWins: 3, soloRate: 60, soloProd: 0.27, supportProd: 0.18 };
+  const kpi = { plan: 10, wins: 5, visitsPerDay: 157, talkIn: 21, talkOut: 16, dealIn: 4, dealOut: 1, faceRate: 24.84, mainRate: 34.03, talkInRate: 4.9, talkOutRate: 3.73, dealInRate: 19.05, dealOutRate: 6.25, supportWins: 2, soloWins: 3, soloRate: 60, soloProd: 0.27, supportProd: 0.18 };
   const wk = { work: 4, wins: 0, visits: 600, talk: 12, deal: 0 };
   const cmp = { thisWeek: { from: '12/14', to: '12/17', ...wk }, lastWeek: { from: '12/7', to: '12/13', ...wk, wins: 3 }, diff: { wins: -3 }, weekday: { work: 8, wins: 2, prod: 0.25 }, weekend: { work: 3, wins: 3, prod: 1 } };
   const days = [{ date: '12/14', kind: '稼働', visits: 150, talk: 5, talkIn: 3, talkOut: 2, dealIn: 0, dealOut: 1, wins: 1 }];
@@ -100,7 +100,7 @@ test('画面側の指標の計算：表と同じ数え方で、分母が0・空�
   const mk = (days, week = '2026-12-14') => { const entry = { asOf: '2026-12-15', days }; return N.calc({ month: '2026-12', week, entry, rows: N.rowsOf(entry, '2026-12'), target: 10 }); };
   // 12/12(土) 12/13(日) は先週、12/14(月) 12/15(火) は今週
   const o = mk([[12, 1, 1, 2, 100, 0, 30, 10, 3, 2, 1, 1], [13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [14, 1, 1, 1, 101, 0, 33, 11, 4, 0, 1, 0], [15, '研修', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]);
-  assert.deepEqual(J(N.coachKpi(o, { wins: 1 })), { visitsPerDay: 101, talkIn: 7, talkOut: 2, dealIn: 2, dealOut: 1, faceRate: 31.34, mainRate: 33.33, talkInRate: 33.33, talkOutRate: 9.52, dealInRate: 28.57, dealOutRate: 50, supportWins: 1, soloWins: 2, soloRate: 67, soloProd: 1, supportProd: 0.5 });
+  assert.deepEqual(J(N.coachKpi(o, { wins: 1 })), { visitsPerDay: 101, talkIn: 7, talkOut: 2, dealIn: 2, dealOut: 1, faceRate: 31.34, mainRate: 33.33, talkInRate: 11.11, talkOutRate: 3.17, dealInRate: 28.57, dealOutRate: 50, supportWins: 1, soloWins: 2, soloRate: 67, soloProd: 1, supportProd: 0.5 });
   assert.deepEqual(J(N.coachComparison(o)), { thisWeek: { from: '12/14', to: '12/15', work: 1, wins: 1, visits: 101, talk: 4, deal: 1 }, lastWeek: { from: '12/7', to: '12/13', work: 1, wins: 2, visits: 100, talk: 5, deal: 2 }, diff: { work: 0, wins: -1, visits: 1, talk: -1, deal: -1 }, weekday: { work: 1, wins: 1, prod: 1 }, weekend: { work: 1, wins: 2, prod: 2 } });
   for (const sup of [undefined, {}, { wins: null }, { wins: 9 }]) assert.ok(!('supportWins' in N.coachKpi(o, sup)));
   assert.equal(N.coachKpi(o, { wins: 0 }).soloRate, 100);

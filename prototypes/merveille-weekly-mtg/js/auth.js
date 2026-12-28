@@ -122,6 +122,7 @@
       list: () => Promise.resolve(Object.values(read()).map((x) => Object.assign({}, x, { role: roleOf(x.role) }))),
       add: (email, name, role) => { const m = read(); m[email] = { email, name: name || '', role: roleOf(role), invitedAt: new Date().toISOString(), invitedBy: OWNER }; write(m); return Promise.resolve(); },
       setRole: (em, role) => { const m = read(); if (!m[em]) return Promise.reject(new Error('not-found')); m[em].role = roleOf(role); write(m); return Promise.resolve(); },
+      setName: (em, name, role) => { const m = read(); if (!m[em]) return Promise.reject(new Error('not-found')); Object.assign(m[em], { name, role: roleOf(role) }); write(m); return Promise.resolve(); },
       remove: (em) => { const m = read(); delete m[em]; write(m); return Promise.resolve(); },
     };
     const q = new URLSearchParams(location.search), role = q.get('role'), owner = role !== 'leader', nm = (q.get('name') || '').trim().slice(0, 40);
@@ -403,6 +404,8 @@
       }),
       add: (email, name, role) => fs.setDoc(fs.doc(db, MV.INVITES, lower(email)), { email: lower(email), name: name || '', role: roleOf(role), invitedAt: fs.serverTimestamp(), invitedBy: by }),
       setRole: (em, role) => fs.updateDoc(fs.doc(db, MV.INVITES, lower(em)), { role: roleOf(role) }),
+      // 権限の無い以前の招待もルールで通るように、今の権限を一緒に入れる（権限は変わらない）
+      setName: (em, name, role) => fs.updateDoc(fs.doc(db, MV.INVITES, lower(em)), { name, role: roleOf(role) }),
       remove: (em) => fs.deleteDoc(fs.doc(db, MV.INVITES, lower(em))),
     };
   }

@@ -73,7 +73,7 @@
   function coachKpi(o, sup) {
     const p = (a, b) => (num(a) && b > 0 ? +((a / b) * 100).toFixed(2) : null), x = support(o, sup);
     return { visitsPerDay: num(o.visits) && o.work > 0 ? Math.round(o.visits / o.work) : null, talkIn: o.inTalk, talkOut: o.outTalk, dealIn: o.inDeal, dealOut: o.outDeal,
-      faceRate: p(o.face, o.visits), mainRate: p(o.main, o.face), talkInRate: p(o.inTalk, o.main), talkOutRate: p(o.outTalk, o.main), dealInRate: p(o.inDeal, o.inTalk), dealOutRate: p(o.outDeal, o.outTalk),
+      faceRate: p(o.face, o.visits), mainRate: p(o.main, o.face), talkInRate: p(o.inTalk, o.face), talkOutRate: p(o.outTalk, o.face), dealInRate: p(o.inDeal, o.inTalk), dealOutRate: p(o.outDeal, o.outTalk),
       ...(x.err || !num(val((sup || {}).wins)) ? {} : { supportWins: sup.wins, soloWins: x.solo, soloRate: x.ratio, soloProd: x.sp, supportProd: x.ap }) };
   }
   /** 今週と先週、平日と土日の比較。日別の記録がない側は入れない。diff は両方そろった項目だけ（今週から先週を引いた数） */
@@ -102,7 +102,7 @@
   const none = (t) => `<p class="mvnone">${t}</p>`;
   function actTable(o) {
     const K = [['visits', '訪問'], ['face', '対面'], ['main', '主権対面'], ['inTalk', '宅内商談'], ['outTalk', '宅外商談'], ['inDeal', '宅内契約'], ['outDeal', '宅外契約']];
-    const FROM = { face: 'visits', main: 'face', inTalk: 'main', outTalk: 'main', inDeal: 'inTalk', outDeal: 'outTalk' };
+    const FROM = { face: 'visits', main: 'face', inTalk: 'face', outTalk: 'face', inDeal: 'inTalk', outDeal: 'outTalk' };
     const tr = (l, f) => `<tr><th scope="row">${l}</th>${K.map(([k]) => `<td>${f(k)}</td>`).join('')}</tr>`;
     const per = (k) => (!(o.wins > 0) || !num(o[k]) ? '-' : /Deal$/.test(k) ? (o[k] > 0 ? '1' : '-') : n0(o[k] / o.wins));
     // 1日目標目安：1件あたりの行動量に、残獲得を残営業日で割った数を掛ける（足りなくならないよう切り上げ）
@@ -131,7 +131,7 @@
       : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const kpi = [k('稼働日数', n0(o.work, '日', na), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件', na), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits, '', na), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
-      k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.main)} / ${pct(o.outTalk, o.main)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
+      k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.face)} / ${pct(o.outTalk, o.face)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
