@@ -751,6 +751,7 @@
 <h2>課題・打ち手・結果</h2><table><thead><tr><th scope="col">週</th><th scope="col">課題</th><th scope="col">変えた打ち手</th><th scope="col">アクションプランと結果</th></tr></thead><tbody>${ws.map(row).join('') || '<tr><td colspan="4">この月の記録はまだありません</td></tr>'}</tbody></table>`;
   }
   function printMonth(t, w) {
+    if (!ownerOnly()) return; // リーダーからは、どの呼び出し方でも印刷しない
     document.getElementById('prt')?.remove();
     const d = document.createElement('div'); d.id = 'prt'; d.innerHTML = monthReport(t, w); document.body.appendChild(d);
     document.documentElement.classList.add('prt');
@@ -1184,7 +1185,8 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     toast(`${ts.length}名を削除しました。空になった箱は「箱を整理」で消せます`);
   }
 
-  const PRB = (tid) => `<button type="button" class="btn sec sm prb" data-a="prMonth" data-tid="${tid}">月次まとめを印刷</button>`;
+  /** 月次まとめの印刷は管理者だけに出す（押されたときも printMonth で止める） */
+  const PRB = (tid) => (SES.owner ? `<button type="button" class="btn sec sm prb" data-a="prMonth" data-tid="${tid}">月次まとめを印刷</button>` : '');
   const TABS = [['now', '今週の面談'], ['past', '月間レビュー'], ['trend', '推移'], ['info', '基本情報'], ['end', '管理終了']];
   function boxHead(t, w) {
     const e = endOf(t.id), c = e ? 'ended' : clsOf(t.id, w).c;

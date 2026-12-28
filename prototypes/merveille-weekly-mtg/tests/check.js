@@ -2541,6 +2541,45 @@ async function planLine(b, width) {
   await ctx.close();
 }
 
+/* 要注意と注意のラベルは枠なしの赤文字。月次まとめの印刷は管理者だけ */
+async function alertPrint(b, width) {
+  const H = await open(b, width, `赤文字と印刷${width}`), { pg, ok } = H, mobile = width < 500; await H.reset();
+  const as = async (n, role) => { await pg.goto('about:blank'); await pg.goto(`${BASE}&role=${role}&name=${encodeURIComponent(n)}`); await H.w(400); };
+  /** 見えているものだけの、文字・色・背景・枠・余白 */
+  const look = (q) => pg.evaluate((x) => [...document.querySelectorAll(x)].filter((e) => e.getClientRects().length).map((e) => { const s = getComputedStyle(e); return { t: e.textContent, c: s.color, bg: s.backgroundColor, bw: ['Top', 'Right', 'Bottom', 'Left'].reduce((a, k) => a + parseFloat(s[`border${k}Width`]), 0), sh: s.boxShadow, pad: parseFloat(s.paddingLeft) }; }), q);
+  const RED = await pg.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--r)'; document.body.appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; });
+  const bare = (xs) => xs.length > 0 && xs.every((x) => x.c === RED && x.bg === 'rgba(0, 0, 0, 0)' && x.bw === 0 && x.sh === 'none' && x.pad === 0), framed = (xs) => xs.length > 0 && xs.every((x) => x.bg !== 'rgba(0, 0, 0, 0)' && x.bw > 0);
+  await H.go('#p/t04/now');
+  const w1 = await look('.bh .bd'), a1 = await look('.bh .wal');
+  ok(`氏名の横の「要注意」「目標未達ペース」は、枠・背景なしの赤文字（${RED}）`, w1.map((x) => x.t).join() === '要注意' && a1.map((x) => x.t).includes('目標未達ペース') && bare(w1) && bare(a1));
+  ok('協力店の区分ラベルは枠つきのまま', framed(await look('.bh .meta [class*="lb-"]')));
+  if (!mobile) {
+    await H.openAll(); const c = await look('.plist .wal'), l = await look('.plist .lbl');
+    ok(`左のカードの注意のラベルも、すべて枠・背景なしの赤文字（${c.length}件）`, c.length >= 2 && c.some((x) => x.t.startsWith('目標未達ペース')) && bare(c));
+    ok(`左のカードのインハウス・協力店などは枠つきのまま（${[...new Set(l.map((x) => x.t))].join('・')}）`, l.some((x) => x.t === 'インハウス') && l.some((x) => x.t === '協力店') && framed(l));
+    await H.click('.pp[data-tid="t04"]'); ok('選んでいるカードでも赤文字のまま', bare(await look('.plist .pp.on .wal')));
+  }
+  // ほかの種類の注意のラベルも同じ見た目
+  await pg.evaluate(() => { const S = window.MV.app.state(); S.prom.zz = { id: 'zz', tid: 't04', wk: '2026-12-06', what: '見本', who: 'self', due: '', at: '2026-12-07', cn: 2 }; S.pres.zz = { v: 'no', why: 'a' }; }); await H.go('#p/t24/now'); await H.go('#p/t04/now');
+  const a2 = await look('.bh .wal'); ok(`連続未達など、ほかの注意のラベルも同じ（${a2.map((x) => x.t).join('・')}）`, a2.length >= 2 && bare(a2));
+  await H.go('#p/t24/now'); const nb = await look('.bh .bd'); ok('「通常」は黄緑の枠つきのまま', nb.map((x) => x.t).join() === '通常' && framed(nb) && nb[0].c !== RED);
+  await H.go('#targets'); const tg = await look('.bd.watch'); ok('月間目標と基準の一覧の「要注意」も赤文字', bare(tg));
+  ok('横スクロールなし', await H.noHScroll());
+  // 印刷：管理者
+  const spy = () => pg.evaluate(() => { window.__p = 0; window.print = () => { window.__p++; }; }), cnt = () => pg.evaluate(() => window.__p), TABS = ['now', 'past', 'trend', 'info', 'end'];
+  await as('片桐', 'admin'); await H.go('#p/t04/now'); await spy(); await pg.click('[data-a="prMonth"]'); await H.w(150);
+  ok('管理者：「月次まとめを印刷」が出て、押すと印刷する', (await cnt()) === 1 && (await pg.locator('#prt').count()) === 1); await pg.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  // 印刷：リーダー（自分が主担当の人も、ほかの人も）
+  await as('河村', 'leader'); await spy(); let seen = 0; for (const id of ['t23', 't04']) for (const x of TABS) { await H.go(`#p/${id}/${x}`); seen += await pg.locator('[data-a="prMonth"]').count(); if (await H.has('月次まとめを印刷')) seen++; }
+  ok('リーダー：自分の担当でもほかの担当でも、5つのタブのどこにも「月次まとめを印刷」が出ない', seen === 0);
+  for (const id of ['t23', 't04']) {
+    await H.go(`#p/${id}/now`);
+    await pg.evaluate((x) => { const e = document.createElement('button'); e.dataset.a = 'prMonth'; e.dataset.tid = x; document.querySelector('.bh').appendChild(e); e.click(); e.remove(); }, id); await H.w(150);
+    ok(`リーダー：ボタンを作って呼び出しても印刷されない（${id === 't23' ? '自分の担当' : 'ほかの担当'}）`, (await cnt()) === 0 && (await pg.locator('#prt').count()) === 0 && (await pg.locator('#toast').innerText()).includes('この操作は管理者だけが使えます') && !(await pg.evaluate(() => document.documentElement.classList.contains('prt'))));
+  }
+  await H.ctx.close();
+}
+
 /* AIと壁打ちする・自動アラート・値の区別・月次まとめの印刷 */
 async function coachEtc(b, width) {
   const H = await open(b, width, `AIと注意${width}`), { pg, ok } = H, mobile = width < 500; await H.reset();
@@ -3249,7 +3288,7 @@ async function scope(b, width) {
   ok('閲覧専用：5つのタブのどれにも、使える入力欄と編集のボタンが無い', Object.values(left).every(([n, r]) => n === 0 && r)); if (Object.values(left).some(([n]) => n)) console.log('  残り', JSON.stringify(left));
   await H.go('#p/t04/now');
   const see = await pg.locator('.bb').innerText();
-  ok('閲覧専用：課題・解決策、アクションプラン、結果、メモ、録音の箱は読め、印刷もできる', ['着地予測6件で目標10件', '同行して、決めた切り返しを確かめる', '○ できた', '同行1回目', '水曜の朝礼'].every((x) => see.includes(x)) && (await pg.locator('.rbt').inputValue()) === '見本の箱' && await pg.locator('[data-a="prMonth"]').isEnabled() && !/[★→■▶※⇒●◆＋]/.test(await pg.locator('#rolock').innerText()));
+  ok('閲覧専用：課題・解決策、アクションプラン、結果、メモ、録音の箱は読める。印刷のボタンは無い', ['着地予測6件で目標10件', '同行して、決めた切り返しを確かめる', '○ できた', '同行1回目', '水曜の朝礼'].every((x) => see.includes(x)) && (await pg.locator('.rbt').inputValue()) === '見本の箱' && (await pg.locator('[data-a="prMonth"]').count()) === 0 && !/[★→■▶※⇒●◆＋]/.test(await pg.locator('#rolock').innerText()));
   ok('閲覧専用：横スクロールが出ない', await H.noHScroll());
   const b0 = await dump(), pid = JSON.parse(b0); const p04 = Object.values(pid.prom).filter((p) => p.tid === 't04').map((p) => p.id); let fm = 0;
   for (const a of ACT) { const d = /^(res|chg|chgEv|ev|carryP|pSel)$/.test(a) ? { id: p04[0], v: 'no' } : a === 'recUrl' ? { id: 'rbx1' } : { tid: 't04', v: 'quit', sec: 'prom', force: '1' }; fm += await force(a, d); }
@@ -3480,6 +3519,7 @@ async function logoHome(b, width) {
   await t29(b, 1280);
   await t29(b, 390);
   await t29(b, 1440);
+  for (const w of [1280, 390]) await alertPrint(b, w);
   await t30(b, 1280);
   await t30(b, 390);
   await t30(b, 1440);
