@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
+import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, closeMonth, closingMonth, closingWork, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
 import '../js/week-keys.js'; // 画面と同じ週の決め方（globalThis.MV に入る）
 import { buildCookie, liveCookie, parseCookie, publicKey, seal, unseal } from './mv-session.mjs';
 
@@ -653,4 +653,94 @@ test('週の始まり：毎朝の集計は、以前の月曜のキーが残る�
   const s = state(); s.wk = { 'a1|2026-12-14': { pre: { gap: '残す課題' } } }; s.master.metrics = { 'a1|2026-12-14': { planned: 22 } };
   const db = mockStore(s), r = await go({ store: db }), M = db.doc.master.metrics; assert.equal(r.code, EXIT.ok);
   assert.ok(!Object.keys({ ...M, ...db.doc.wk }).some((k) => k.endsWith('2026-12-14'))); assert.equal(M[week].wins, 3); assert.equal(db.doc.wk[week].pre.gap, '残す課題');
+});
+
+/* ---------- 月締め（前月の予定稼働日数を実働にそろえる） ---------- */
+const jan = (d, h = 7) => new Date(Date.parse(`2027-01-0${d}T00:00:00Z`) + (h - 9) * 3600000); // 2027年1月 d日 h時（日本時間）
+// 12月：実働18日、予定20日。1月1日の朝6時に同期済み
+const dec = (o = {}) => monthly({ days: [day('2026-12-28', 1, 2), day('2026-12-29', 1, 1), day('2026-12-31', 1, 0)], totals: { m_wins: 9, m_days: 18, m_plan: 20, m_face: 142, m_home: 9 }, sync: { pending: false, last_synced_at: '2026-12-31T21:00:00Z' }, ...o });
+const DECW = ['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27'];
+const closeState = (planned = 20, more = {}) => {
+  const s = state(); delete s.master.added.a2;
+  s.master.metrics = Object.fromEntries([['2026-11-29', '2026-11'], ['2026-12-06', '2026-12'], ['2026-12-13', '2026-12'], ['2026-12-20', '2026-12']].map(([w, m]) => [`a1|${w}`, { month: m, prod: 0.5, planned, fc: Math.round(0.5 * planned), ...more }]));
+  return s;
+};
+const closeGo = (db, now, m = dec(), o = {}) => { const a = mockApi((u) => (u.pathname.endsWith('monthly') ? reply(typeof m === 'function' ? m(u.searchParams.get('month')) : m) : null)); return go({ store: db, now, fetchImpl: a.f, ...o }).then((r) => ({ ...r, calls: a.calls })); };
+const plans = (db) => DECW.map((w) => db.doc.master.metrics[`a1|${w}`]?.planned);
+
+test('月締め：月初の1日から3日だけ、前月を締める対象にする', () => {
+  assert.deepEqual(['2027-01-01', '2027-01-03', '2027-01-04', '2026-12-31', '2027-03-02'].map(closingMonth), ['2026-12', '2026-12', '', '', '2027-02']);
+});
+test('月締め：予定と実働に差があれば、前月の全週の予定を実働にそろえ、着地予測も計算し直す', async () => {
+  const db = mockStore(closeState()), r = await closeGo(db, jan(1)), M = db.doc.master;
+  assert.equal(r.code, EXIT.ok); assert.deepEqual(plans(db), [18, 18, 18, 18]);
+  assert.deepEqual(DECW.map((w) => M.metrics[`a1|${w}`].fc), [9, 9, 9, 9]);
+  assert.equal(M.metrics['a1|2026-11-29'].planned, 20, '前々月の週は変えない');
+  assert.deepEqual(M.mvSync.closedMonths, { 'a1|2026-12': '2027-01-01T07:00' });
+  const log = db.doc.wk['a1|2026-12-27'].log.filter((e) => e.f === 'mvClose');
+  assert.equal(log.length, 1); assert.match(log[0].text, /12月の月締めで、予定稼働日数（月間）を20日から実働の18日に/);
+  assert.ok(r.lines.some((l) => l === '月締め 2026-12：確定1名（うち予定稼働日数を実働にそろえた人1名）'));
+});
+test('月締め：手入力の予定も、最初に締めるときは実働にそろえる。手で直した着地予測は変えない', async () => {
+  const s = closeState(22); s.master.metrics['a1|2026-12-20'] = { month: '2026-12', prod: 0.5, planned: 22, fc: 30, manual: { fc: true } };
+  const db = mockStore(s); await closeGo(db, jan(1));
+  assert.deepEqual(plans(db), [18, 18, 18, 18]); assert.equal(db.doc.master.metrics['a1|2026-12-20'].fc, 30);
+});
+test('月締め：差がなければ数値と履歴は変えず、締めた印だけを残す', async () => {
+  const s = closeState(18), db = mockStore(s), before = structuredClone(s.master.metrics);
+  const r = await closeGo(db, jan(1), dec({ totals: { m_wins: 9, m_days: 18, m_plan: 18, m_face: 142, m_home: 9 } }));
+  for (const k of Object.keys(before)) assert.deepEqual(db.doc.master.metrics[k], before[k]);
+  assert.ok(db.doc.master.mvSync.closedMonths['a1|2026-12']); assert.ok(!db.doc.wk['a1|2026-12-27'].log.some((e) => e.f === 'mvClose'));
+  assert.ok(r.lines.some((l) => l.includes('確定1名（うち予定稼働日数を実働にそろえた人0名）')));
+});
+test('月締め：同じ月は1度だけ。締めたあとに人が直した予定も、空にした予定も残す', async () => {
+  for (const v of [21, null]) {
+    const db = mockStore(closeState()); await closeGo(db, jan(1)); const mark = db.doc.master.mvSync.closedMonths['a1|2026-12'];
+    DECW.forEach((w) => { db.doc.master.metrics[`a1|${w}`].planned = v; });
+    for (const now of [jan(1, 8), jan(2), jan(3)]) {
+      const r = await closeGo(db, now); assert.deepEqual(plans(db), [v, v, v, v]); assert.ok(!r.lines.some((l) => l.startsWith('月締め')));
+    }
+    assert.equal(db.doc.master.mvSync.closedMonths['a1|2026-12'], mark); assert.equal(db.doc.wk['a1|2026-12-27'].log.filter((e) => e.f === 'mvClose').length, 1);
+  }
+});
+test('月締め：1日に取得できなかった人は、2日か3日の朝に補う。4日以降は締めない', async () => {
+  for (const [d, want] of [[2, 18], [3, 18], [4, 20]]) { const db = mockStore(closeState()); await closeGo(db, jan(d)); assert.equal(plans(db)[0], want, `${d}日`); }
+});
+test('月締め：最終日までの実績がそろうまで待つ。3日の朝だけは月末の日の同期でも締める', async () => {
+  const at = (t, pending = false) => dec({ sync: { pending, last_synced_at: t } }), db = mockStore(closeState());
+  await closeGo(db, jan(1), at('2026-12-31T03:00:00Z')); assert.equal(plans(db)[0], 20); assert.ok(!db.doc.master.mvSync.closedMonths);
+  await closeGo(db, jan(2), at('2027-01-01T03:00:00Z', true)); assert.equal(plans(db)[0], 20);
+  await closeGo(db, jan(3), at('2026-12-31T03:00:00Z')); assert.deepEqual(plans(db), [18, 18, 18, 18]);
+  assert.equal(closingWork(at('2026-12-30T03:00:00Z'), checkConfig(config()).fields, '2026-12', '2027-01-03'), null);
+});
+test('月締め：実働が0日や31日を超えるときは、そろえず印も付けない', async () => {
+  for (const n of [0, 32, null]) {
+    const db = mockStore(closeState()); await closeGo(db, jan(1), dec({ totals: { m_wins: 9, m_days: n, m_plan: 20, m_face: 1, m_home: 1 } }));
+    assert.equal(plans(db)[0], 20); assert.ok(!(db.doc.master.mvSync.closedMonths || {})['a1|2026-12']);
+  }
+});
+test('月締め：3日の朝に前月を読まない月でも、締めていない人の分だけ前月を足して読む', async () => {
+  // 2027年5月は2日が日曜。3日の朝の集計は5月だけを読む
+  const now = new Date('2027-05-02T22:00:00Z'); assert.deepEqual(periodOf('2027-05-03').months, ['2027-05']);
+  const rec = (m) => (m === '2027-04' ? monthly({ days: [day('2027-04-30', 1, 1)], totals: { m_wins: 9, m_days: 17, m_plan: 20, m_face: 1, m_home: 1 }, sync: {} }) : monthly({ days: [day('2027-05-02', 1, 1)], totals: { m_wins: 1, m_days: 1, m_plan: 21, m_face: 1, m_home: 1 }, sync: {} }));
+  const s = state(); delete s.master.added.a2; s.master.metrics = { 'a1|2027-04-18': { month: '2027-04', prod: 0.5, planned: 20, fc: 10 }, 'a1|2027-04-25': { month: '2027-04', prod: 0.5, planned: 20, fc: 10 } };
+  const db = mockStore(s); await closeGo(db, now, rec); const M = db.doc.master.metrics;
+  assert.deepEqual([M['a1|2027-04-18'].planned, M['a1|2027-04-25'].planned, M['a1|2027-05-02'].planned], [17, 17, 21]);
+  const again = await closeGo(db, new Date('2027-05-02T23:00:00Z'), rec);
+  assert.ok(!again.calls.some((c) => c.url.searchParams.get('month') === '2027-04'), '締めたあとは前月を読まない');
+});
+test('月締め：即時取得では締めない。DRY_RUN では書き込まず、公開ログにも氏名を出さない', async () => {
+  const s = closeState(); s.master.mvQueue = [{ tid: 'a1', at: '2026-12-31T20:00:00Z' }];
+  const q = mockStore(s); await closeGo(q, jan(1), dec(), { env: { ...env, QUEUE_ONLY: '1' } }); assert.equal(plans(q)[0], 20);
+  const db = mockStore(closeState()), r = await closeGo(db, jan(1), dec(), { env: { ...env, DRY_RUN: '1', MV_NIPPO_QUIET_LOGS: '1' } });
+  assert.equal(db.writes, 0); assert.ok(r.lines.some((l) => l.includes('月締め 2026-12：確定予定1名'))); assert.ok(!r.lines.join().includes('見本'));
+});
+test('月締め：締めた月の残営業日は0。翌朝の集計でも戻らない', async () => {
+  const c = config(); c.fields.totals.planned = ''; c.fields.totals.worked = '';
+  const m = dec({ days: [['2026-12-28', 1], ['2026-12-29', 1], ['2026-12-30', 0]].map(([d, w]) => ({ ...day(d, w, 1), planned: true })) });
+  const db = mockStore(closeState(3));
+  for (const n of [1, 2]) { await closeGo(db, jan(n), m, { config: c }); const e = db.doc.master.mv['a1|2026-12']; assert.deepEqual([e.sum.work, e.sum.rest, plans(db)[0]], [2, 0, 2]); }
+});
+test('月締め：その月の週の記録が1つも無い人には、記録を作らず印も付けない', () => {
+  const s = state(); assert.deepEqual(closeMonth(s, 'a1', '2026-12', 18, jan(1)), { closed: false, changed: false }); assert.ok(!s.master.metrics && !s.master.mvSync);
 });

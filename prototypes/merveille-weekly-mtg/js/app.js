@@ -109,8 +109,8 @@
    * 以前の「配属・ラベル」1項目を、所属の箱（dept）と区分ラベル（label）に分ける。引き継ぎは最初の1度だけ行う（区分ラベルの選択肢がまだ無いことが目印）。
    * 箱はそのまま残し、箱の名前に区分（インハウスなど）が入っていれば区分ラベルにも写す。写したあとは箱の名前を変えても連動しない
    */
-  function splitLabel(O, base) {
-    const M = S.master, guess = (d) => base.find((v) => String(d || '').includes(v)) || '';
+  function splitLabel(O, base, old) {
+    const M = S.master, guess = (d) => old.find((v) => String(d || '').includes(v)) || '';
     // 画面で追加した人の変更は added に1つにまとめる（edits にも残っていると、基本情報で直しても反映されないため）
     Object.keys(M.added).forEach((id) => { if (isObj(M.edits[id])) { Object.assign(M.added[id], M.edits[id]); delete M.edits[id]; } });
     DS.trainees().forEach((t) => {
@@ -121,9 +121,23 @@
       if (add) add.label = g; else if (g && !Array.isArray(O.label)) M.edits[t.id] = Object.assign({}, own, { label: g });
     });
     if (Array.isArray(O.label)) return;
-    O.label = base.slice();
+    O.label = base.concat(old);
     // 以前の選択肢に入っていた区分の名前は、箱として使っている人がいなければ箱の一覧から外す
-    O.dept = O.dept.filter((v) => !base.includes(String(v).trim()) || DS.trainees().some((t) => String(t.dept || '').trim() === String(v).trim()));
+    O.dept = O.dept.filter((v) => !old.includes(String(v).trim()) || DS.trainees().some((t) => String(t.dept || '').trim() === String(v).trim()));
+  }
+  /**
+   * 区分ラベルの選択肢を、今の3種類にそろえる。最初の1度だけ3種類を先頭に足し、以前の選択肢（インハウス・協力店・協力会社）は使っている人がいるものだけ残す。
+   * 残した名前は labelOld に控え、使う人がいなくなったら選択肢から外す。新人に保存してある区分ラベルは書き換えない
+   */
+  function tidyLabels(O, base, old) {
+    const used = (v) => DS.trainees().some((t) => String(t.label || '').trim() === v);
+    if (!Array.isArray(O.labelOld)) {
+      O.labelOld = old.filter((v) => O.label.includes(v));
+      O.label = base.concat(O.label.filter((v) => !base.includes(v)));
+    }
+    const gone = O.labelOld.filter((v) => !used(v));
+    O.label = O.label.filter((v) => !gone.includes(v));
+    O.labelOld = O.labelOld.filter((v) => !gone.includes(v));
   }
   function normalize() {
     MV.toSundayWeeks(S); // 以前の月曜始まりの記録を、日曜始まりの週へ引き継ぐ（以前の画面を開いたままの人が保存した分も、届くたびにそろえる）
@@ -167,8 +181,9 @@
     const uniq = (a) => [...new Set(a.map((x) => String(x || '').trim()).filter(Boolean))];
     if (!Array.isArray(O.dept)) O.dept = uniq([...(SO.dept || []), ...DS.trainees().map((t) => t.dept)]);
     if (!Array.isArray(O.main)) O.main = uniq([...(S.master.blank ? [] : SO.main || []), ...(S.master.people || []), ...DS.trainees().map(mainOf), ...(S.master.blank && !SES.owner ? [ME] : [])]);
-    splitLabel(O, SO.label || []);
+    splitLabel(O, SO.label || [], SO.labelOld || []);
     O.dept = uniq(O.dept); O.label = uniq(O.label); O.main = uniq(O.main);
+    tidyLabels(O, SO.label || [], SO.labelOld || []);
   }
   DS.useLocal((S && S.master) || {});
   clock();
@@ -327,7 +342,7 @@
     const tg0 = tgOf(tid, w), tg = num(tg0) ? int(tg0) : null, fc = num(m.fc) ? int(m.fc) : null, prod = num(m.prod) ? m.prod : null, std = stdOf(tid, w);
     return { m, tg, fc, prod, std, planned: planOf(m), gap: fc != null && tg != null ? fc - tg : null };
   }
-  /** 通常になるのは、生産性 >= 基準値 かつ 着地予測 >= 月間目標 のときだけ。値が無いときは0とせず、要注意の理由に出す */
+  /** 順調になるのは、生産性 >= 基準値 かつ 着地予測 >= 月間目標 のときだけ。値が無いときは0とせず、要注意の理由に出す */
   function judge(tid, w) {
     const x = nums(tid, w), why = [], noPlan = x.planned == null && (x.std == null || x.fc == null);
     if (x.prod == null) why.push('生産性の記録なし');
@@ -342,7 +357,7 @@
     const a = judge(tid, w), man = S.master.cls[tid];
     return { c: man || a.c, auto: a, manual: !!man };
   }
-  const CLS = { focus: '重点', watch: '要注意', normal: '通常', ended: '管理終了' };
+  const CLS = { focus: '重点', watch: '要注意', normal: '順調', ended: '管理終了' };
   const light = (tid, w) => clsOf(tid, w).c === 'normal';
   function whyText(tid, w) {
     const c = clsOf(tid, w);
@@ -353,11 +368,11 @@
 
   /* ---------- 所属の箱・区分ラベル・主担当の選択肢（全員で共有。追加と削除ができる） ---------- */
   const OPTL = { dept: '所属の箱（課・部署）', label: '区分ラベル', main: '主担当' };
-  const OPTX = { dept: '例：営業1課', label: '例：協力店', main: '例：佐藤' };
+  const OPTX = { dept: '例：営業1課', label: '例：業務委託', main: '例：佐藤' };
   const useOf = (k, v) => DS.trainees().filter((t) => boxVal(t, k) === v).length;
   const labelOf = (t) => String(t.label || '').trim();
-  /** 区分ラベルの色：決まった3つと未設定は固定、ほかは名前ごとにいつも同じ色 */
-  const LBC = { '': 'lb-none', 'インハウス': 'lb-g', '協力店': 'lb-y', '協力会社': 'lb-b' };
+  /** 区分ラベルの色：管理する2種類（インハウス）だけに色を付け、アウトは白地とグレーの枠。以前の3つは前の色のまま、ほかは名前ごとにいつも同じ色 */
+  const LBC = { '': 'lb-none', 'インハウス（自社）': 'lb-g', 'インハウス（代理店）': 'lb-y', 'アウト（代理店）': 'lb-o', 'インハウス': 'lb-g', '協力店': 'lb-y', '協力会社': 'lb-b' };
   const lblCls = (v) => (Object.hasOwn(LBC, v) ? LBC[v] : 'lb-x' + ([...v].reduce((n, c) => n + c.codePointAt(0), 0) % 4));
   const lblTag = (t) => `<span class="lbl ${lblCls(labelOf(t))}" title="区分ラベル：${esc(labelOf(t) || '未設定')}">${esc(labelOf(t) || '未設定')}</span>`;
   /* 管理者には新人を付けないので、主担当の候補と「担当ごと」の箱から管理者を外す。すでに主担当になっている管理者は、その新人が見えなくならないように残す */
@@ -397,7 +412,7 @@
   const oselOf = (k) => (OSEL[k] = (OSEL[k] || []).filter((v) => optsVis(k).includes(v)));
   function optEd(k) {
     const list = optsVis(k), sel = oselOf(k);
-    const li = list.map((v) => { const n = useOf(k, v), on = sel.includes(v); return '<li' + (on ? ' class="on"' : '') + '><label class="opck"><input type="checkbox" data-a="opSel" data-k="' + k + '" data-v="' + esc(v) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(v) + 'を選ぶ"><span class="opv">' + esc(v) + '</span></label>' + (n ? '<small class="mut">' + n + '名が使用中</small>' : '') + '</li>'; }).join('');
+    const li = list.map((v) => { const n = useOf(k, v), on = sel.includes(v); return '<li' + (on ? ' class="on"' : '') + '><label class="opck"><input type="checkbox" data-a="opSel" data-k="' + k + '" data-v="' + esc(v) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(v) + 'を選ぶ"><span class="opv' + (k === 'label' ? ' lbl ' + lblCls(v) : '') + '">' + esc(v) + '</span></label>' + (n ? '<small class="mut">' + n + '名が使用中</small>' : '') + '</li>'; }).join('');
     const used = sel.filter((v) => useOf(k, v));
     const bar = sel.length && !OCF[k] ? '<div class="opbar" role="group" aria-label="選んだ選択肢"><span>' + sel.length + '件を選択中</span><button type="button" class="btn danger sm" data-a="opAsk" data-k="' + k + '">選択した' + sel.length + '件を削除</button><button type="button" class="lnk" data-a="opClr" data-k="' + k + '">選択を外す</button></div>' : '';
     const cf = sel.length && OCF[k] ? '<div class="opcf" role="alertdialog" aria-label="選択肢の削除の確認"><p><b>' + OPTL[k] + 'の選択肢から' + sel.length + '件を削除しますか</b></p><ul>' + sel.map((v) => '<li>' + esc(v) + (useOf(k, v) ? '<small class="mut">' + useOf(k, v) + '名が使用中</small>' : '') + '</li>').join('') + '</ul>' + (used.length ? '<p class="mut sm">削除しても、いま設定している人の登録はそのまま残ります</p>' : '') + '<div class="opcfb"><button type="button" class="btn sec sm" data-a="opNo" data-k="' + k + '">キャンセル</button><button type="button" class="btn danger sm" data-a="opDo" data-k="' + k + '">削除する</button></div></div>' : '';
@@ -443,7 +458,7 @@
   const endOf = (tid) => S.master.ended[tid] || null;
   const activeAt = (w) => DS.trainees().filter((t) => !endOf(t.id) && (!t.start || t.start <= add(w, 6)));
   const optsOf = (k) => ((S.master.opts || {})[k] || []);
-  /** 左の一覧の並び：面談する人、通常の順。
+  /** 左の一覧の並び：面談する人、順調の順。
    * ログイン中の人が主担当の新人がいれば、その人たち（own）を先に、ほかの担当（rest）を後に並べる。いなければ全員が rest */
   function groups(w) {
     const list = activeAt(w).map((t) => ({ t, c: clsOf(t.id, w).c, gap: nums(t.id, w).gap }));
@@ -800,7 +815,7 @@
     const ab = (a, l, c = '') => `<button type="button" class="addt${c}" data-a="${a}">${l}</button>`;
     const tools = `<div class="addrow">${ab('addT', '人を追加')}${act ? ab('boxOrg', '箱を整理', ' boxorg') + ab('gAdd', '箱を追加', ' boxadd') : ''}${SES.owner ? ab('mvMap', '氏名紐付け') : ''}${SES.owner && DS.trainees().length ? ab('delPpl', '人を削除') : ''}</div>${act && GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}`;
     return `<aside class="side">
-<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分の担当', g.own)}${og('面談する人', ot(g.meet))}${og('通常', ot(g.norm))}</select></label>
+<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分の担当', g.own)}${og('面談する人', ot(g.meet))}${og('順調', ot(g.norm))}</select></label>
 ${act ? `<div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>` : ''}
 <div class="plist">${plistBody(w, g, cur, row)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav>
@@ -1929,7 +1944,7 @@ ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
     const cmn = DS.commonTarget(mo);
     const per = S.master.pstd.per[t.id], as = autoStd(t.id, w);
     const cmp = (a, b, l1, l2, u) => (a == null || b == null ? `<b class="na">${a == null ? l1 + 'の記録なし' : l2 + 'が未算出'}</b>` : a >= b ? `<b class="grn">${l2} ${u(b)} 以上</b>` : `<b class="red">${l2} ${u(b)} 未満</b>`);
-    const segs = [['', '自動判定に従う'], ['normal', '通常'], ['watch', '要注意'], ['focus', '重点']].map(([k, l]) => `<button type="button" data-a="setCls" data-tid="${t.id}" data-v="${k}"${(S.master.cls[t.id] || '') === k ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${l}</button>`).join('');
+    const segs = [['', '自動判定に従う'], ['normal', '順調'], ['watch', '要注意'], ['focus', '重点']].map(([k, l]) => `<button type="button" data-a="setCls" data-tid="${t.id}" data-v="${k}"${(S.master.cls[t.id] || '') === k ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${l}</button>`).join('');
     const log = (S.master.log[t.id] || []);
     return `<div class="info"><div class="il">
 <section class="sec"><div class="sh"><h3>本人のこと</h3></div>
@@ -1948,7 +1963,7 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
 <div class="rl2"><span>生産性 ${x.prod == null ? '-' : x.prod.toFixed(2)}</span>${cmp(x.prod, x.std, '生産性', '基準', (v) => v.toFixed(2))}</div>
 <div class="rl2"><span>着地予測 ${x.fc == null ? '未算出' : x.fc + '件'}</span>${x.tg == null ? '<b class="red">月間目標が未入力</b>' : x.fc == null ? '<b class="red">着地予測が未算出</b>' : cmp(x.fc, x.tg, '着地予測', '月間目標', (v) => v + '件')}</div>
 <div class="rl2 j"><span>自動判定</span>${badge(j.c)}</div></div>
-<p class="sm">生産性が基準値以上で、着地予測が月間目標以上のときだけ「通常」になります。どちらか一方でも下回るか、値が入っていないと「要注意」です。重点は手動で選びます。</p>
+<p class="sm">生産性が基準値以上で、着地予測が月間目標以上のときだけ「順調」になります。どちらか一方でも下回るか、値が入っていないと「要注意」です。重点は手動で選びます。</p>
 <h3>変更の記録</h3>${log.length ? `<ul class="log">${log.slice(0, 8).map((l) => `<li><span>${l.ts ? fmtTs(l.ts) : md(l.at)}</span>${esc(l.text)}</li>`).join('')}</ul>` : '<p class="mut sm">変更の記録はまだありません。</p>'}
 <p class="mut sm">${lastSaved(t)}</p></aside></div>`;
   }

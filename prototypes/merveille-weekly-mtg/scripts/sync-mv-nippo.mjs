@@ -501,6 +501,57 @@ export function applyDetail(state, tid, detail, now) {
   return { saved, data };
 }
 
+/* ---------- 月締め（予定稼働日数を、前月の実働にそろえる） ---------- */
+const CLOSE_DAYS = 3; // 締めるのは翌月の1日から3日まで。取得できなかった人は次の朝に補う
+/** 今日が月初なら、締める月（前月）を返す。それ以外の日は空 */
+export const closingMonth = (today) => (Number(today.slice(8)) <= CLOSE_DAYS ? addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7) : '');
+export const isClosed = (state, tid, month) => Object.hasOwn(isObj(state.master.mvSync?.closedMonths) ? state.master.mvSync.closedMonths : {}, `${tid}|${month}`);
+/**
+ * その月の実働（稼働日数）。最終日までの実績がそろったと言えないときは null にして、次の朝に回す。
+ * MV日報が月末より後に同期していれば、そろったとみなす。最後の朝（3日）だけは、月末の日に同期していれば使う
+ */
+export function closingWork(r, fields, month, today) {
+  const last = r.sync?.last_synced_at ? new Date(r.sync.last_synced_at) : null, end = monthEnd(month), final = Number(today.slice(8)) >= CLOSE_DAYS;
+  const synced = last && !Number.isNaN(last.getTime()) ? jstDate(last) : null;
+  if (synced && (final ? synced < end : synced <= end)) return null;
+  if (r.sync?.pending && !final) return null;
+  const work = buildDetail({ [month]: r }, fields, { asOf: addDays(today, -1) })[month].sum.work;
+  return num(work) && work >= 1 && work <= 31 ? work : null;
+}
+/**
+ * 前月の全週の予定稼働日数を実働にそろえ、締めた印（master.mvSync.closedMonths）を残す。手入力の予定も、締めるときの1度だけはそろえる。
+ * 印がある月には触れないので、そのあとに画面で直した予定は残る。返り値は { closed: 締めたか, changed: 予定を変えたか }
+ */
+export function closeMonth(state, tid, month, work, now) {
+  const M = state.master, none2 = { closed: false, changed: false };
+  if (work == null || isClosed(state, tid, month)) return none2;
+  const keys = Object.keys(M.metrics || {}).filter((k) => k.startsWith(`${tid}|`) && monthOfWeek(k.slice(-10)) === month && isObj(M.metrics[k])).sort();
+  if (!keys.length) return none2;
+  const SY = isObj(M.mvSync) ? M.mvSync : {}, ts = jstStamp(now), metrics = { ...M.metrics }, last = { ...SY.metrics };
+  const was = keys.map((k) => metrics[k].planned).filter(num).pop(), diff = keys.filter((k) => metrics[k].planned !== work);
+  for (const k of diff) {
+    const m = { ...metrics[k], planned: work };
+    // 着地予測は、画面で予定を直したときと同じ式で出し直す。手で直した着地予測は変えない
+    if (!m.manual?.fc && num(m.prod)) {
+      const fc = Math.round(m.prod * work);
+      if (last[k] && same(last[k].fc, m.fc)) last[k] = { ...last[k], fc };
+      m.fc = fc;
+    }
+    metrics[k] = m;
+  }
+  const marks = { ...(isObj(SY.closedMonths) ? SY.closedMonths : {}), [`${tid}|${month}`]: ts };
+  Object.keys(marks).filter((k) => k.startsWith(`${tid}|`)).sort().slice(0, -KEEP_MONTHS).forEach((k) => delete marks[k]);
+  M.mvSync = { ...SY, metrics: last, closedMonths: marks, at: ts };
+  if (!diff.length) return { closed: true, changed: false };
+  M.metrics = metrics;
+  const key = keys[keys.length - 1];
+  state.wk = isObj(state.wk) ? state.wk : {};
+  const r = (state.wk[key] = isObj(state.wk[key]) ? state.wk[key] : {});
+  r.log = Array.isArray(r.log) ? r.log : [];
+  r.log.push({ g: 'num', f: 'mvClose', name: BY_LABEL, email: '', ts, text: `${Number(month.slice(5))}月の月締めで、予定稼働日数（月間）を${was == null ? '未入力' : `${Math.round(was)}日`}から実働の${work}日にそろえました` });
+  return { closed: true, changed: true };
+}
+
 /* ---------- 即時取得の依頼（画面で人を追加したときに master.mvQueue に入る） ---------- */
 const queueOf = (state) => (Array.isArray(state?.master?.mvQueue) ? state.master.mvQueue : []).filter((x) => isObj(x) && typeof x.tid === 'string');
 /** 読んだときの依頼 taken だけを片付ける。failed の人は回数を増やして残し、上限に達したら消す。あとから入った依頼には触れない */
@@ -688,6 +739,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   const api = createApi({ headers, fetchImpl, wait });
   const lists = {};
   for (const m of period.months) lists[m] = await api.members(m);
+  // 月締め：毎朝の集計だけで行う。3日の朝などで前月を読まない日は、まだ締めていない人の分だけ足して読む
+  const closing = inspect || queue ? '' : closingMonth(today);
   const uniq = (ms) => [...new Map(ms.flatMap((m) => lists[m]).map((x) => [x.id, x])).values()];
   const members = uniq(period.months);
   for (const m of past) if (!lists[m]) lists[m] = await api.members(m);
@@ -720,6 +773,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名（${whyCounts(skipped)}）`); }
   else skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
+  const toClose = (p) => !!closing && !(doc && isClosed(doc.state, p.tid, closing));
+  if (closing && !lists[closing] && matched.some(toClose)) lists[closing] = await api.members(closing);
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
   const results = [], missed = new Set();
   let failed = 0;
@@ -730,7 +785,13 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       const b = buildValues(byMonth, fields, period);
       const old = {};
       for (const m of past) if (lists[m].some((x) => x.id === p.personId)) old[m] = byMonth[m] || await api.monthly(p.personId, m);
-      results.push({ ...p, ...b, detail: { ...buildDetail(old, fields, period), ...buildDetail(byMonth, fields, period) }, months: Object.keys(old), weeks: past.length ? buildPast(old, fields, past, period) : [] });
+      const late = {}; // 締めるためだけに読んだ前月の分
+      let work = null;
+      if (toClose(p) && lists[closing].some((x) => x.id === p.personId)) {
+        const r = byMonth[closing] || old[closing] || (late[closing] = await api.monthly(p.personId, closing));
+        work = closingWork(r, fields, closing, today);
+      }
+      results.push({ ...p, ...b, work, detail: { ...buildDetail({ ...late, ...old }, fields, period), ...buildDetail(byMonth, fields, period) }, months: Object.keys(old), weeks: past.length ? buildPast(old, fields, past, period) : [] });
       const v = b.values, t = (k, u) => (v[k] == null ? '未入力' : `${v[k]}${u}`), f = (x) => (x == null ? '未算出' : x.toFixed(2));
       if (!quiet) log(`${p.appName}：今週 出勤${t('wkWorked', '日')}、獲得${t('wins', '件')}、獲得日率${f(rate2(v.winDays, v.wkWorked))}／今月 獲得${t('cum', '件')}、稼働${t('worked', '日')}、生産性${f(rate2(v.cum, v.worked))}、目標${b.target == null ? '未入力' : `${b.target}件`}`);
       if (!quiet) b.warns.forEach((w) => log(`　注意：${w}`));
@@ -748,6 +809,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     if (i) { await wait(1000 * i); doc = await db.read(); }
     const state = structuredClone(doc.state), live = new Set(traineesOf(state).map((t) => t.tid)), lines = [];
     toSundayWeeks(state); // 以前の月曜始まりの記録が残っていれば、日曜始まりの週へそろえてから入れる
+    let closed = 0, aligned = 0;
     let n = 0, nd = 0, keptCount = 0; // n：保存する人数（日時だけの人も含む）、nd：数値か明細が変わった人数
     const touched = Object.fromEntries(past.map((m) => [m, new Set()]));
     for (const r of results) {
@@ -756,18 +818,26 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       const mvWas = state.master.mv || {};
       for (const x of r.weeks) {
         const values = { ...x.values };
-        if (plannedSet(state, r.tid, x.month)) delete values.planned;
+        if (plannedSet(state, r.tid, x.month) || isClosed(state, r.tid, x.month)) delete values.planned;
         const a = applyValues(state, r.tid, x, { values, target: x.target }, now); add(a);
         if (a.changed.length) touched[x.week.slice(0, 7)].add(r.tid);
       }
-      add(applyValues(state, r.tid, period, r, now));
-      const detail = applyDetail(state, r.tid, r.detail, now);
+      // 締めた月の予定稼働日数には触れない（そろえた実働と、そのあとに人が直した値を残す）
+      const { planned, ...rest } = r.values;
+      add(applyValues(state, r.tid, period, { ...r, values: isClosed(state, r.tid, period.month) ? rest : r.values }, now));
+      const cl = closing ? closeMonth(state, r.tid, closing, r.work, now) : { closed: false, changed: false };
+      if (cl.closed) closed++;
+      if (cl.changed) { aligned++; if (!changed.includes('planned')) changed.push('planned'); }
+      // 締めた月は残営業日が無いので0にする（予定を実働にそろえたのに、残りの日数が出たままにならないように）
+      const days = Object.fromEntries(Object.entries(r.detail).map(([m, e]) => [m, isClosed(state, r.tid, m) && num(e.sum.rest) ? { ...e, sum: { ...e.sum, rest: 0 } } : e]));
+      const detail = applyDetail(state, r.tid, days, now);
       for (const m of r.months) { const k = `${r.tid}|${m}`, a = mvWas[k], b = (state.master.mv || {})[k]; if (!same({ d: a?.days, s: a?.sum }, { d: b?.days, s: b?.sum })) touched[m].add(r.tid); }
-      if (changed.length || detail.saved) n++;
+      if (changed.length || detail.saved || cl.closed) n++;
       if (changed.length || detail.data) { nd++; lines.push(`更新${dry ? '予定' : ''}：${r.appName}（${labels(changed) || '日別明細'}）`); }
       if (labels(kept)) { keptCount++; lines.push(`手入力を優先：${r.appName}（${labels(kept)}）`); }
     }
     if (quiet) lines.splice(0, lines.length, ...(nd ? [`更新${dry ? '予定' : ''}：${nd}名`] : []), ...(n > nd ? [`数値の変化なし（取得時刻だけ更新${dry ? '予定' : ''}）：${n - nd}名`] : []), ...(keptCount ? [`手入力を優先：${keptCount}名`] : []));
+    if (closed) lines.push(`月締め ${closing}：確定${dry ? '予定' : ''}${closed}名（うち予定稼働日数を実働にそろえた人${aligned}名）`);
     // 過去分は、月ごとの人数だけを出す
     for (const m of past) {
       const inMonth = results.filter((r) => r.months.includes(m)).length, away = results.filter((r) => !r.months.includes(m)).map(() => ({ kind: 'absent' })).concat(skipped);
