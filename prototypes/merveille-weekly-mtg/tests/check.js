@@ -1366,7 +1366,7 @@ async function owners(b, width) {
   // 基本情報で主担当を変える
   await H.go('#p/t24/info');
   const mi = pg.locator('select[aria-label="主担当"]');
-  ok('基本情報の主担当は共通の選択肢から選ぶ欄で、原・河村・片桐が出る', (await mi.inputValue()) === '原' && (await mi.locator('option').allInnerTexts()).join(',') === '未設定,原,河村,片桐');
+  ok('基本情報の主担当は共通の選択肢から選ぶ欄で、リーダー（原・河村）だけが出る', (await mi.inputValue()) === '原' && (await mi.locator('option').allInnerTexts()).join(',') === '未設定,原,河村');
   await mi.selectOption('河村'); await H.w(300);
   ok('主担当を河村にすると、見出しの「主担当」がすぐ変わる', (await pg.locator('.bh .meta').innerText()).includes('主担当 河村'));
   if (!mobile) { await pg.click('.sgrp [data-v="main"]'); await H.w(200); ok('「担当ごと」にもすぐ反映（河村の担当が3名）', (await pg.locator('.plist .pgx[data-g="main:河村"] .pp').count()) === 3); await pg.click('.sgrp [data-v="dept"]'); await H.w(200); }
@@ -1560,7 +1560,7 @@ async function ops(b, width) {
   ok('押すと登録フォームが開く（氏名・所属の箱・区分ラベル・入社日・主担当。12月の月間目標の欄はない）', (await f.locator('h2').innerText()) === '人を追加' && labs.join(',') === '氏名,所属の箱（課・部署）,区分ラベル,入社日,主担当' && (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('12月の月間目標'));
   ok('月間目標はMV日報から入る旨の案内が1つだけ出る', (await f.locator('.aftg').innerText()) === '月間目標はMV日報の計画から自動で入ります（登録後に「月間目標と基準」や基本情報から変更できます）');
   ok('入社日はカレンダーで年月日を選ぶ欄（type=date）', (await f.locator('[name="join"]').getAttribute('type')) === 'date');
-  ok('主担当の初期値はログイン中の管理者（片桐）で、共通の選択肢に原・河村が出る', (await f.locator('[name="main"]').inputValue()) === '片桐' && (await f.locator('[name="main"] option').allInnerTexts()).join(',').startsWith('未設定,原,河村'));
+  ok('管理者が追加するときの主担当の初期値は未設定で、共通の選択肢にリーダー（原・河村）だけが出る', (await f.locator('[name="main"]').inputValue()) === '' && (await f.locator('[name="main"] option').allInnerTexts()).join(',') === '未設定,原,河村');
   ok('区分ラベルの選択肢は未設定・インハウス・協力店・協力会社で、箱の選択肢には混ざらない', (await f.locator('[name="label"] option').allInnerTexts()).join(',') === '未設定,インハウス,協力店,協力会社' && !(await f.locator('[name="dept"] option').allInnerTexts()).some((x) => ['インハウス', '協力店', '協力会社'].includes(x)));
   await scan('人を追加のフォーム');
   await f.locator('button[type="submit"]').click(); await H.w();
@@ -1592,7 +1592,7 @@ async function ops(b, width) {
   ok('氏名だけで追加でき、月間目標が空の間は全員共通の9件を使う', (await H.boxName()) === '試験 花子' && (await pg.locator('#mvsec .kpis').innerText()).includes('計画 9件') && (await st()).master.mvQueue.length === 2);
   await H.tab('基本情報');
   const tg2 = pg.locator(`[data-b="master.targets.${nid2}|2026-12"]`); await tg2.fill(''); await tg2.press('Enter'); await H.w(300);
-  ok('基本情報で月間目標を空にすると「全員共通の月間目標（9件）を使っています」と出る', (await H.text()).includes('全員共通の月間目標（9件）を使っています') && (await pg.locator('.bh .meta').innerText()).includes('主担当 片桐'));
+  ok('基本情報で月間目標を空にすると「全員共通の月間目標（9件）を使っています」と出る', (await H.text()).includes('全員共通の月間目標（9件）を使っています') && !(await pg.locator('.bh .meta').innerText()).includes('片桐'));
   await pg.reload(); await H.w(300);
   ok('追加した新人は再読み込みしても残る', (await names()).filter((n) => n.startsWith('試験 ')).length === 2);
 
@@ -2812,7 +2812,7 @@ async function t22(b, width) {
   const dl = async () => (await pg.locator('.opsec .oped[data-k="dept"] .opv').allInnerTexts());
   const ml = async () => (await pg.locator('.opsec .oped[data-k="main"] .opv').allInnerTexts());
   ok(`箱と区分ラベルの選択肢が別々に並ぶ（${(await dl()).join(',')}）`, (await pg.locator('.opsec .oped[data-k="label"] .opv').allInnerTexts()).join(',') === 'インハウス,協力店,協力会社' && (await dl()).includes('新人A') && !(await dl()).includes('インハウス'));
-  ok(`主担当の選択肢は原・河村・片桐（${(await ml()).join(',')}）`, (await ml()).join(',') === '原,河村,片桐');
+  ok(`主担当の選択肢はリーダー（原・河村）だけ（${(await ml()).join(',')}）`, (await ml()).join(',') === '原,河村');
   await pg.locator('.opsec .oped[data-k="dept"] .opin').fill('外部研修'); await pg.locator('.opsec .oped[data-k="dept"] [data-a="optAdd"]').click(); await wt(400);
   ok('箱の選択肢を追加でき、保存される', (await dl()).includes('外部研修') && (await st()).master.opts.dept.includes('外部研修'));
   await pg.locator('.opsec .oped[data-k="dept"] .opin').fill('外部研修'); await pg.locator('.opsec .oped[data-k="dept"] .opin').press('Enter'); await wt(300);
@@ -2851,16 +2851,16 @@ async function t22(b, width) {
   ok('人を追加に「12月の月間目標」の欄がない', (await f.locator('[name="tg"]').count()) === 0 && !(await f.innerText()).includes('月の月間目標'));
   ok('人を追加の案内は1つだけ（MV日報の計画）', (await f.locator('.aftg').count()) === 1 && (await f.locator('.aftg').innerText()).includes('MV日報の計画から自動で入ります'));
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
-  ok('フォームの中で主担当の選択肢が開く（原・河村・片桐）', (await f.locator('.afed[data-k="main"] .opv').allInnerTexts()).sort().join(',') === ['原', '河村', '片桐'].sort().join(','));
+  ok('フォームの中で主担当の選択肢が開く（リーダーの原・河村）', (await f.locator('.afed[data-k="main"] .opv').allInnerTexts()).sort().join(',') === ['原', '河村'].sort().join(','));
   await f.locator('[data-m="opt"][data-k="main"]').click(); await wt();
   await f.locator('[name="name"]').fill('テスト太郎');
   await f.locator('[name="dept"]').selectOption('新人A'); await f.locator('[name="label"]').selectOption('インハウス');
   await f.locator('[name="join"]').fill('2027-01-05');
-  await f.locator('[name="main"]').selectOption('片桐');
+  await f.locator('[name="main"]').selectOption('原');
   ok('人を追加のフォームに禁止記号と「＋」がない', !BAD.test(await f.innerText()));
   await f.locator('button[type="submit"]').click(); await wt(450);
   const s3 = await st(), nid = Object.keys(s3.master.added).find((k) => s3.master.added[k].name === 'テスト太郎');
-  ok(`追加した人の見出しは「インハウス、新人A 入社 2027/1/5(火) 主担当 片桐」（${await meta()}）`, (await meta()) === 'インハウス新人A 入社 2027/1/5(火) 主担当 片桐');
+  ok(`追加した人の見出しは「インハウス、新人A 入社 2027/1/5(火) 主担当 原」（${await meta()}）`, (await meta()) === 'インハウス新人A 入社 2027/1/5(火) 主担当 原');
   ok('月間目標は今月も入社した月も空のまま', s3.master.targets[`${nid}|2026-12`] == null && s3.master.targets[`${nid}|2027-01`] == null);
   ok('試作の新人の月間目標は変えない（岡 美月は11件）', s3.master.targets['t24|2026-12'] === undefined || s3.master.targets['t24|2026-12'] === 11);
 
@@ -3454,6 +3454,80 @@ async function logoHome(b, width) {
   await H.ctx.close();
 }
 
+/* 管理者には新人を付けない：「担当ごと」の箱と主担当の候補はリーダーだけ。すでに主担当になっている管理者は残す */
+async function noAdmin(b, width) {
+  const tag = `管理者を除く${width}`, ok = okf(tag), ADM = 'sub@example.com', mobile = width < 500;
+  const { ctx, pg } = await page(b, { width, user: ADM, tag });
+  const put = (p, src) => p.evaluate((x) => { const f = JSON.parse(localStorage.getItem('__fakefs')), d = JSON.parse(f['appState/main'].data); (new Function('s', x))(d); f['appState/main'].data = JSON.stringify(d); localStorage.setItem('__fakefs', JSON.stringify(f)); }, src);
+  const M = async (p) => JSON.parse((await fsGet(p))['appState/main'].data).master;
+  const inv = { [ADM]: ['管理の人', 'admin'], 'sub2@example.com': ['別の管理者', 'admin'], 'lead@example.com': ['現場の人', 'leader'], 'same1@example.com': ['同じ名前', 'admin'], 'same2@example.com': ['同じ名前', 'leader'] };
+  await pg.goto(`${ORIGIN}/index.html`); await pg.evaluate(([m, by]) => localStorage.setItem('__fakefs', JSON.stringify(Object.fromEntries(Object.entries(m).map(([e, [name, role]]) => ['invites/' + e, { email: e, name, role, invitedAt: 1, invitedBy: by }])))), [inv, ADM]);
+  await pg.reload(); await pg.waitForFunction(() => 'appState/main' in JSON.parse(localStorage.getItem('__fakefs') || '{}')); await pg.waitForTimeout(700);
+  // 以前の招待で、管理者の名前も選択肢に入っている共有データ
+  const again = async (p, src) => { await p.goto(`${ORIGIN}/js/week-keys.js`); if (src) await put(p, src); await p.goto(`${ORIGIN}/index.html`); await p.waitForTimeout(1200); };
+  const side = async (p, h = '#p/t04/now') => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(250); await p.evaluate(() => { const x = document.querySelector('.sgrp [data-v="main"]'); if (x) x.click(); }); await p.waitForTimeout(200); };
+  const boxes = (p) => p.evaluate(() => [...document.querySelectorAll('.plist .pgx[data-g^="main:"]')].map((x) => x.dataset.g.slice(5)));
+  const inBox = (p, n) => p.evaluate((x) => [...document.querySelectorAll('.plist .pgx[data-g="main:' + x + '"] .pp')].map((e) => e.dataset.tid).join(), n);
+  const fits = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), op = async (p, s) => (await p.locator(s + ' option').allTextContents()).join();
+  const memo = async (p) => { await side(p); await p.fill('#memo textarea', '確認のメモ'); await p.locator('#memo button', { hasText: '書き込む' }).click(); await p.waitForTimeout(1200); };
+  const ALL = '原,河村,現場の人,同じ名前', LS = '未設定,' + ALL, MS = 'select[aria-label="主担当"]', NG = '管理者は主担当にできません';
+  await again(pg, `s.master.opts.main = ['原', '河村', '片桐', '管理の人', '別の管理者', '現場の人', '同じ名前']; s.master.people = s.master.opts.main.slice();`);
+  const m0 = (await M(pg)).opts.main.join(); await side(pg); const b0 = await boxes(pg);
+  ok(`「担当ごと」にはリーダーの箱だけが出て、0名の管理者の箱は出ない（${b0.join('、')}）`, m0.includes('別の管理者') && b0.join() === ALL && await fits(pg));
+  ok('0名のリーダーの箱は、これまでどおり移し先として出る', await pg.evaluate(() => { const x = document.querySelector('.plist .pgx[data-g="main:現場の人"]'); return !!x && x.textContent.includes('まだ誰もいません'); }));
+  if (mobile) ok('「人を選ぶ」にも管理者の名前の見出しは出ない', !/管理の人|別の管理者|片桐/.test(await pg.locator('.psel').innerHTML()));
+  if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}/na_${width}.png` });
+  // 主担当の候補
+  await side(pg, '#p/t24/info'); ok('基本情報の主担当の候補はリーダーだけ（同じ表示名のリーダーがいれば残す）', (await op(pg, MS)) === LS && (await pg.locator(MS).inputValue()) === '原');
+  await pg.evaluate(() => document.querySelector('[data-a="addT"]').click()); await pg.waitForTimeout(200);
+  ok('人を追加の主担当の候補もリーダーだけで、管理者が開いたときの初期値は未設定', (await op(pg, '.modal [name="main"]')) === LS && (await pg.locator('.modal [name="main"]').inputValue()) === '');
+  await pg.click('.modal [data-m="opt"][data-k="main"]'); await pg.waitForTimeout(150);
+  const ed = pg.locator('.modal .afed[data-k="main"]'), el = (await ed.locator('.opv').allInnerTexts()).join(); await ed.locator('.opin').fill('別の管理者'); await ed.locator('[data-a="optAdd"]').click(); await pg.waitForTimeout(200);
+  ok('選択肢の編集にも管理者は出ず、管理者の名前は足せない', el === ALL && (await pg.innerText('body')).includes(NG) && (await op(pg, '.modal [name="main"]')) === LS);
+  await pg.click('.modal [data-m="no"]'); await pg.waitForTimeout(150);
+  if (!mobile) { // 「箱を整理」は幅の広い画面だけにある
+    await pg.evaluate(() => document.querySelector('[data-a="boxOrg"]').click()); await pg.waitForTimeout(200); await pg.click('.bxtabs [data-v="main"]'); await pg.waitForTimeout(150);
+    const bx = await pg.evaluate(() => [[...document.querySelectorAll('.bxn')].map((x) => x.value).join(), [...document.querySelectorAll('#bxto option')].slice(1).map((x) => x.value).join(), [...document.querySelector('.bxp').options].slice(1).map((x) => x.value).join()].join('|'));
+    ok('「箱を整理」の一覧・まとめ先・人ごとの移し先もリーダーだけ', bx === [ALL, ALL, ALL].join('|'));
+    await pg.fill('#bxnew', '片桐'); await pg.click('[data-bx="add"]'); await pg.waitForTimeout(150); const bm = await pg.locator('.bxmsg').innerText();
+    await pg.fill('[data-bxn="現場の人"]', '別の管理者'); await pg.click('[data-bx="ren"][data-v="現場の人"]'); await pg.waitForTimeout(150);
+    ok('管理者の名前の箱は作れず、管理者の名前にも変えられない', bm.includes(NG) && (await pg.locator('.bxmsg').innerText()).includes(NG));
+    await pg.click('[data-bx="close"]'); await pg.waitForTimeout(300);
+  }
+  // 管理者が保存すると、共有の選択肢からも外れ、リーダーの画面にも出なくなる
+  await memo(pg); const m1 = await M(pg);
+  ok('管理者が保存すると、使われていない「追加した管理者」の名前だけが共有の選択肢から外れ、担当者名の記録は残る', m1.opts.main.join() === '原,河村,片桐,現場の人,同じ名前' && m1.people.includes('管理の人') && m1.people.includes('別の管理者'));
+  const { pg: pl } = await page(b, { ctx, width, user: 'lead@example.com', tag: `${tag}・リーダー` }); await pl.goto(`${ORIGIN}/index.html`); await pl.waitForTimeout(1200); await side(pl);
+  const lb = await boxes(pl); await pl.evaluate(() => document.querySelector('[data-a="addT"]').click()); await pl.waitForTimeout(200);
+  ok(`リーダーの画面にも管理者の箱と候補は出ない（${lb.join('、')}）`, lb.slice().sort().join() === ALL.split(',').sort().join() && (await op(pl, '.modal [name="main"]')) === LS && (await pl.locator('.modal [name="main"]').inputValue()) === '現場の人'); await pl.close();
+  // すでに管理者が主担当になっている新人
+  await again(pg, `s.master.opts.main = ['原', '河村', '別の管理者', '現場の人']; s.master.edits.t24 = Object.assign({}, s.master.edits.t24, { main: '別の管理者' }); s.master.edits.t26 = Object.assign({}, s.master.edits.t26, { main: '片桐' });`); await side(pg);
+  ok('すでに主担当になっている管理者の箱は残り、新人が見える', (await inBox(pg, '別の管理者')) === 't24' && (await inBox(pg, '片桐')) === 't26' && (await pg.locator('.plist .pp').count()) === 8);
+  await side(pg, '#p/t24/info');
+  ok('その新人の基本情報では今の主担当がそのまま選ばれていて、ほかの管理者は候補に出ない', (await pg.locator(MS).inputValue()) === '別の管理者' && (await op(pg, MS)) === '未設定,原,河村,現場の人,別の管理者');
+  await side(pg, '#p/t04/info'); ok('ほかの新人の候補には、その管理者も出ない', (await op(pg, MS)) === '未設定,原,河村,現場の人');
+  if (!mobile) {
+    await side(pg); await pg.setViewportSize({ width, height: 2200 }); await pg.waitForTimeout(250); // 一覧を送らずに、両方の箱が見える高さにする
+    const s = await pg.locator('.plist .pp[data-tid="t26"]').boundingBox(), d = await pg.locator('.plist .pgx[data-g="main:別の管理者"] .gh').boundingBox();
+    await pg.mouse.move(s.x + 40, s.y + 10); await pg.mouse.down(); await pg.mouse.move(s.x + 60, s.y + 4, { steps: 3 }); await pg.mouse.move(d.x + 40, d.y + 8, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+    ok('ほかの新人を管理者の箱へドラッグしても移らず、理由を知らせる', (await inBox(pg, '別の管理者')) === 't24' && (await pg.locator('#toast', { hasText: NG }).count()) === 1);
+    await pg.setViewportSize({ width, height: 900 });
+  }
+  await memo(pg); const m2 = await M(pg);
+  ok('保存しても、設定済みの主担当と選択肢の名前は変わらない', m2.edits.t24.main === '別の管理者' && m2.edits.t26.main === '片桐' && m2.opts.main.includes('別の管理者'));
+  await side(pg, '#p/t24/info'); await pg.selectOption(MS, '現場の人'); await pg.waitForTimeout(1200); await side(pg);
+  ok('リーダーに変えると、0名になった管理者の箱は消える', !(await boxes(pg)).includes('別の管理者') && (await inBox(pg, '現場の人')) === 't24' && !(await M(pg)).opts.main.includes('別の管理者'));
+  // 招待と権限の変更
+  await pg.evaluate(() => { location.hash = '#invites'; }); await pg.waitForTimeout(500);
+  const add = async (e, n, r) => { await pg.fill('[data-iv="email"]', e); await pg.fill('[data-iv="name"]', n); await pg.selectOption('[data-iv="role"]', r); await pg.click('[data-a="invAdd"]'); await pg.waitForTimeout(1100); };
+  await add('a2@example.com', '新しい管理者', 'admin'); await add('l2@example.com', '新しいリーダー', 'leader'); const o1 = (await M(pg)).opts.main;
+  ok('招待したとき、リーダーだけが主担当の候補に加わる', o1.includes('新しいリーダー') && !o1.includes('新しい管理者'));
+  const sw = async (e) => { await pg.locator(`.ivr[data-em="${e}"] [data-a="invRole"]`).click(); await pg.waitForTimeout(150); await pg.click('.mdl [data-m="ok"]'); await pg.waitForTimeout(1100); };
+  await sw('a2@example.com'); await sw('l2@example.com'); const o2 = (await M(pg)).opts.main; await side(pg); const b2 = await boxes(pg);
+  ok('権限を変えると、候補と箱もすぐに合わせて変わる', o2.includes('新しい管理者') && !o2.includes('新しいリーダー') && b2.includes('新しい管理者') && !b2.includes('新しいリーダー') && await fits(pg));
+  await ctx.close();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -3461,6 +3535,7 @@ async function logoHome(b, width) {
   const b = await chromium.launch();
   await auth(b);
   await invites(b);
+  for (const w of [1280, 390]) await noAdmin(b, w);
   for (const w of [1280, 390]) await roles(b, w);
   for (const w of [1280, 390]) await scope(b, w);
   for (const w of [1280, 390]) await ownFirst(b, w);

@@ -58,6 +58,20 @@
     const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
     return /iPhone|iPad|iPod/.test(u) && !/Safari\//.test(u) && !home;
   }
+  /** iPhone・iPad かどうか。iPadのSafariはMacと名乗るので、指で触れる画面かどうかで見分ける */
+  const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1);
+  const storeOk = () => { try { const k = '__mvt'; sessionStorage.setItem(k, '1'); sessionStorage.removeItem(k); return true; } catch (e) { return false; } };
+  /** ページを移動するログインが英語のエラー画面で止まる環境。移動先は別のドメインなので、保存を制限するブラウザでは戻ってこられない */
+  const noRedirect = () => isIos() || inApp() || !storeOk();
+  const GUIDE = () => (isIos() ? '右下のSafariマークから通常のSafariで開き直すか、' : 'ChromeやSafariなど通常のブラウザで開き直すか、') + '下の『メールでログイン（パスワード不要）』をお使いください';
+  /** Googleログインが開けないときは、案内を出してメールの入力欄へ進んでもらう */
+  function guideMail() {
+    const g = document.getElementById('aguide'), m = document.getElementById('mail');
+    if (!g || !m) return;
+    g.textContent = GUIDE(); g.hidden = false;
+    m.focus({ preventScroll: true });
+    g.scrollIntoView({ block: 'center' });
+  }
   const MAILK = 'merveille-weekly-mtg:mail', LASTK = 'merveille-weekly-mtg:last', PICKK = 'merveille-weekly-mtg:pick';
   /** ブラウザの保存が使えないときも、ログインは続けられるようにする */
   const keep = (st, k, v) => { try { const s = window[st]; if (v === undefined) return s.getItem(k) || ''; if (v) s.setItem(k, v); else s.removeItem(k); } catch (e) { /* 保存できなくても続ける */ } return ''; };
@@ -65,15 +79,25 @@
   const say = (text, good) => { const el = document.getElementById('amsg'); if (el) { el.textContent = text; el.classList.toggle('ok', !!good); } };
   function showLogin(msg) {
     card(`<h1>ログイン</h1>${inApp() ? '<p class="ainapp" role="note">アプリ内のブラウザではログインが止まることがあります。SafariまたはChromeで開き直すとスムーズです</p>' : ''}<p class="lead">招待されたメールアドレスでログインしてください。</p>
-<button type="button" class="gbtn" id="login">Googleアカウントでログイン</button>
+<button type="button" class="gbtn" id="login"></button>
 <button type="button" class="lnk apick" id="pick">別のGoogleアカウントを選ぶ</button>
+<p class="ainapp aguide" id="aguide" role="alert" hidden></p>
 <form class="amail" id="mailf" novalidate><label for="mail">メールでログイン（パスワード不要）</label><input id="mail" type="email" inputmode="email" autocomplete="email" maxlength="254" placeholder="例：name@example.com"><button type="submit" class="gbtn sec">ログイン用のメールを受け取る</button></form>
 <p class="amsg" id="amsg" role="alert">${esc(msg || '')}</p>
 <p class="anote">利用できるのは、管理者が招待したアカウントだけです。</p>`);
+    gate();
     document.getElementById('login').addEventListener('click', () => login(false));
     document.getElementById('pick').addEventListener('click', () => login(true));
     document.getElementById('mailf').addEventListener('submit', (e) => { e.preventDefault(); sendMail(e.target.querySelector('button')); });
   }
+  /** Googleログインの準備ができるまでは、ボタンを押せないようにする（準備の前に押すと、iPhoneではログインの窓を開けない） */
+  function gate() {
+    const a = document.getElementById('login'), b = document.getElementById('pick');
+    if (!a || !b) return;
+    a.disabled = b.disabled = !ready;
+    a.textContent = ready ? 'Googleアカウントでログイン' : '準備しています';
+  }
+  const setReady = () => { if (!ready) { ready = true; gate(); } };
   function showWait(text) { card(`<p class="lead wait">${esc(text)}</p>`); }
   function showNotInvited(email) {
     card(`<h1>利用できません</h1><p class="lead">このアカウントは招待されていません。管理者にメールアドレスの登録を依頼してください。</p>
@@ -109,7 +133,8 @@
   }
 
   /* ---------- 公開URL：Google ログイン＋招待の確認＋共有データ ---------- */
-  let fb = null, sdk = null, started = false, linking = false, linkNg = '';
+  // ready：Googleログインのボタンを押せるか。Firebaseの準備が終わったときと、読み込めずに理由を伝えるときに true
+  let fb = null, sdk = null, ready = false, started = false, linking = false, linkNg = '';
   function startCloud() {
     if (location.search.includes('oobCode=')) showWait('ログインを確認しています'); else showLogin('');
     const B = MV.FIREBASE_SDK;
@@ -123,14 +148,18 @@
       linking = fb.au.isSignInWithEmailLink(fb.auth, location.href);
       if (linking) openMailLink(location.href);
       fb.au.getRedirectResult(fb.auth).catch((e) => showLogin(authMsg(e)));
+      // 最初の知らせは、ログインの窓を開くための部品まで読み終えたあとに届く。届かないときも、少し待って押せるようにする
+      setTimeout(setReady, 5000);
       fb.au.onAuthStateChanged(fb.auth, (u) => {
+        setReady();
         if (linking) return; // メールのリンクの確認が終わるまで、前のログインや未ログインの画面を出さない
         if (u) onUser(u);
         else if (started) location.reload(); // ログアウトしたら画面の中身を残さない
         else showLogin(linkNg); // リンクで入れなかった理由は、ログイン画面に出したままにする
       });
-    }).catch(() => showLogin('ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
+    }).catch(() => { ready = true; showLogin(SDKNG); });
   }
+  const SDKNG = 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。';
   const authMsg = (e) => {
     const c = (e && e.code) || '';
     if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return 'ログインを中止しました。もう一度お試しください。';
@@ -146,19 +175,26 @@
   function login(pick) {
     say('');
     pick = pick || !!keep('sessionStorage', PICKK);
-    if (!sdk) return;
-    sdk.then(() => {
-      const p = new fb.au.GoogleAuthProvider();
-      const last = keep('localStorage', LASTK);
-      if (pick) p.setCustomParameters({ prompt: 'select_account' });
-      else if (last) p.setCustomParameters({ login_hint: last });
-      return fb.au.signInWithPopup(fb.auth, p).catch((e) => {
-        // ポップアップが開けないブラウザでは、ページを移動するログインに切り替える
-        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-environment')) return fb.au.signInWithRedirect(fb.auth, p);
-        throw e;
-      });
-    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。'));
+    if (!fb) { say(SDKNG); return; }
+    const g = document.getElementById('aguide');
+    if (g) g.hidden = true;
+    const p = new fb.au.GoogleAuthProvider();
+    const last = keep('localStorage', LASTK);
+    if (pick) p.setCustomParameters({ prompt: 'select_account' });
+    else if (last) p.setCustomParameters({ login_hint: last });
+    // 押した操作の中で、そのまま窓を開く。間に .then() などを挟むと、iPhoneでは押した操作とみなされず窓がふさがれる
+    fb.au.signInWithPopup(fb.auth, p).catch((e) => {
+      const c = (e && e.code) || '';
+      if (NOPOP.includes(c)) {
+        if (noRedirect()) { guideMail(); return; }
+        // それ以外のブラウザでは、ページを移動するログインに切り替える
+        if (c !== 'auth/web-storage-unsupported') return fb.au.signInWithRedirect(fb.auth, p);
+      }
+      throw e;
+    }).catch((e) => say(authMsg(e)));
   }
+  /** ログインの窓を開けない、または窓との受け渡しに使う保存がブラウザに制限されている */
+  const NOPOP = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/operation-not-supported-in-environment', 'auth/web-storage-unsupported'];
   /* ---------- メールリンクログイン（パスワードなし） ----------
    * 入れたアドレスにログイン用のリンクを送る。招待の有無はここでは答えず、リンクを開いたあと Google と同じ確認（onUser）を通す。 */
   function sendMail(btn) {
@@ -168,7 +204,7 @@
     sdk.then(() => fb.au.sendSignInLinkToEmail(fb.auth, v, { url: location.origin + location.pathname, handleCodeInApp: true })).then(() => {
       keep('localStorage', MAILK, v);
       say('ログイン用のメールを送りました。届いたリンクを、この画面と同じブラウザで開いてください。見当たらないときは迷惑メールも確認してください。', true);
-    }).catch((e) => say(fb ? authMsg(e) : 'ログインの準備ができませんでした。通信状況を確認して、ページを再読み込みしてください。')).then(() => { btn.disabled = false; });
+    }).catch((e) => say(fb ? authMsg(e) : SDKNG)).then(() => { btn.disabled = false; });
   }
   function openMailLink(href) {
     const go = (mail) => {
