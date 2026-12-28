@@ -3372,6 +3372,49 @@ async function pillFix(b) {
   }
 }
 
+/** 左上のロゴ：どの画面からでも、担当ごと・今週・先頭の人の「今週の面談」へ戻る */
+async function logoHome(b, width) {
+  const H = await open(b, width, `ロゴで戻る${width}`, '', { sideClosed: 1 }), { pg, ok } = H, mobile = width < 500, B = '.appbar button.brand', K = 'merveille-weekly-mtg:v2';
+  const as = async (n, role) => { await pg.goto('about:blank'); await pg.goto(`${BASE}&role=${role}&name=${encodeURIComponent(n)}`); await H.w(400); };
+  const st = () => pg.evaluate(() => { const on = document.querySelector('.sgrp .on'), p = document.querySelector('.plist .pp'), sel = document.querySelector('.plist .pp.on'), q = document.querySelector('#srchq'); return { grp: on && on.textContent, first: p && p.dataset.tid, sel: sel && sel.dataset.tid, seen: !!sel && sel.getClientRects().length > 0, wk: document.querySelector('.wsw b').textContent, tab: (document.querySelector('.tabs a.on') || {}).textContent, q: q.value, hid: document.querySelectorAll('.plist .pp[hidden], .plist .pgx[hidden]').length, y: Math.round(scrollY), modal: document.querySelectorAll('.modal').length, more: document.querySelector('.sach').getAttribute('aria-expanded') }; });
+  const data = () => pg.evaluate(() => { const { ui, seq, ...x } = window.MV.app.state(); return JSON.stringify(x); });
+  const home = async (tid) => { const x = await st(), nv = await H.nav(); const good = nv === `${tid}/now` && x.grp === '担当ごと' && x.first === tid && x.sel === tid && (mobile || x.seen) && x.wk === '12/13(日) の週' && x.tab === '今週の面談' && x.q === '' && !x.hid && x.y === 0 && !x.modal && x.more === 'false'; if (!good) console.log('  ', nv, JSON.stringify(x)); return good; };
+  await H.reset();
+  const lk = await pg.locator(B).evaluate((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return { cur: s.cursor, h: r.height, x: r.left, label: e.getAttribute('aria-label'), text: e.innerText.trim(), logo: !!e.querySelector('.mlogo'), bg: s.backgroundColor }; });
+  ok(`左上のロゴと「週次面談」は1つのボタン（高さ${Math.round(lk.h)}px）`, lk.cur === 'pointer' && lk.logo && lk.text === '週次面談' && lk.label === '週次面談のトップへ戻る' && lk.x >= 0 && (!mobile || lk.h >= 44) && await H.noHScroll());
+  if (!mobile) { await pg.hover(B); await H.w(300); ok('乗せると色が変わる', (await pg.locator(B).evaluate((e) => getComputedStyle(e).backgroundColor)) !== lk.bg); await pg.mouse.move(700, 600); }
+  // 管理者（自分の担当がいない）：担当ごとの一覧の先頭の人へ
+  await as('担当なし', 'admin'); await H.go('#p/t24/now'); await pg.click(B); await H.w(300);
+  const top = (await st()).first; let same = 0;
+  ok(`管理者：自分の担当がいなければ、担当ごとの一覧の先頭の人（${top}）を開き、空の画面にしない`, !!top && await home(top) && (await pg.locator('#mvsec').count()) === 1);
+  for (const [h, nm] of [['#invites', '招待メンバー'], ['#targets', '月間目標と基準'], ['#ended', '管理終了の一覧'], ['#p/t24/past', '月間レビュー'], ['#p/t24/trend', '推移'], ['#p/t24/info', '基本情報'], ['#p/t24/end', '管理終了'], [`#p/${top}/now`, '同じ人の今週の面談']]) {
+    await H.go(h); if (!mobile) await pg.click('.sgrp [data-v="dept"]'); await H.w(150);
+    const away = h.includes(top) || (await H.nav()) !== `${top}/now`;
+    const d0 = await data(); await pg.click(B); await H.w(250); if ((await data()) === d0) same++; ok(`${nm}から、担当ごと・先頭の人の「今週の面談」へ戻る`, away && await home(top));
+  }
+  await pg.click('.wsw [data-d="-1"]'); await H.w(200); if (!mobile) { await pg.fill('#srchq', '河村'); await H.w(200); } await pg.click('.sach'); await H.w(150);
+  const x0 = await st(); await pg.click(B); await H.w(250);
+  ok('前の週・検索中・「その他」を開いた状態からも、今週・検索なし・閉じた状態に戻る', x0.wk === '12/6(日) の週' && x0.more === 'true' && (mobile || (x0.q === '河村' && x0.hid > 0)) && await home(top));
+  await H.go('#p/t24/past'); await H.click('[data-a="mbOpen"]'); await pg.click(B); await H.w(250); ok('月間レビューの週の詳細からも戻る', (await pg.locator('#mbdetail').count()) === 0 && await home(top));
+  await pg.goBack(); await H.w(300); ok('ブラウザの「戻る」で、押す前の画面に戻れる', (await H.nav()) === 't24/past');
+  await H.go('#targets'); await pg.focus(B); await pg.keyboard.press('Enter'); await H.w(250); const k1 = await home(top), f1 = await pg.evaluate(() => document.activeElement.matches('.brand'));
+  await H.go('#invites'); await pg.focus(B); await pg.keyboard.press('Space'); await H.w(250); ok('キーボード（Enter・スペース）でも戻れ、ボタンに留まる', k1 && f1 && await home(top));
+  ok('どの画面でロゴを押しても、記録は変わらない', same === 8);
+  if (!mobile) { await pg.locator('.plist .pgx').first().locator(':is(.gcbtn, button.gbt)').first().click(); await H.w(200); const c = (await st()).seen; await pg.click(B); await H.w(250); ok('先頭の箱を閉じていても、開いて選んだ人が見える', !c && await home(top)); }
+  // 書いている途中で押しても、書いた内容は残る
+  const gap = `#anasec [data-b="wk.${top}|2026-12-13.pre.gap"]`; await pg.click(gap); await pg.keyboard.press('Control+End'); await pg.keyboard.type('途中の文'); await pg.click(B); await H.w(900);
+  ok('書いている途中で押しても、書いた内容は保存される', (await pg.evaluate(([k, t]) => JSON.parse(localStorage.getItem(k)).wk[`${t}|2026-12-13`].pre.gap, [K, top])).includes('途中の文'));
+  // 自分の担当がいる人：自分の担当の先頭の人へ
+  for (const role of ['leader', 'admin']) {
+    await as('河村', role); await H.go('#p/t04/past'); await pg.click(B); await H.w(300);
+    ok(`${role === 'leader' ? 'リーダー' : '管理者'}：自分が主担当の先頭の人へ戻り、編集できる`, await home('t23') && (await pg.locator('#rolock').count()) === 0 && (await pg.locator('.plist .pgx .gl').first().textContent()) === '河村');
+  }
+  // 登録が0人でも止まらない
+  await H.w(900); await pg.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); s.master.blank = true; s.master.since = '2026-12-13'; s.master.added = {}; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(s))); }, K); await pg.reload(); await H.w(400); await H.go('#targets'); await pg.click(B); await H.w(250);
+  ok('まだ誰も登録していないときは、登録の案内に戻る', (await H.has('まだ新人が登録されていません')) && !(await H.has('undefined')));
+  await H.ctx.close();
+}
+
 (async () => {
   const sv = await serve();
   ORIGIN = `http://127.0.0.1:${sv.address().port}`;
@@ -3382,6 +3425,7 @@ async function pillFix(b) {
   for (const w of [1280, 390]) await roles(b, w);
   for (const w of [1280, 390]) await scope(b, w);
   for (const w of [1280, 390]) await ownFirst(b, w);
+  for (const w of [1280, 390]) await logoHome(b, w);
   await pillFix(b);
   for (const w of [1280, 390]) {
     await skeleton(b, w);

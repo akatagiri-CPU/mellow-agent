@@ -599,7 +599,7 @@
   /** 上の帯：アプリ名、週の切り替え（曜日つき）、氏名・主担当で探す、ログイン中の人 */
   function appbar(w) {
     const i = WEEKS.indexOf(w);
-    return `<header class="appbar"><div class="brand">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></div>
+    return `<header class="appbar"><button type="button" class="brand" data-a="home" aria-label="週次面談のトップへ戻る" title="トップへ戻る">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></button>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
 <label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
 <span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
@@ -824,10 +824,8 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>計画どおり</b></span>';
     return `<div class="gsum${xs.length ? '' : ' none'}"><p><span>計画 ${one('plan', MV.nippo.BLANK)}</span><span>獲得 ${one('wins', MV.nippo.NOLINK)}</span>${gap}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
   }
-  function plistBody(w, g, cur, row) {
-    if (!activeAt(w).length) return '';
-    const has = (xs) => xs.some((x) => x.t.id === cur);
-    BOXT = {};
+  /** 左の一覧に出す箱と、その並び。箱は [名前, 中の人] */
+  function listBoxes(g) {
     const md = sgOf(), rest = g.order, keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
     const names = [...new Set([...optsOf(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
     const bx = names.map((nm) => [nm, rest.filter((x) => keyOf(x.t) === nm)]);
@@ -839,6 +837,13 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const shown = bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm));
     const ownAt = (xs) => { const i = g.own.findIndex((x) => xs.includes(x)); return i < 0 ? g.own.length : i; }; // 自分の担当がいる箱を先に出す
     shown.sort((a, b2) => ownAt(a[1]) - ownAt(b2[1]) || (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
+    return { md, rest, keyOf, shown, ownAt };
+  }
+  function plistBody(w, g, cur, row) {
+    if (!activeAt(w).length) return '';
+    const has = (xs) => xs.some((x) => x.t.id === cur);
+    BOXT = {};
+    const { md, rest, keyOf, shown, ownAt } = listBoxes(g);
     shown.forEach(([nm]) => { BOXT[md + ':' + nm] = rest.map((x) => x.t).filter((t) => keyOf(t) === nm); });
     const box = ([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { cur: has(xs), box: { md, name: nm }, sum: boxSum(BOXT[md + ':' + nm], w) });
     const mine = shown.filter(([, xs]) => ownAt(xs) < g.own.length), them = shown.filter((x) => !mine.includes(x));
@@ -2362,6 +2367,17 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     aiSave() { AILOG.retry(); },
     aiAsk() { const t = DS.trainee(vtid); if (t) aiRun(t, S.ui.week); },
     prMonth(el) { const t = DS.trainee(el.dataset.tid); if (t) printMonth(t, S.ui.week); },
+    /** 左上のロゴ：どの画面からでも、今週・担当ごと・一覧の先頭の人（自分の担当がいればその先頭）の「今週の面談」へ戻る */
+    home() {
+      clock();
+      SQ = ''; MORE = false; GADD = false; GREN = null;
+      S.ui.sideGroup = 'main'; S.ui.week = CUR;
+      const [nm, xs] = listBoxes(groups(CUR)).shown[0] || ['', []], top = xs[0];
+      if (top) gSet('main:' + nm, true); // 閉じてある箱でも、選んだ人が一覧に見えるように開く
+      nav('box', top ? top.t.id : null, 'now'); save();
+      lastKey = ''; render(); // 同じ人を開いていても、先頭から見せる
+      const b = root.querySelector('.brand'); if (b) b.focus({ preventScroll: true });
+    },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
     boxOrg(el) { openBoxOrg(el.dataset.k); },
     delPpl() { openDelPpl(); },
