@@ -837,6 +837,10 @@ async function t32csp(b) {
   await pg.goto(`${org}/index.html`); await pg.waitForTimeout(300); await pg.evaluate((x) => localStorage.setItem('__fakefs', x), INV32);
   await pg.click('#login'); await pg.waitForTimeout(1200);
   ok('ヘッダー付きでも、Firebase を読み込んでログインでき、ロゴも出る', !!(await pg.$('.side')) && (await pg.locator('.mlogo').evaluate((e) => e.naturalWidth > 0)));
+  // ログインの受け渡しの部品。Rewrite で渡した先の応答には、設定案のヘッダーは付かない
+  await ctx.route('**/__/auth/iframe', (rt) => rt.fulfill({ status: 200, contentType: 'text/html', body: '<p>relay</p>' }));
+  const relay = await pg.evaluate(() => new Promise((r) => { const f = document.createElement('iframe'); f.src = '/__/auth/iframe'; f.onload = () => { let t = ''; try { t = f.contentDocument.body.textContent; } catch (e) { /* 止められたときは読めない */ } f.remove(); r(t); }; document.body.append(f); }));
+  ok('ヘッダー付きでも、同じドメインのログインの受け渡し（/__/auth/iframe）を読める', relay === 'relay');
   await pg.goto(`${org}/index.html?localtest=1#id=t04&tab=now`); await pg.waitForTimeout(500);
   await pg.click('#recsec [data-a="recAdd"]'); await pg.waitForTimeout(200); await pg.evaluate(() => document.activeElement.blur());
   const wav = Buffer.alloc(8044, 128); wav.write('RIFF', 0); wav.writeUInt32LE(8036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000, 40);
