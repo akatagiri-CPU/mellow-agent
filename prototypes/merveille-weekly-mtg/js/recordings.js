@@ -1,7 +1,7 @@
 /*
- * 録音データの保管：面談の録音（トリミング済みの音声）を、無料の範囲で保存して再生する。
- * 共有（公開URL）：Firestore の recordings/{recId}（表題・面談実施者などの情報）と recordings/{recId}/chunks/{i}（音声を約500KBずつに分けたもの）。
- *   appState/main には音声を入れない（重くならないように、録音の箱の情報だけを持つ）。音声は「再生」「保存」を押したときだけ読み込む。
+ * 録音データの保管：面談の録音（トリミング済みの音声）を保存して再生する。
+ * 共有（公開URL）：Firestore の recordings/{recId}（タイトルなどの情報）と recordings/{recId}/chunks/{i}（音声を約500KBずつに分けたもの）。
+ *   appState/main には音声を入れない（重くならないように、タイトルだけを recBoxes に持つ）。音声は「再生」「保存」を押したときだけ読み込む。
  * ローカル確認（?localtest=1）：このブラウザの IndexedDB。使えないときは開いている間だけ覚える。
  */
 (function () {
@@ -12,6 +12,7 @@
   const DENY = '保管庫の録音保存ルールが未反映のため保存できませんでした。管理者に確認してください。';
   MV.REC_ACCEPT = 'audio/*,.mp3,.m4a,.wav,.ogg,.webm,.aac,.mp4,.3gp,.flac';
   MV.REC_MAX = MAX;
+  MV.recIsAudio = (f) => /^audio\//.test((f && f.type) || '') || EXT.test((f && f.name) || '');
   function check(file) {
     if (!file) throw new Error('音声ファイルを選んでください');
     if (!(/^audio\//.test(file.type || '') || EXT.test(file.name || ''))) throw new Error('音声ファイル（mp3・m4a・wav など）を選んでください');
@@ -43,11 +44,11 @@
     return { on: (f) => fns.push(f), emit: () => fns.forEach((f) => { try { f(); } catch (e) { /* 画面側の失敗で止めない */ } }) };
   }
 
-  /* ---------- 共有：Firestore（無料枠） ---------- */
+  /* ---------- 共有：Firestore ---------- */
   MV.createCloudRecordings = function (fb, session) {
     const { fs, db } = fb;
     const h = hub();
-    let cache = [], started = false, err = '';
+    let cache = [], started = false, err = '', ok = false;
     const chunksOf = (id) => fs.collection(db, 'recordings/' + id + '/chunks');
     function start() {
       if (started) return; started = true;
@@ -55,7 +56,7 @@
         fs.onSnapshot(fs.collection(db, 'recordings'), (qs) => {
           const out = [];
           if (qs && qs.forEach) qs.forEach((d) => out.push(Object.assign({}, d.data() || {}, { id: d.id })));
-          cache = out; err = ''; h.emit();
+          cache = out; err = ''; ok = true; h.emit();
         }, (e) => { err = e && e.code === 'permission-denied' ? DENY : '録音データを読み込めませんでした'; h.emit(); });
       } catch (e) { err = '録音データを読み込めませんでした'; }
     }
@@ -67,7 +68,7 @@
     }
     return {
       cloud: true, start, onChange: h.on,
-      list: () => cache, error: () => err,
+      list: () => cache, error: () => err, ready: () => ok, // 一覧が届くまでは、録音が無いとは判断しない
       async addFile(meta, file, prog) {
         check(file);
         const id = newId(), buf = new Uint8Array(await file.arrayBuffer()), n = Math.ceil(buf.length / CHUNK);
@@ -106,7 +107,7 @@
   MV.createLocalRecordings = function () {
     const h = hub();
     const mem = new Map();
-    let cache = [], dbp = null;
+    let cache = [], dbp = null, ok = false;
     function idb() {
       if (dbp) return dbp;
       dbp = new Promise((ok) => {
@@ -129,13 +130,13 @@
     const strip = (x) => { const o = Object.assign({}, x); delete o.blob; return o; };
     async function refresh() {
       const all = await tx('readonly', (st) => (st ? st.getAll() : null));
-      cache = (all || [...mem.values()]).map(strip);
+      cache = (all || [...mem.values()]).map(strip); ok = true;
       h.emit();
     }
     const put = (x) => tx('readwrite', (st) => { if (st) return st.put(x); mem.set(x.id, x); return null; });
     return {
       cloud: false, start: () => { refresh(); }, onChange: h.on,
-      list: () => cache, error: () => '',
+      list: () => cache, error: () => '', ready: () => ok,
       async addFile(meta, file, prog) {
         check(file);
         const id = newId(), n = Math.ceil(file.size / CHUNK);

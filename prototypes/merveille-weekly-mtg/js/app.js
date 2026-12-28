@@ -46,7 +46,8 @@
   /** 主担当の氏名（以前の形式の mainId は担当者の名前に読み替える） */
   const mainOf = (t) => (t ? String(t.main || (t.mainId ? uname(t.mainId) : '') || '').trim() : '');
   // ログインしている人の氏名（auth.js が 招待の表示名 → Googleアカウント名 → メールの@の前 の順で決める）
-  const ME = String(SES.name || '').trim() || (SES.rootOwner ? MV.OWNER_NAME : String(SES.email || '').split('@')[0]) || '管理者';
+  const ME0 = String(SES.name || '').trim() || (SES.rootOwner ? MV.OWNER_NAME : String(SES.email || '').split('@')[0]) || '管理者';
+  let ME = ME0; // 最初の管理者は、招待メンバーの画面で直した表示名（master.ownerName）を使う
   /** 編集できる人：管理者は全員分、リーダーは自分が主担当の新人だけ（閲覧は全員分できる）。主担当が未設定の新人は管理者だけ */
   const canEd = (tid) => !!SES.owner || (!!tid && mainOf(DS.trainee(tid)) === ME);
   const p2 = (n) => String(n).padStart(2, '0');
@@ -65,7 +66,7 @@
     S = MV.initialState();
     if (old && old.v === 1) { migrate(old, S); migrated = true; }
   }
-  const uiDefault = () => ({ week: CUR, range: '8', cf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, sideGroup: 'dept', openGroups: {}, closedGroups: {}, recIv: '', recDept: '' });
+  const uiDefault = () => ({ week: CUR, range: '8', cf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, sideGroup: 'dept', openGroups: {}, closedGroups: {} });
   /* ---------- 入力の上限と、共有データの点検 ---------- */
   const LIM = { name: 40, text: 2000, title: 100, memo: 1000, url: 2000, label: 100, mail: 254, num: 9999 };
   const okId = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
@@ -139,6 +140,8 @@
     O.label = O.label.filter((v) => !gone.includes(v));
     O.labelOld = O.labelOld.filter((v) => !gone.includes(v));
   }
+  /** 最初の管理者の表示名。招待の保存先（invites）はルールで最初の管理者を扱わないため、共有データに持つ */
+  const ownerName = () => String((S.master || {}).ownerName || '').trim().slice(0, LIM.name);
   function normalize() {
     MV.toSundayWeeks(S); // 以前の月曜始まりの記録を、日曜始まりの週へ引き継ぐ（以前の画面を開いたままの人が保存した分も、届くたびにそろえる）
     cleanShared(S);
@@ -181,6 +184,7 @@
     const uniq = (a) => [...new Set(a.map((x) => String(x || '').trim()).filter(Boolean))];
     if (!Array.isArray(O.dept)) O.dept = uniq([...(SO.dept || []), ...DS.trainees().map((t) => t.dept)]);
     if (!Array.isArray(O.main)) O.main = uniq([...(S.master.blank ? [] : SO.main || []), ...(S.master.people || []), ...DS.trainees().map(mainOf), ...(S.master.blank && !SES.owner ? [ME] : [])]);
+    if (SES.rootOwner) ME = ownerName() || ME0;
     splitLabel(O, SO.label || [], SO.labelOld || []);
     O.dept = uniq(O.dept); O.label = uniq(O.label); O.main = uniq(O.main);
     tidyLabels(O, SO.label || [], SO.labelOld || []);
@@ -191,6 +195,7 @@
   // 実運用では、開いたときは今週から始める（前に見ていた週のままにしない）
   if (S.master.blank) S.ui.week = CUR;
   /** 空から始める：試作の新人と記録を持たない状態。招待メンバーの表示名は引き継ぐ */
+  const keepNames = (to) => ['ownerName', 'oldNames'].forEach((k) => { if (S.master[k]) to.master[k] = S.master[k]; });
   function blankState(people) {
     return { v: 2, seq: 1000, prom: {}, pres: {}, wk: {}, com: {},
       master: { added: {}, edits: {}, targets: {}, targetManual: {}, tgdef: {}, people: people || [], pstd: { per: {} }, cls: {}, ended: {}, log: {}, nx: {}, blank: true, since: DS.weekStart(DS.realToday()), by: ME, ts: nowTs(),
@@ -381,7 +386,7 @@
     n = String(n || '').trim(); if (!n) return false;
     const has = (role) => IV.list.some((x) => String(x.name || '').trim() === n && (x.role === 'admin' || x.email === OWNER ? 'admin' : 'leader') === role);
     if ((!SES.owner && n === ME) || has('leader')) return false;
-    return n === MV.OWNER_NAME || (SES.owner && n === ME) || has('admin');
+    return n === MV.OWNER_NAME || n === ownerName() || (SES.owner && n === ME) || has('admin');
   }
   /** 画面に出す選択肢：だれの主担当にもなっていない管理者は出さない */
   const optsVis = (k) => optsOf(k).filter((v) => k !== 'main' || !isAdm(v) || useOf(k, v));
@@ -546,7 +551,7 @@
   };
   const CHEV = (d) => `<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="${d < 0 ? 'M10 3.5L5.5 8l4.5 4.5' : 'M6 3.5L10.5 8 6 12.5'}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const badge = (c) => `<span class="bd ${c}">${CLS[c]}</span>`;
-  const av = (name, cls) => `<i class="av ${cls || ''}" aria-hidden="true">${esc(ini(name))}</i>`;
+  const av = (name) => `<i class="av" aria-hidden="true">${esc(ini(name))}</i>`;
   const gapCls = (g) => (g == null ? 'na' : g < 0 ? 'neg' : 'pos');
   const pidOf = (p) => 'f_' + p.replace(/[^\w]/g, '_');
   /** 押すとその場で書き換えられる文（表示はふつうの文、押すと入力欄になる） */
@@ -592,7 +597,7 @@
    * 操作の側でも、ボタン（A の各操作）と入力（下の capture のイベント）の両方で止める。 */
   const roText = (t) => { const m = mainOf(t); return m ? `閲覧専用（主担当：${m}さん、または管理者のみ編集できます）` : '閲覧専用（主担当が未設定のため、管理者のみ編集できます）'; };
   const roNote = (t) => `<p class="rolock" id="rolock" role="status">${esc(roText(t))}</p>`;
-  const EDA = ['aiAsk', 'recAdd', 'recSel', 'recUrl', 'recDel', 'res', 'chg', 'chgEv', 'ev', 'carryP', 'pSel', 'pDelSel', 'addProm', 'addCom', 'mbNote', 'mbEdit', 'setCls', 'reason', 'endIt', 'restore'];
+  const EDA = ['aiAsk', 'recUrl', 'recDel', 'res', 'chg', 'chgEv', 'ev', 'carryP', 'pSel', 'pDelSel', 'addProm', 'addCom', 'mbNote', 'mbEdit', 'setCls', 'reason', 'endIt', 'restore'];
   function lockView() {
     if (view !== 'box' || !vtid || canEd(vtid)) return;
     const b = root.querySelector('.mainc .bb'); if (!b) return;
@@ -603,7 +608,7 @@
     all('.rseg.ev', (x) => { const on = x.querySelector('.on'); x.outerHTML = `<b class="evw rotx">${on ? on.textContent : ''}</b>`; });
     all('.rseg[aria-label="手動で決める区分"]', (x) => { const on = x.querySelector('.on'); x.outerHTML = `<b class="rotx">${on ? on.textContent : ''}</b>`; });
     all('[contenteditable]', (x) => { x.removeAttribute('contenteditable'); x.removeAttribute('role'); x.dataset.ph = '未記入'; x.classList.add('rotx'); });
-    all(EDA.map((a) => `[data-a="${a}"]`).join() + ',.pck,.selbar,.cw.aside,.rtool,.rdz,.rurl,.opbtn,.oped,#aihint,.aib,.pr[data-draft]', (x) => x.remove());
+    all(EDA.map((a) => `[data-a="${a}"]`).join() + ',.pck,.selbar,.cw.aside,.radd,.opbtn,.oped,#aihint,.aib,.pr[data-draft]', (x) => x.remove());
     all('#promsec .pl:empty', (x) => { x.innerHTML = '<p class="empty-note">この週のアクションプランはありません。</p>'; });
     all('#aibox:empty', (x) => { x.innerHTML = '<p class="mut sm">この週の壁打ちはまだありません。</p>'; });
     if (tab === 'info') all('.sec > p.mut', (x) => x.remove());
@@ -623,10 +628,11 @@
       if (p[0] === 'ui' && p[1] === 'draft') return p[2].replace(/^aside_/, '');
       return '';
     }
-    if (d.rb || d.recf || d.rdz) return box(d.rb || d.recf || d.rdz) || vtid;
+    if (d.rb || d.recf || d.rdz || d.rnew) return box(d.rb) || d.tid || vtid;
     if (d.sup || (d.num && view === 'box')) return d.tid;
     return '';
   }
+  const roOnly = (tid) => !tid || !canEd(tid);
   const roStop = (tid) => { if (!tid || canEd(tid)) return false; toast(roText(DS.trainee(tid))); return true; };
   // 入力・貼り付け・ファイルの選択とドロップは、ほかの処理より先に確かめて止める
   ['input', 'change', 'focusin', 'keydown', 'drop'].forEach((ev) => root.addEventListener(ev, (e) => {
@@ -644,7 +650,7 @@
     return `<header class="appbar"><button type="button" class="brand" data-a="home" aria-label="週次面談のトップへ戻る" title="トップへ戻る">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></button>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
 <label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
-<span class="uchip" title="${esc(SES.email)}">${av(ME, 'sm')}<b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
+<span class="uchip" title="${esc(SES.email)}"><b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
   }
   let SQ = ''; // 上の帯の検索（氏名・主担当）
   let BOXT = {}, QON = false; // 箱ごとの全員、検索で箱の合計を絞っているか
@@ -752,7 +758,7 @@
   }
   function aiCtx(t, w) {
     const all = DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), i = all.findIndex((x) => x.id === t.id);
-    const staff = [...new Set([...DS.users().map((u) => u.name), ...optsOf('main'), ...(S.master.people || []), ...all.map(mainOf), ...Object.values(S.com).map((c) => c.name), ME].map((x) => String(x || '').trim()).filter(Boolean))];
+    const staff = [...new Set([...DS.users().map((u) => u.name), ...optsOf('main'), ...(S.master.people || []), ...(S.master.oldNames || []), MV.OWNER_NAME, ownerName(), ...all.map(mainOf), ...Object.values(S.com).map((c) => c.name), ME].map((x) => String(x || '').trim()).filter(Boolean))];
     const al = MV.coach.alias(all.map((x) => x.name), staff), o = mvCalc(t, w);
     const kind = (r) => (r.training ? '研修' : r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '未入力');
     const recent = [-7, -14, -21].map((n) => add(w, n)).map((x) => { const r = rec(t.id, x), p = r.pre || {}; return { week: md(x), issue: p.gap || r.issue || '', plan: p.plan || '', results: promsOf(t.id, x).filter((q) => !blankV(q.what)).map((q) => { const z = resOf(q); return { what: lineOf(q), judge: !z ? '未判定' : isX(z.v) ? '×' : '○', note: (z && z.note) || '', why: (z && z.why) || '' }; }) }; }).filter((r) => r.issue || r.plan || r.results.length);
@@ -783,7 +789,7 @@
     const mo = monthOf(w), o = mvCalc(t, w), std = stdOf(t.id, w), pl = planOf(metP(t.id, w)), N = MV.nippo, na = o.has ? '-' : '未連携', sp = N.support(o, supOf(t.id, w)), ws = WEEKS.filter((x) => monthOf(x) === mo && x <= w);
     const n = (v, u = '', e = na) => (num(v) ? int(v).toLocaleString('ja-JP') + u : e), y = (v) => (num(v) ? v.toFixed(2) : '未算出'), pc = (a, b) => (num(a) && b > 0 ? ((a / b) * 100).toFixed(2) + '%' : '-');
     const K = [['月間計画', n(o.plan, '件', '-')], ['獲得', n(o.wins, '件')], ['計画との差', num(o.plan) && num(o.wins) ? sgn(o.wins - o.plan) + '件' : '未算出'], ['着地予測', n(o.fc, '件', '未算出')], ['稼働日数', n(o.work, '日')], ['予定稼働日数', n(pl, '日', '-')], ['生産性', y(o.prod)], ['基準', y(std)],
-      ['訪問', n(o.visits)], ['総対面', `${n(o.face)}（${pc(o.face, o.visits)}）`], ['主権対面', `${n(o.main)}（${pc(o.main, o.face)}）`], ['商談', `${n(o.talk)}（${pc(o.talk, o.main)}）`], ['契約', n(o.deal, '件')], ['単独獲得', n(sp.solo, '件', '-')], ['研修', o.days.length ? o.days.filter((r) => r.training).length + '日' : na], ['休み', o.days.length ? o.days.filter((r) => r.work === 0 && !r.training).length + '日' : na]];
+      ['訪問', n(o.visits)], ['総対面', `${n(o.face)}（${pc(o.face, o.visits)}）`], ['主権対面', `${n(o.main)}（${pc(o.main, o.face)}）`], ['商談', `${n(o.talk)}（${pc(o.talk, o.face)}）`], ['契約', n(o.deal, '件')], ['単独獲得', n(sp.solo, '件', '-')], ['研修', o.days.length ? o.days.filter((r) => r.training).length + '日' : na], ['休み', o.days.length ? o.days.filter((r) => r.work === 0 && !r.training).length + '日' : na]];
     const ps = ws.flatMap((x) => promsOf(t.id, x)).filter((p) => !blankV(p.what)), jd2 = ps.filter(resOf), ok = jd2.filter((p) => !isX(resOf(p).v)).length, go = ps.filter((p) => contOf(p) > 1);
     const tx = (v, e = '未記入') => (blankV(v) ? `<i>${e}</i>` : esc(v));
     const row = (x) => { const r = rec(t.id, x), p = r.pre || {}, q = ps.filter((a) => a.wk === x); return `<tr><th scope="row">${md(x)}の週</th><td>${tx(blankV(p.gap) ? r.issue : p.gap)}</td><td>${tx(p.plan)}</td><td>${q.length ? `<ul>${q.map((a) => { const z = resOf(a), c = contOf(a); return `<li><b>${z ? (isX(z.v) ? '×' : '○') : '未判定'}</b> ${esc(a.what)}${c > 1 ? `（継続${c}週目）` : ''}${z && !blankV(z.note) ? `<small>結果：${esc(z.note)}</small>` : ''}${z && isX(z.v) && !blankV(z.why) ? `<small>理由：${esc(z.why)}</small>` : ''}</li>`; }).join('')}</ul>` : '<i>アクションプランなし</i>'}</td></tr>`; };
@@ -911,6 +917,15 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     S.master.edits[tid] = Object.assign({}, S.master.edits[tid] || {});
     S.master.edits[tid][k] = v;
     if (k === 'main') delete S.master.edits[tid].mainId;
+  }
+  /** 主担当の名前を、担当の新人・候補・担当者名の記録でまとめて変える。返り値は変えた新人の人数 */
+  function renameMain(v, nm) {
+    const swap = (l) => [...new Set((l || []).map((x) => (x === v ? nm : x)))];
+    if (S.master.opts && Array.isArray(S.master.opts.main)) S.master.opts.main = swap(S.master.opts.main);
+    S.master.people = swap(S.master.people);
+    let n = 0;
+    DS.trainees().forEach((t) => { if (mainOf(t) === v) { boxSetPerson(t.id, 'main', nm); addLog(t.id, '主担当の表示名を' + v + 'から' + nm + 'に変更'); n++; } });
+    return n;
   }
   function boxSaveSide() { DS.useLocal(S.master); save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render(); }
   /** 左の一覧で箱の名前を変える：箱を整理の「名前を変更」と同じ処理（中の人の登録も変わり、記録に残る） */
@@ -1593,7 +1608,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
-  const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c), 'sm')}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
+  const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c))}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
   function comForm(t) {
     const k = `ui.draft.aside_${t.id}`;
     return `<div class="cw aside"><textarea id="${pidOf(k)}" maxlength="${LIM.text}" data-b="${esc(k)}" rows="4" placeholder="面談中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）" aria-label="メモ">${esc(getP(k) || '')}</textarea>
@@ -1601,70 +1616,99 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
   }
   const lastSaved = (t) => { const a = Object.entries(S.wk).filter(([k]) => k.startsWith(t.id + '|')).map(([, r]) => r.at).filter(Boolean).sort().pop(); return a ? `最後の保存 ${md(a)}` : ''; };
 
-  /* ---------- 録音データ：表題とメモを付けた箱に、音声ファイルかURLをそのまま入れる ----------
-   * 箱の情報は共有データ（S.recBoxes）、音声は録音の保管先（recordings.js）に置く。削除はチェックして「選択したN件を削除」から */
-  const RSEL = new Set(), PLAY = {}, PROG = {}, RHIST = {};
-  let recOn = false;
-  const recBoxesOf = (tid) => Object.values(S.recBoxes || {}).filter((b) => b && b.traineeId === tid).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-  const recsOf = (bid) => (REC ? REC.list() : []).filter((r) => r.boxId === bid).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  /* ---------- 録音データ：タイトルを付けて、音声ファイルかURLをそのまま並べる ----------
+   * 音声は録音の保管先（recordings.js）に置く。録音の情報は作ったあとに書き換えられないため、直したタイトルは共有データの S.recBoxes[boxId].titles に持つ。
+   * 新しい録音は1件ごとに boxId を分ける。以前の「箱」に入れた録音・表題・メモもそのまま同じ一覧に出す */
+  const PLAY = {}, PROG = {}, RNEW = {};
+  let recOn = false, RCOMP = false, RWAIT = 0;
+  const rnewOf = (tid) => (RNEW[tid] = RNEW[tid] || { title: '', url: '' });
+  const recBoxesOf = (tid) => Object.values(S.recBoxes || {}).filter((b) => b && b.traineeId === tid);
+  const recsOf = (bid) => (REC ? REC.list() : []).filter((r) => r.boxId === bid);
   const mb1 = (n) => (n / 1048576).toFixed(1);
-  const RF = { title: '表題', interviewer: '面談実施者', dept: '課', memo: 'メモ' };
-  function recItem(r) {
-    const k = 'r:' + r.id, file = r.kind === 'file', u = file ? '' : MV.recOkUrl(r.url);
-    const act = file ? '<button type="button" class="btn sec sm" data-a="recPlay" data-id="' + esc(r.id) + '">再生</button><button type="button" class="btn sec sm" data-a="recSave" data-id="' + esc(r.id) + '">保存</button>'
-      : (u ? '<a class="btn sec sm" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">リンクを開く</a>' : '');
-    return '<li class="rci' + (RSEL.has(k) ? ' sel' : '') + '" data-rid="' + esc(r.id) + '"><div class="ril"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この録音を選ぶ"></label><span class="rk ' + (file ? 'f' : 'u') + '">' + (file ? '音声' : 'URL') + '</span><span class="rn" title="' + esc(file ? r.fileName : r.url) + '">' + esc((file ? r.fileName : r.fileName || r.url) || '録音') + '</span>' + (file ? '<span class="rs">' + mb1(r.sizeBytes || 0) + ' MB</span>' : '') + '<span class="rby mut sm">' + esc(r.createdBy || '') + ' ' + fmtTs(r.createdAt) + '</span><span class="ra">' + act + '</span></div>' + (PLAY[r.id] ? '<audio class="rau" controls src="' + PLAY[r.id] + '"></audio>' : '') + '</li>';
+  /** 一覧に出す行：録音1件ずつと、録音の入っていない以前の箱。箱の情報が見つからない録音も出す。新しい順 */
+  function recRows(tid) {
+    const bx = recBoxesOf(tid), ids = new Set(bx.map((b) => b.id)), rs = REC.list().filter((r) => ids.has(r.boxId) || (r.traineeId === tid && !(S.recBoxes || {})[r.boxId]));
+    const rows = rs.map((r) => ({ r, b: (S.recBoxes || {})[r.boxId] || null, at: String(r.createdAt || '') }));
+    if (REC.ready()) bx.forEach((b) => { if (!rs.some((r) => r.boxId === b.id)) rows.push({ r: null, b, at: String(b.createdAt || '') }); });
+    return rows.sort((x, y) => y.at.localeCompare(x.at));
   }
-  function recBox(b) {
-    const k = 'b:' + b.id, rs = recsOf(b.id), lg = b.log || [];
-    const hist = lg.length ? '<button type="button" class="lnk" data-a="recHist" data-id="' + esc(b.id) + '" aria-expanded="' + !!RHIST[b.id] + '">編集履歴 ' + lg.length + '件</button>' : '';
-    const hl = RHIST[b.id] && lg.length ? '<ul class="rhl">' + lg.slice().reverse().map((e) => '<li>' + esc(e.name || '') + ' ' + fmtTs(e.ts) + '　' + (RF[e.f] || '') + '：' + esc(e.prev || '未記入') + ' から ' + esc(e.next || '未記入') + '</li>').join('') + '</ul>' : '';
-    return '<div class="rbx' + (RSEL.has(k) ? ' sel' : '') + '" id="rb_' + esc(b.id) + '" data-bid="' + esc(b.id) + '">'
-      + '<div class="rbh"><label class="pck"><input type="checkbox" data-a="recSel" data-k="' + esc(k) + '"' + (RSEL.has(k) ? ' checked' : '') + ' aria-label="この箱を選ぶ"></label><input class="ie boxed rbt" id="rbt_' + esc(b.id) + '" data-rb="' + esc(b.id) + '" data-f="title" maxlength="' + LIM.title + '" value="' + esc(b.title || '') + '" placeholder="表題（あとで見分けられる短い名前）" aria-label="表題"></div>'
-      + '<textarea class="ie boxed rme" data-rb="' + esc(b.id) + '" data-f="memo" maxlength="' + LIM.memo + '" rows="2" placeholder="切り抜いた箇所や次回確認したい要点" aria-label="メモ">' + esc(b.memo || '') + '</textarea>'
-      + '<p class="rcs mut sm">作成 ' + esc(b.createdBy || '') + ' ' + fmtTs(b.createdAt) + (b.updatedAt ? '　最終編集 ' + esc(b.updatedBy || '') + ' ' + fmtTs(b.updatedAt) : '') + ' ' + hist + '</p>' + hl
-      + '<div class="rdz" data-rdz="' + esc(b.id) + '"><label class="btn sec sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="' + MV.REC_ACCEPT + '" data-recf="' + esc(b.id) + '" multiple></label><span class="mut sm">ここへドラッグしても保存できます（1ファイル25MBまで）</span>' + (PROG[b.id] ? '<b class="rprog" role="status">保存中 ' + PROG[b.id] + '</b>' : '') + '</div>'
-      + '<div class="rurl"><input class="ie boxed" type="url" maxlength="' + LIM.url + '" data-recu="' + esc(b.id) + '" placeholder="Googleドライブ等のURLを貼る" aria-label="Googleドライブ等のURLを貼る"><input class="ie boxed" maxlength="' + LIM.label + '" data-recl="' + esc(b.id) + '" placeholder="表示名（任意）" aria-label="表示名（任意）"><button type="button" class="btn sec sm" data-a="recUrl" data-id="' + esc(b.id) + '">URLを追加</button></div>'
-      + (rs.length ? '<ul class="rcl">' + rs.map(recItem).join('') + '</ul>' : '<p class="mut sm rnone">まだ録音はありません</p>') + '</div>';
+  const recTitle = (b, r) => String((b && r && isObj(b.titles) && typeof b.titles[r.id] === 'string' ? b.titles[r.id] : (b && b.title) || (r && r.title)) || '');
+  /** 書き換える欄（タイトルかメモ）の読み書き。箱の情報が無い録音は、書いたときに作る */
+  function recField(el) {
+    const d = el.dataset, f = d.f, bid = d.rb, rid = d.rid || '', r = rid ? REC.list().find((x) => x.id === rid) : null;
+    if (!['title', 'memo'].includes(f) || !okId(bid) || (rid && !r) || (!rid && !(S.recBoxes || {})[bid])) return null;
+    const cur = () => (S.recBoxes || {})[bid] || null;
+    return { key: `${bid}.${rid}.${f}`, get: () => (f === 'memo' ? String((cur() || {}).memo || '') : recTitle(cur(), r)),
+      set: (v) => { const b = cur() || recNew(bid, r.traineeId, r.title); if (f === 'title' && r) { if (!isObj(b.titles)) b.titles = {}; b.titles[rid] = v; } else b[f] = v; return b; } };
+  }
+  const recNew = (id, tid, title) => ((S.recBoxes = S.recBoxes || {})[id] = { id, traineeId: tid, title: title || '', interviewer: '', dept: '', memo: '', createdBy: ME, createdAt: nowTs(), updatedBy: '', updatedAt: '', log: [] });
+  function recRow({ r, b }, tid, memo) {
+    const file = r && r.kind === 'file', u = r && !file ? MV.recOkUrl(r.url) : '', bid = b ? b.id : r.boxId, id = r ? r.id : '', x = r || b, ti = recTitle(b, r);
+    const at = ` data-rb="${esc(bid)}" data-tid="${esc(tid)}"`, bt = (a, l) => `<button type="button" class="btn sec sm" data-a="${a}" data-id="${esc(id)}" data-bid="${esc(bid)}" data-tid="${esc(tid)}">${l}</button>`;
+    return `<li class="rci" data-rid="${esc(id)}"><div class="ril"><span class="rk ${file ? 'f' : 'u'}">${file ? '音声' : r ? 'URL' : 'メモ'}</span><input class="ie boxed rbt"${at} data-rid="${esc(id)}" data-f="title" maxlength="${LIM.title}" value="${esc(ti)}" placeholder="タイトル" aria-label="録音のタイトル"><span class="ra">${file ? bt('recPlay', '再生') + bt('recSave', '保存') : u ? `<a class="btn sec sm" href="${esc(u)}" target="_blank" rel="noopener noreferrer">リンクを開く</a>` : ''}${roOnly(tid) || !REC.ready() ? '' : bt('recDel', '削除')}</span></div>`
+      + `<div class="rin"><span class="rn">${esc(!r ? '録音は入っていません' : file ? r.fileName || '録音' : (r.fileName && r.fileName !== ti ? r.fileName + '　' : '') + (r.url || ''))}</span>${file ? `<span class="rs">${mb1(r.sizeBytes || 0)} MB</span>` : ''}<span class="rby">${esc(x.createdBy || '')} ${fmtTs(x.createdAt)}</span></div>`
+      + (memo ? `<textarea class="ie boxed rme"${at} data-f="memo" maxlength="${LIM.memo}" rows="2" placeholder="メモ" aria-label="録音のメモ">${esc(b.memo || '')}</textarea>` : '') + (PLAY[id] ? `<audio class="rau" controls src="${PLAY[id]}"></audio>` : '') + '</li>';
   }
   function recSec(t) {
     if (!REC) return '';
     if (!recOn) { recOn = true; REC.onChange(() => refreshRec()); REC.start(); }
-    const all = REC.list(), used = all.reduce((n, r) => n + Math.ceil((r.sizeBytes || 0) / 3) * 4, 0), cap = 1024 * 1048576;
-    const boxes = recBoxesOf(t.id);
-    const ivs = [...new Set([...optsOf('main'), ...boxes.map((b) => b.interviewer)].map((x) => String(x || '').trim()).filter(Boolean))];
-    const fIv = ivs.includes(S.ui.recIv) ? S.ui.recIv : '', fD = S.ui.recDept || '';
-    const shown = boxes;
-    const ids = new Set(boxes.map((b) => 'b:' + b.id)); boxes.forEach((b) => recsOf(b.id).forEach((r) => ids.add('r:' + r.id)));
-    const sel = [...RSEL].filter((k) => ids.has(k)).length;
+    const used = REC.list().reduce((n, r) => n + Math.ceil((r.sizeBytes || 0) / 3) * 4, 0), cap = 1024 * 1048576, id = esc(t.id), nw = rnewOf(t.id), rows = recRows(t.id), seen = new Set();
     const err = REC.error() ? '<p class="rerr" role="alert">' + esc(REC.error()) + '</p>' : '';
-    return '<section class="sec recs" id="recsec"><div class="sh"><h3>録音データ</h3><span class="mut sm">トリミングした音声ファイルやURLをそのまま保管できます</span></div>'
-      + '<div class="rcap"><span>保存容量の目安：' + mb1(used) + ' MB / 1,024 MB（無料枠）</span><span class="rbar" aria-hidden="true"><i style="width:' + Math.max(used ? 1 : 0, Math.min(100, (used / cap) * 100)).toFixed(1) + '%"></i></span></div>' + err
-      + '<div class="rtool"><button type="button" class="btn sm" data-a="recAdd" data-tid="' + t.id + '">箱を追加</button></div>'
-      + (sel ? '<div class="selbar" id="recselbar" role="group" aria-label="選んだ録音"><span>' + sel + '件を選択中</span><button type="button" class="btn danger sm" data-a="recDel" data-tid="' + t.id + '">選択した' + sel + '件を削除</button><button type="button" class="lnk" data-a="recClr">選択を外す</button></div>' : '')
-      + (shown.length ? '<div class="rbxs">' + shown.map(recBox).join('') + '</div>' : '<p class="mut sm rnone">' + 'まだ箱はありません。「箱を追加」から作れます' + '</p>')
-      + '</section>';
+    // 以前の箱に書いたメモは、その箱の最初の行に1度だけ出す
+    const li = rows.map((x) => { const m = !!(x.b && String(x.b.memo || '').trim() && !seen.has(x.b.id)); if (m) seen.add(x.b.id); return recRow(x, t.id, m); }).join('');
+    return '<section class="sec recs" id="recsec"><div class="sh"><h3>録音データ</h3><span class="mut sm">音声ファイルやURLにタイトルを付けて、そのまま保管できます</span></div>'
+      + '<div class="rcap"><span>保存容量の目安：' + mb1(used) + ' MB / 1,024 MB</span><span class="rbar" aria-hidden="true"><i style="width:' + Math.max(used ? 1 : 0, Math.min(100, (used / cap) * 100)).toFixed(1) + '%"></i></span></div>' + err
+      + `<div class="radd" data-rdz="${id}" data-tid="${id}" tabindex="0" role="group" aria-label="録音データの追加"><input class="ie boxed" data-rnew="title" data-tid="${id}" maxlength="${LIM.title}" value="${esc(nw.title)}" placeholder="タイトル（あとで見分けられる短い名前）" aria-label="追加する録音のタイトル">`
+      + `<div class="rar"><label class="btn sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="${MV.REC_ACCEPT}" data-recf="${id}" data-tid="${id}" multiple></label><span class="mut sm">この枠へのドラッグや貼り付けでも保存できます（1ファイル25MBまで）</span>${PROG[t.id] ? `<b class="rprog" role="status">保存中 ${PROG[t.id]}</b>` : ''}</div>`
+      + `<div class="rar"><input class="ie boxed" type="url" data-rnew="url" data-tid="${id}" maxlength="${LIM.url}" value="${esc(nw.url)}" placeholder="GoogleドライブなどのURLを貼る" aria-label="GoogleドライブなどのURLを貼る"><button type="button" class="btn sec sm" data-a="recUrl" data-tid="${id}">URLを追加</button></div></div>`
+      + (li ? `<ul class="rcl">${li}</ul>` : `<p class="mut sm rnone">${REC.ready() || err ? 'まだ録音はありません' : '読み込んでいます'}</p>`) + '</section>';
   }
   function refreshRec() {
     const el = document.getElementById('recsec');
     if (!el || !vtid || view !== 'box' || tab !== 'now') return;
     const a = document.activeElement;
-    if (a && el.contains(a) && a.matches('input:not([type=checkbox]):not([type=file]),textarea')) { setTimeout(refreshRec, 400); return; }
+    // 一覧の欄を直している間と、日本語の変換中は待つ。追加の枠の欄は書きかけを RNEW に持っているので、描き直して同じ位置から続けられる
+    const inNew = !!(a && a.dataset && a.dataset.rnew);
+    if (RCOMP || (a && el.contains(a) && a.matches('input:not([type=file]),textarea') && !inNew)) { clearTimeout(RWAIT); RWAIT = setTimeout(refreshRec, 400); return; }
+    const at = inNew ? [a.dataset.rnew, a.selectionStart] : null;
     const t = DS.trainee(vtid); if (!t) return;
     const d = document.createElement('div'); d.innerHTML = recSec(t);
+    // 再生中のバーは、描き直しても止めずにそのまま移す
+    el.querySelectorAll('audio.rau').forEach((x) => { const n = d.querySelector('[data-rid="' + x.closest('.rci').dataset.rid + '"] audio'); if (n && x.src === n.src && !x.paused) { n.addEventListener('loadedmetadata', () => { n.currentTime = x.currentTime; n.play().catch(() => {}); }, { once: true }); } });
     el.replaceWith(d.firstElementChild);
+    if (at) { const n = root.querySelector(`#recsec [data-rnew="${at[0]}"]`); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(at[1], at[1]); } catch (e) { /* 位置を持てない欄 */ } } }
     lockView(); autosize();
   }
-  async function recUpload(bid, files) {
-    const b = (S.recBoxes || {})[bid]; if (!b || !REC) return;
-    for (const f of [...files]) {
-      PROG[bid] = '0/' + Math.max(1, Math.ceil(f.size / 512000)); refreshRec();
+  const recMeta = (tid, bid, title) => ({ traineeId: tid, boxId: bid, title, interviewer: '', dept: '', memo: '', createdBy: ME, createdByEmail: SES.email || '', createdAt: nowTs(), updatedBy: '', updatedByEmail: '', updatedAt: '' });
+  function recNewId() { let id; do { id = 'rb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while ((S.recBoxes || {})[id]); return id; }
+  /** 登録できたら、タイトルを共有データにも置く（あとで直せるように） */
+  function recDone(tid, bid, title) { if (DS.trainee(tid)) { recNew(bid, tid, title); save(); } }
+  async function recUpload(tid, files) {
+    if (!REC || !DS.trainee(tid) || !files.length) return;
+    if (PROG[tid]) { toast('前の録音を保存しています。終わってから追加してください'); return; }
+    const nw = rnewOf(tid), typed = nw.title.trim(), fl = [...files]; let done = 0;
+    for (const [i, f] of fl.entries()) {
+      const bid = recNewId(), title = (typed ? typed.slice(0, LIM.title - 6) + (fl.length > 1 ? `（${i + 1}）` : '') : String(f.name || '').replace(/\.[^.]+$/, '')).slice(0, LIM.title);
+      PROG[tid] = '0/' + Math.max(1, Math.ceil(f.size / 512000)); refreshRec();
       try {
-        await REC.addFile({ traineeId: b.traineeId, boxId: bid, title: b.title || '', interviewer: b.interviewer || '', dept: b.dept || '', memo: '', createdBy: ME, createdByEmail: SES.email || '', createdAt: nowTs(), updatedBy: '', updatedByEmail: '', updatedAt: '' }, f, (d, n) => { PROG[bid] = d + '/' + n; refreshRec(); });
-        toast('「' + f.name + '」を保存しました');
+        await REC.addFile(recMeta(tid, bid, title), f, (d, n) => { PROG[tid] = d + '/' + n; refreshRec(); });
+        recDone(tid, bid, title); done++;
+        toast('「' + (title || f.name) + '」を保存しました');
       } catch (e) { toast((e && e.message) || '保存できませんでした'); }
-      delete PROG[bid]; refreshRec();
     }
+    delete PROG[tid]; if (done && nw.title.trim() === typed) nw.title = '';
+    refreshRec();
+  }
+  function recAddUrl(tid, url) {
+    if (!REC || !DS.trainee(tid)) return;
+    const nw = rnewOf(tid), title = nw.title.trim(), bid = recNewId();
+    if (String(url).length > LIM.url) { toast(`URLは${LIM.url}文字以内で入れてください`); return; }
+    if (!MV.recOkUrl(url)) { const f = root.querySelector('#recsec [data-rnew="url"]'); if (f) f.classList.add('bad'); toast('http:// か https:// で始まるURLを貼ってください'); return; }
+    REC.addUrl(recMeta(tid, bid, title), url, title).then(() => {
+      recDone(tid, bid, title); Object.assign(nw, { title: '', url: '' });
+      const a = document.activeElement; if (a && a.dataset && a.dataset.rnew) a.blur();
+      toast('URLを追加しました'); refreshRec();
+    }, (e) => toast((e && e.message) || '保存できませんでした'));
   }
   function tabNow(t, w) {
     const lt = light(t.id, w);
@@ -1752,7 +1796,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     return o;
   }
   /* 営業4工程。定着・詰まりは、同じ月のほかの新人の平均と比べて決める（1.1倍以上は定着、0.9倍未満は詰まり）。比べる人が2人いなければ、本人の前の月と比べる */
-  const STG = [['visits', 'work', '訪問数', '件/日', 3], ['main', 'face', '主権対面率', '%', 10], ['talk', 'main', '商談移行率', '%', 10], ['deal', 'talk', '契約率', '%', 3]];
+  const STG = [['visits', 'work', '訪問数', '件/日', 3], ['main', 'face', '主権対面率', '%', 10], ['talk', 'face', '商談移行率', '%', 10], ['deal', 'talk', '契約率', '%', 3]];
   const stTxt = (i, v) => (!num(v) ? '-' : i ? pc2(v) : int(v) + '件/日');
   function stages(t, mo, o) {
     const prev = add(mo + '-01', -1).slice(0, 7), oth = DS.trainees().filter((x) => x.id !== t.id && !endOf(x.id) && mvOf(x.id, mo)).map((x) => moTot(x, mo)), po = mvOf(t.id, prev) ? moTot(t, prev) : null;
@@ -2090,7 +2134,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   }
 
   /* ---------- 招待メンバー（管理者だけ） ---------- */
-  const IV = { st: 'idle', list: [], email: '', name: '', role: 'leader' };
+  const IV = { st: 'idle', list: [], email: '', name: '', role: 'leader', ed: {} }; // ed：一覧で直している途中の表示名
   /** 失敗の知らせ。権限のエラーは、ルールの公開がまだのときと、開いている間に自分の権限が変わったときに起きる */
   const invNg = (e, what) => (e && e.code === 'permission-denied' ? `${what}できませんでした。最新の firestore.rules が公開されているかと、自分の権限を確認してください` : `${what}できませんでした。通信を確認して、もう一度お試しください`);
   const OWNER = String(MV.OWNER_EMAIL || '').toLowerCase();
@@ -2114,25 +2158,26 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     put(ME);
     return out;
   }
+  const ownNm = () => ownerName() || (SES.rootOwner ? ME : (IV.list.find((x) => x.email === OWNER) || {}).name || MV.OWNER_NAME || '');
   function viewInvites() {
     if (IV.st === 'idle') loadInvites();
     const others = IV.list.filter((x) => x.email !== OWNER).sort((a, b) => (a.email < b.email ? -1 : 1));
     /** 最初の管理者と自分には、権限を変えるボタンも外すボタンも出さない */
     const row = (x, fix) => {
       const adm = x.role === 'admin', em = esc(x.email);
-      return `<div class="ivr" data-em="${em}"><span class="ivn">${av(x.name || x.email)}<b>${x.name ? esc(x.name) : '<span class="mut">Googleアカウント名を使用</span>'}</b></span><span class="ive">${em}</span><span class="ivk"><span class="tag${adm ? ' own' : ''}">${ROLE[x.role]}</span></span><span class="iva">${fix ? `<span class="mut sm">${fix}</span>` : `<button type="button" class="btn sec sm" data-a="invRole" data-em="${em}" data-v="${adm ? 'leader' : 'admin'}">${adm ? 'リーダーに変更' : '管理者に変更'}</button><button type="button" class="btn sec sm" data-a="invDel" data-em="${em}">招待を外す</button>`}</span></div>`;
+      return `<div class="ivr" data-em="${em}"><span class="ivn"><input class="ie boxed" data-ivn="${em}" data-was="${esc(x.name || '')}" maxlength="${LIM.name}" value="${esc(IV.ed[x.email] ?? x.name ?? '')}" placeholder="Googleアカウント名を使用" aria-label="${em}の表示名" autocomplete="off"><button type="button" class="btn sm" data-a="invName" data-em="${em}"${(IV.ed[x.email] ?? x.name ?? '') === (x.name || '') ? ' disabled' : ''}>保存</button></span><span class="ive">${em}</span><span class="ivk"><span class="tag${adm ? ' own' : ''}">${ROLE[x.role]}</span></span><span class="iva">${fix ? `<span class="mut sm">${fix}</span>` : `<button type="button" class="btn sec sm" data-a="invRole" data-em="${em}" data-v="${adm ? 'leader' : 'admin'}">${adm ? 'リーダーに変更' : '管理者に変更'}</button><button type="button" class="btn sec sm" data-a="invDel" data-em="${em}">招待を外す</button>`}</span></div>`;
     };
-    const ownRow = row({ email: OWNER, role: 'admin', name: (IV.list.find((x) => x.email === OWNER) || {}).name || (SES.rootOwner ? ME : MV.OWNER_NAME || '') }, '外せません');
+    const ownRow = row({ email: OWNER, role: 'admin', name: ownNm() }, '外せません');
     const list = IV.st === 'loading' || IV.st === 'idle' ? '<p class="empty-note">読み込んでいます</p>' : IV.st === 'err' ? '<p class="empty-note">招待メンバーを読み込めませんでした。<button type="button" class="lnk" data-a="invReload">もう一度読み込む</button></p>' : ownRow + (others.map((x) => row(x, x.email === SES.email ? '自分の権限は変えられません' : '')).join('') || '<p class="empty-note">まだ誰も招待していません。下の欄から追加してください。</p>');
     return `<section class="box page" id="invites"><header class="ph2"><h1>招待メンバー</h1><p class="mut sm">ここに登録したGoogleアカウントだけが、ログインしてこのアプリを使えます。登録していないアカウントでは、ログインしても中身は表示されません。</p></header>
 <div class="pad">
 <section class="ivs" id="roleinfo"><h3>権限は2種類です</h3><ul class="rlx"><li><b>リーダー</b>全員の記録を見られます。面談の記録やAI壁打ちなどの編集は、自分が主担当の新人だけです。人や箱の追加もできます。</li><li><b>管理者</b>全員の記録を編集できます。メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べもできます。</li></ul><p class="mut sm">主担当の氏名と、ここの表示名が同じ人を、その新人の主担当として扱います。データの全消去と初期化は、最初の管理者だけができます。</p></section>
 <section class="ivs"><h3>共有するURL</h3><p class="mut sm">招待した人には、このURLを伝えてください。登録したメールアドレスのGoogleアカウントでログインすると使えます。</p>
 <div class="urlrow"><code id="appurl">${esc(MV.APP_URL || '')}</code><button type="button" class="btn sec sm" data-a="copyUrl">URLをコピー</button></div></section>
-<section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモ・記入者・主担当の名前として画面に出ます。</p><div class="ivl">${list}</div></section>
+<section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモ・記入者・主担当の名前として画面に出ます。欄を直して「保存」を押すと変わり、主担当の名前も一緒に変わります。これまでの記録に残る名前は変わりません。</p><div class="ivl">${list}</div></section>
 <section class="ivs"><h3>招待を追加</h3><p class="mut sm">Googleアカウントのメールアドレスと、画面に出す氏名を入れてください。表示名を空けたときは、その人がログインしたときのGoogleアカウント名を使います。</p>
 <div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" maxlength="${LIM.mail}" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
-<label><span>表示名</span><input class="ie boxed" maxlength="${LIM.name}" data-iv="name" value="${esc(IV.name)}" placeholder="例：原" aria-label="表示名"></label>
+<label><span>表示名</span><input class="ie boxed" maxlength="${LIM.name}" data-iv="name" value="${esc(IV.name)}" placeholder="例：山田 太郎（フルネーム）" aria-label="表示名"></label>
 <label class="ivro"><span>権限</span><select class="ie boxed" data-iv="role" aria-label="権限"><option value="leader"${IV.role === 'admin' ? '' : ' selected'}>リーダー（面談の記録・AI壁打ち）</option><option value="admin"${IV.role === 'admin' ? ' selected' : ''}>管理者（メンバー管理・人の削除・壁打ち前比較も可）</option></select></label>
 <button type="button" class="btn" data-a="invAdd">招待に追加</button></div></section>
 ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3><p class="mut sm">${S.master.blank ? `今は実運用のデータです（${md(S.master.since)}の週から）。` : '今は試作の架空データです。実際の新人さんを登録して使い始めるときは、試作データを消して空から始めてください。'}</p>
@@ -2467,25 +2512,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (tab !== 'now' && vtid) { nav('box', vtid, 'now'); render(); setTimeout(go, 80); }
       else go();
     },
-    recIv(el) { S.ui.recIv = el.dataset.v || ''; save(); refreshRec(); },
-    recAdd(el) {
-      const t = DS.trainee(el.dataset.tid); if (!t) return;
-      let id; do { id = 'rb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while ((S.recBoxes || {})[id]);
-      const iv = S.ui.recIv || ME;
-      (S.recBoxes = S.recBoxes || {})[id] = { id, traineeId: t.id, title: '', interviewer: '', dept: '', memo: '', createdBy: ME, createdAt: nowTs(), updatedBy: '', updatedAt: '', log: [] };
-      save(); S.ui.focus = 'rbt_' + id; render();
-    },
-    recSel(el) { const k = el.dataset.k; if (RSEL.has(k)) RSEL.delete(k); else RSEL.add(k); refreshRec(); },
-    recClr() { RSEL.clear(); refreshRec(); },
-    recHist(el) { RHIST[el.dataset.id] = !RHIST[el.dataset.id]; refreshRec(); },
-    recUrl(el) {
-      const bid = el.dataset.id, b = (S.recBoxes || {})[bid], box = document.getElementById('rb_' + bid); if (!b || !box || !REC) return;
-      const ui = box.querySelector('[data-recu]'), li = box.querySelector('[data-recl]');
-      if (ui.value.length > LIM.url || li.value.length > LIM.label) { toast(`URLは${LIM.url}文字、表示名は${LIM.label}文字以内で入れてください`); return; }
-      if (!MV.recOkUrl(ui.value)) { ui.classList.add('bad'); toast('http:// か https:// で始まるURLを貼ってください'); return; }
-      REC.addUrl({ traineeId: b.traineeId, boxId: bid, title: b.title || '', interviewer: b.interviewer || '', dept: b.dept || '', memo: '', createdBy: ME, createdByEmail: SES.email || '', createdAt: nowTs(), updatedBy: '', updatedByEmail: '', updatedAt: '' }, ui.value, li.value)
-        .then(() => { ui.value = ''; li.value = ''; ui.blur(); li.blur(); toast('URLを追加しました'); refreshRec(); }, (e) => toast((e && e.message) || '保存できませんでした'));
-    },
+    recUrl(el) { recAddUrl(el.dataset.tid, rnewOf(el.dataset.tid).url); },
     recPlay(el) {
       const id = el.dataset.id, r = REC && REC.list().find((x) => x.id === id); if (!r) return;
       if (PLAY[id]) return;
@@ -2497,20 +2524,17 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       REC.load(r).then((bl) => { const u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = r.fileName || '録音'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }, (e) => toast((e && e.message) || '保存できませんでした'));
     },
     recDel(el) {
-      const tid = el.dataset.tid, boxes = recBoxesOf(tid).filter((b) => RSEL.has('b:' + b.id));
-      const bset = new Set(boxes.map((b) => b.id));
-      const recs = recBoxesOf(tid).flatMap((b) => recsOf(b.id)).filter((r) => RSEL.has('r:' + r.id) && !bset.has(r.boxId));
-      const inBox = boxes.reduce((n, b) => n + recsOf(b.id).length, 0);
-      if (!boxes.length && !recs.length) return;
-      const n = boxes.length + recs.length;
-      const li = boxes.map((b) => '<li>箱「' + esc(b.title || '表題なし') + '」' + (recsOf(b.id).length ? '（中の録音' + recsOf(b.id).length + '件も削除）' : '') + '</li>').concat(recs.map((r) => '<li>' + esc(r.fileName || r.url || '録音') + '</li>')).join('');
-      modal('選択した録音データを削除しますか', '<span class="mdn">次の' + n + '件を削除します。' + (inBox ? '箱を消すと、中の録音もすべて消えます。' : '') + '削除した録音は元に戻せません。</span><ul class="mdlist">' + li + '</ul>', '削除する', async () => {
+      const { tid, id, bid } = el.dataset, r = id && REC ? REC.list().find((x) => x.id === id) : null, b = (S.recBoxes || {})[bid];
+      if (!r && !b) return;
+      const name = recTitle(b, r) || (r && (r.fileName || r.url)) || 'タイトルなし', last = !!b && recsOf(bid).every((x) => x.id === id), memo = last && String(b.memo || '').trim();
+      modal('録音データを削除しますか', `「${esc(name)}」${memo ? 'と、一緒に書いてあるメモ' : ''}を削除します。削除した録音は元に戻せません。`, '削除する', async () => {
         try {
-          for (const b of boxes) for (const r of recsOf(b.id)) await REC.remove(r);
-          for (const r of recs) await REC.remove(r);
-          boxes.forEach((b) => { delete S.recBoxes[b.id]; addLog(tid, '録音の箱「' + (b.title || '表題なし') + '」を削除'); });
-          RSEL.clear(); save(); render();
-          toast(n === 1 ? '削除しました' : n + '件を削除しました');
+          if (r) await REC.remove(r);
+          const c = (S.recBoxes || {})[bid];
+          if (c && last) delete S.recBoxes[bid]; else if (c && isObj(c.titles)) delete c.titles[id];
+          if (PLAY[id]) { URL.revokeObjectURL(PLAY[id]); delete PLAY[id]; }
+          addLog(tid, '録音「' + name + '」を削除');
+          save(); render(); toast('削除しました');
         } catch (e) { toast((e && e.message) || '削除できませんでした'); refreshRec(); }
       }, true, 'キャンセル');
     },
@@ -2600,7 +2624,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (!rootOnly()) return;
       // 主担当の候補は招待メンバーの表示名だけを引き継ぐ（試作の担当者名は持ち込まない）
       const ppl = [...new Set(IV.list.map((x) => String(x.name || '').trim()).filter(Boolean))];
-      const nx = blankState(ppl);
+      const nx = blankState(ppl); keepNames(nx);
       Store.clear(); S = nx; S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); S.ui.week = CUR;
       doSave(); if (Store.flush) Store.flush();
       aiWipe(); nav('box', null, 'now'); render(); toast('試作データを消しました。「人を追加」から1人ずつ登録してください');
@@ -2667,7 +2691,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     closeToast() { document.getElementById('toast')?.remove(); },
     retry() { doSave(); },
     reset() { if (rootOnly()) modal('初期データに戻しますか', (S.master.blank ? '登録した新人と、その記録がすべて消えます。' : '') + (Store.cloud ? '全員で共有している入力はすべて消え、全員の画面が最初の架空データに戻ります。元に戻せません。' : 'このブラウザに保存した入力はすべて消え、最初の架空データに戻ります。'), '初期データに戻す', () => A.doReset(), 1); },
-    doReset() { if (!rootOnly()) return; Store.clear(); S = MV.initialState(); S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); aiWipe(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
+    doReset() { if (!rootOnly()) return; const nx = MV.initialState(); keepNames(nx); Store.clear(); S = nx; S.master.gen = newGen(); S.ui = uiDefault(); remoteWait = null; normalize(); doSave(); if (Store.flush) Store.flush(); aiWipe(); nav('box', null, 'now'); render(); toast('初期データに戻しました'); },
     syncRetry() { doSave(); if (Store.flush) Store.flush(); },
     logout() { flush(); if (Store.flush) Store.flush(); try { history.replaceState(null, '', cleanUrl()); } catch (e) { /* 履歴が使えなくてもログアウトはできる */ } opts.signOut && opts.signOut(); },
     copyUrl() { copyText(MV.APP_URL || '').then(() => toast('URLをコピーしました'), () => toast('コピーできませんでした。URLを選んでコピーしてください')); },
@@ -2686,6 +2710,27 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
         if (nm && !(S.master.people || []).includes(nm)) { S.master.people = (S.master.people || []).concat(nm); save(); }
         if (nm && role === 'leader' && S.master.opts && !optsOf('main').includes(nm)) { S.master.opts.main = optsOf('main').concat(nm); save(); }
         IV.email = ''; IV.name = ''; IV.role = 'leader'; toast(`${nm || em}を${ROLE[role]}として招待に追加しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '招待を追加')));
+    },
+    /** 表示名の変更。主担当は表示名で見分けているため、担当の新人と主担当の候補の名前も一緒にそろえる（そろえないと、本人が編集できなくなる） */
+    invName(el) {
+      if (!INV || !ownerOnly() || IV.st !== 'ok') return;
+      const em = el.dataset.em, own = em === OWNER, x = own ? { email: OWNER, name: ownNm() } : IV.list.find((i) => i.email === em); if (!x) return;
+      const old = String(x.name || '').trim(), nm = String(IV.ed[em] ?? old).trim().replace(/\s+/g, ' ').slice(0, LIM.name);
+      if (nm === old) { delete IV.ed[em]; render(); return; }
+      if (!nm) { toast('表示名を入れてください'); return; }
+      const others = IV.list.filter((i) => i.email !== em && i.email !== OWNER).map((i) => i.name).concat(own ? [] : ownNm()).map((n) => String(n || '').trim());
+      if (others.includes(nm)) { toast('同じ表示名の人がいます。主担当を名前で見分けるため、別の名前にしてください'); return; }
+      const save1 = own ? Promise.resolve() : INV.setName(em, nm, x.role);
+      IV.st = 'saving';
+      save1.then(() => {
+        IV.st = 'ok'; if (own) S.master.ownerName = nm; else x.name = nm;
+        delete IV.ed[em];
+        const n = old && !others.includes(old) ? renameMain(old, nm) : 0;
+        if (old) S.master.oldNames = [...new Set((S.master.oldNames || []).concat(old))]; // 前の名前も、AIに送る前に伏せる
+        if (em === SES.email) ME = nm;
+        DS.useLocal(S.master); clearTimeout(saveTimer); doSave(); render();
+        toast(`表示名を「${nm}」に変えました${n ? `。主担当の名前も${n}名分そろえました` : ''}${old ? '' : '。これまでGoogleアカウント名で主担当になっている新人がいれば、基本情報の主担当もこの名前に直してください'}${em === SES.email ? '' : '。本人の画面は、開き直すと切り替わります'}`);
+      }, (e) => { IV.st = 'ok'; toast(invNg(e, '表示名を変更')); });
     },
     invRole(el) {
       if (!INV || !ownerOnly()) return;
@@ -2783,6 +2828,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   }
   root.addEventListener('input', (e) => { if (e.target.id === 'srchq') { SQ = e.target.value; applyQ(); } });
   root.addEventListener('input', (e) => { const iv = e.target.closest('[data-iv]'); if (iv) { IV[iv.dataset.iv] = iv.value; iv.classList.remove('miss'); return; } });
+  root.addEventListener('input', (e) => { const n = e.target.closest('[data-ivn]'); if (n) { IV.ed[n.dataset.ivn] = n.value; n.parentNode.querySelector('button').disabled = n.value.trim() === n.dataset.was; } });
+  root.addEventListener('keydown', (e) => { const n = e.target.closest('[data-ivn]'); if (n && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); n.parentNode.querySelector('button').click(); } });
   root.addEventListener('keydown', (e) => { const iv = e.target.closest('[data-iv]'); if (iv && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); A.invAdd(); } });
   root.addEventListener('input', (e) => { const el = e.target.closest('[data-b]'); if (el && el.tagName !== 'SELECT' && el.dataset.t !== 'date') onEdit(el); });
   root.addEventListener('change', (e) => {
@@ -2854,17 +2901,16 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   if (Store.cloud) { Store.onRemote = applyRemote; Store.onPeek = (x) => { if (carryDeleted(x, S)) save(); }; }
 
-  /* 録音データ：箱の表題・面談実施者・課・メモの変更（編集履歴を残す）、ファイルの選択とドラッグ */
+  /* 録音データ：タイトルとメモの変更（編集履歴を残す）、ファイルの選択・ドラッグ・貼り付け */
   root.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset && el.dataset.rb) {
-      const b = (S.recBoxes || {})[el.dataset.rb]; if (!b) return;
-      const f = el.dataset.f, v = String(el.value || '').trim(), key = el.dataset.rb + '.' + f;
-      const prev = key in RPREV ? RPREV[key] : String(b[f] || ''); delete RPREV[key];
-      if (prev === v) { if (b[f] !== v) { b[f] = v; save(); } return; }
-      const ts = nowTs();
-      (b.log = b.log || []).push({ f, name: ME, email: SES.email || '', ts, prev, next: v });
-      b[f] = v; b.updatedAt = ts; b.updatedBy = ME; save();
+      const o = recField(el); if (!o) return;
+      const v = String(el.value || '').trim(), prev = o.key in RPREV ? RPREV[o.key] : o.get(); delete RPREV[o.key];
+      if (prev === v) { if (o.get() !== v) { o.set(v); save(); } return; }
+      const b = o.set(v), ts = nowTs();
+      (b.log = b.log || []).push({ f: el.dataset.f, name: ME, email: SES.email || '', ts, prev, next: v });
+      b.updatedAt = ts; b.updatedBy = ME; save();
       setTimeout(refreshRec, 0);
       return;
     }
@@ -2872,7 +2918,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if (el.dataset && el.dataset.a2 === 'comBlk') { S.ui.comBlk = el.value; save(); return; }
     if (el.dataset && el.dataset.a2 === 'mbYear') { const t = DS.trainee(vtid), m = t && mbMonths(t).filter((x) => x.startsWith(el.value)).pop(); if (m) { MB = { tid: vtid, mo: m }; render(); } return; }
     if (el.dataset && el.dataset.a2 === 'comF') { S.ui.comF = el.value; save(); render(); return; }
-    if (el.dataset && el.dataset.a2 === 'recDept') { S.ui.recDept = el.value; save(); refreshRec(); }
+    
   });
   root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && MB.note && e.target.closest('.mbsum')) A.mbNoteX(); });
   root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id && e.target.closest('.cw.aside')) { e.preventDefault(); const b = e.target.closest('.cw.aside').querySelector('[data-a="addCom"]'); onEdit(e.target); e.target.blur(); if (b) A.addCom(b); } });
@@ -2887,15 +2933,30 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   });
   const RPREV = {};
   root.addEventListener('input', (e) => {
-    const el = e.target; if (!el.dataset || !el.dataset.rb || el.tagName === 'SELECT') return;
-    const b = (S.recBoxes || {})[el.dataset.rb]; if (!b) return;
-    const key = el.dataset.rb + '.' + el.dataset.f;
-    if (!(key in RPREV)) RPREV[key] = String(b[el.dataset.f] || '');
-    b[el.dataset.f] = el.value; save();
+    const el = e.target; if (!el.dataset) return;
+    if (el.dataset.rnew) { rnewOf(el.dataset.tid)[el.dataset.rnew] = el.value; el.classList.remove('bad'); return; }
+    if (!el.dataset.rb) return;
+    const o = recField(el); if (!o) return;
+    if (!(o.key in RPREV)) RPREV[o.key] = o.get();
+    o.set(el.value); save();
   });
   root.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('[data-rdz]'); if (z) { e.preventDefault(); z.classList.add('over'); } });
   root.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('[data-rdz]'); if (z) z.classList.remove('over'); });
   root.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-rdz]'); if (!z) return; e.preventDefault(); z.classList.remove('over'); const fl = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fl.length) recUpload(z.dataset.rdz, fl); });
+  root.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.isComposing) return; const d = e.target.dataset || {}; if (d.rnew === 'url') { e.preventDefault(); const b = e.target.closest('.radd').querySelector('[data-a="recUrl"]'); if (b) b.click(); } else if (d.rnew === 'title') e.preventDefault(); });
+  root.addEventListener('compositionstart', (e) => { if (e.target.closest('#recsec')) RCOMP = true; });
+  document.addEventListener('compositionend', () => { RCOMP = false; });
+  document.addEventListener('focusout', () => { RCOMP = false; });
+  // 貼り付け：音声ファイルは「今週の面談」のどこでも、URLは録音データの枠を選んでいるときに登録する。入力欄への文字の貼り付けは変えない
+  document.addEventListener('paste', (e) => {
+    const z = root.querySelector('#recsec .radd'); if (!z || document.querySelector('.modal') || !e.clipboardData) return;
+    const fl = [...(e.clipboardData.files || [])], au = fl.filter(MV.recIsAudio), at = z.contains(e.target), tid = z.dataset.rdz;
+    if (roOnly(tid)) return;
+    if (au.length || (at && fl.length)) { e.preventDefault(); recUpload(tid, au.length ? au : fl); return; }
+    if (!at || e.target.matches('input')) return;
+    const u = String(e.clipboardData.getData('text') || '').trim();
+    if (u) { e.preventDefault(); recAddUrl(tid, u); }
+  });
 
   MV.app = { reset: A.reset, state: () => S, applyRemote };
   startNav();
