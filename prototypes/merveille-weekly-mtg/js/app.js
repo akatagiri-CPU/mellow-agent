@@ -166,7 +166,7 @@
     const SO = MV.seedOptions || { dept: [], label: [], main: [] };
     const uniq = (a) => [...new Set(a.map((x) => String(x || '').trim()).filter(Boolean))];
     if (!Array.isArray(O.dept)) O.dept = uniq([...(SO.dept || []), ...DS.trainees().map((t) => t.dept)]);
-    if (!Array.isArray(O.main)) O.main = uniq([...(S.master.blank ? [] : SO.main || []), ...(S.master.people || []), ...DS.trainees().map(mainOf), ...(S.master.blank ? [ME] : [])]);
+    if (!Array.isArray(O.main)) O.main = uniq([...(S.master.blank ? [] : SO.main || []), ...(S.master.people || []), ...DS.trainees().map(mainOf), ...(S.master.blank && !SES.owner ? [ME] : [])]);
     splitLabel(O, SO.label || []);
     O.dept = uniq(O.dept); O.label = uniq(O.label); O.main = uniq(O.main);
   }
@@ -179,7 +179,7 @@
   function blankState(people) {
     return { v: 2, seq: 1000, prom: {}, pres: {}, wk: {}, com: {},
       master: { added: {}, edits: {}, targets: {}, targetManual: {}, tgdef: {}, people: people || [], pstd: { per: {} }, cls: {}, ended: {}, log: {}, nx: {}, blank: true, since: DS.weekStart(DS.realToday()), by: ME, ts: nowTs(),
-        opts: { dept: [], label: ((MV.seedOptions || {}).label || []).slice(), main: [...new Set([...(people || []), ME].filter(Boolean))] } } };
+        opts: { dept: [], label: ((MV.seedOptions || {}).label || []).slice(), main: [...new Set((people || []).filter((n) => n && !isAdm(n)))] } } };
   }
 
   /** 以前の形式（v1）から、入力済みのアクションプラン・結果・メモ・管理終了・目標・基準・追加した新人を移す */
@@ -230,6 +230,7 @@
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 250); }
   function doSave() {
     saveTimer = null;
+    admTrim();
     let wrote = true;
     try { wrote = Store.save(S) !== false; saveState = 'ok'; } catch (e) { saveState = Store.memoryOnly ? 'mem' : 'fail'; }
     const el = document.getElementById('savest');
@@ -359,18 +360,43 @@
   const LBC = { '': 'lb-none', 'インハウス': 'lb-g', '協力店': 'lb-y', '協力会社': 'lb-b' };
   const lblCls = (v) => (Object.hasOwn(LBC, v) ? LBC[v] : 'lb-x' + ([...v].reduce((n, c) => n + c.codePointAt(0), 0) % 4));
   const lblTag = (t) => `<span class="lbl ${lblCls(labelOf(t))}" title="区分ラベル：${esc(labelOf(t) || '未設定')}">${esc(labelOf(t) || '未設定')}</span>`;
+  /* 管理者には新人を付けないので、主担当の候補と「担当ごと」の箱から管理者を外す。すでに主担当になっている管理者は、その新人が見えなくならないように残す */
+  /** 管理者の表示名か。同じ表示名のリーダーがいるときはリーダーとして扱う。招待の一覧を読めるのは管理者だけなので、リーダーの画面で名前から分かるのは最初の管理者だけ */
+  function isAdm(n) {
+    n = String(n || '').trim(); if (!n) return false;
+    const has = (role) => IV.list.some((x) => String(x.name || '').trim() === n && (x.role === 'admin' || x.email === OWNER ? 'admin' : 'leader') === role);
+    if ((!SES.owner && n === ME) || has('leader')) return false;
+    return n === MV.OWNER_NAME || (SES.owner && n === ME) || has('admin');
+  }
+  /** 画面に出す選択肢：だれの主担当にもなっていない管理者は出さない */
+  const optsVis = (k) => optsOf(k).filter((v) => k !== 'main' || !isAdm(v) || useOf(k, v));
+  /** 新しく選べる選択肢：主担当はリーダーだけ */
+  const optsPick = (k, list) => (list || optsOf(k)).filter((v) => k !== 'main' || !isAdm(v));
+  const ADMNG = '管理者は主担当にできません。リーダーの名前を入れてください';
+  const admNg = (k, v) => k === 'main' && isAdm(v);
+  /**
+   * 追加した管理者の名前を、全員で共有する主担当の選択肢から外す（リーダーの画面では管理者と見分けられず、0名の箱が残るため）。
+   * 管理者がほかの変更を保存するときに一緒に直す。だれかの主担当になっている名前と、担当者名の記録（master.people）は変えない
+   */
+  function admTrim() {
+    if (IV.st !== 'ok' || !S.master.opts || !Array.isArray(S.master.opts.main)) return;
+    const l = S.master.opts.main.filter((v) => v === MV.OWNER_NAME || !isAdm(v) || useOf('main', v));
+    if (l.length !== S.master.opts.main.length) S.master.opts.main = l;
+  }
   /** 選択肢から選ぶ欄。選択肢から外した値をいま使っている人は、その値をそのまま残して見せる */
   function optSel(k, cur, attrs, own) {
     cur = String(cur || '').trim();
-    const list = own && !optsOf(k).includes(own) ? optsOf(k).concat(own) : optsOf(k), keep = cur && !list.includes(cur);
+    const pick = optsPick(k), list = own && !pick.includes(own) ? pick.concat(own) : pick;
+    if (cur && !list.includes(cur) && optsOf(k).includes(cur)) list.push(cur); // すでに主担当になっている管理者
+    const keep = cur && !list.includes(cur);
     return `<select ${attrs}><option value="">未設定</option>${list.map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}${keep ? `<option value="${esc(cur)}" selected>${esc(cur)}（選択肢から削除済み）</option>` : ''}</select>`;
   }
   /** 選択肢を編集：一覧と削除、追加の欄 */
   /* 選択肢の削除：1件ずつの削除ボタンは置かず、チェックを入れて「選択したN件を削除」、確かめてから消す */
   const OSEL = { dept: [], label: [], main: [] }, OCF = {};
-  const oselOf = (k) => (OSEL[k] = (OSEL[k] || []).filter((v) => optsOf(k).includes(v)));
+  const oselOf = (k) => (OSEL[k] = (OSEL[k] || []).filter((v) => optsVis(k).includes(v)));
   function optEd(k) {
-    const list = optsOf(k), sel = oselOf(k);
+    const list = optsVis(k), sel = oselOf(k);
     const li = list.map((v) => { const n = useOf(k, v), on = sel.includes(v); return '<li' + (on ? ' class="on"' : '') + '><label class="opck"><input type="checkbox" data-a="opSel" data-k="' + k + '" data-v="' + esc(v) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(v) + 'を選ぶ"><span class="opv">' + esc(v) + '</span></label>' + (n ? '<small class="mut">' + n + '名が使用中</small>' : '') + '</li>'; }).join('');
     const used = sel.filter((v) => useOf(k, v));
     const bar = sel.length && !OCF[k] ? '<div class="opbar" role="group" aria-label="選んだ選択肢"><span>' + sel.length + '件を選択中</span><button type="button" class="btn danger sm" data-a="opAsk" data-k="' + k + '">選択した' + sel.length + '件を削除</button><button type="button" class="lnk" data-a="opClr" data-k="' + k + '">選択を外す</button></div>' : '';
@@ -397,6 +423,7 @@
     v = String(v || '').trim().replace(/\s+/g, ' ');
     if (!v) return { err: `${OPTL[k]}の名前を入れてください` };
     if (v.length > 20) return { err: '20文字以内で入れてください' };
+    if (admNg(k, v)) return { err: ADMNG };
     const list = optsOf(k);
     if (list.includes(v)) return { err: `「${v}」はすでに選択肢にあります` };
     S.master.opts[k] = list.concat(v);
@@ -828,14 +855,15 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
   /** 左の一覧に出す箱と、その並び。箱は [名前, 中の人] */
   function listBoxes(g) {
     const md = sgOf(), rest = g.order, keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
-    const names = [...new Set([...optsOf(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
+    const names = [...new Set([...optsVis(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
     const bx = names.map((nm) => [nm, rest.filter((x) => keyOf(x.t) === nm)]);
     const none = rest.filter((x) => !keyOf(x.t));
     if (none.length) bx.push(['', none]);
     // 人がいない箱も、移し先として見えるように出す（検索のときは出さない）
     // 試作データの選択肢（主担当）は、誰も入っていなければ左の一覧には出さない（「箱を整理」には残る）
     const seedOpt = (MV.seedOptions || {})[md] || [];
-    const shown = bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm));
+    // 管理者の箱は、担当の新人が一覧にいるときだけ出す
+    const shown = bx.filter(([nm, xs]) => xs.length || !(seedOpt.includes(nm) || admNg(md, nm)));
     const ownAt = (xs) => { const i = g.own.findIndex((x) => xs.includes(x)); return i < 0 ? g.own.length : i; }; // 自分の担当がいる箱を先に出す
     shown.sort((a, b2) => ownAt(a[1]) - ownAt(b2[1]) || (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
     return { md, rest, keyOf, shown, ownAt };
@@ -857,7 +885,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
   const BOXL = { dept: '課・部署', main: '主担当' };
   let BX = null; // { k, sel: [], msg }
   const boxVal = (t, k) => (k === 'main' ? mainOf(t) : String(t[k] || '').trim());
-  const boxNames = (k) => [...new Set([...optsOf(k), ...DS.trainees().map((t) => boxVal(t, k))].filter(Boolean))];
+  const boxNames = (k) => [...new Set([...optsVis(k), ...DS.trainees().map((t) => boxVal(t, k))].filter(Boolean))];
   const boxCount = (k, v) => DS.trainees().filter((t) => !endOf(t.id) && boxVal(t, k) === v).length;
   /** 主担当を変えると編集できる人も変わる。リーダーは、自分が主担当の新人の分だけ変えられる */
   const ROMAIN = '主担当を変えられるのは、今の主担当か管理者だけです';
@@ -876,6 +904,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const g = GREN, inp = root.querySelector('.grin'), k = g.md, v = g.name;
     const nm = boxClean(inp && inp.value);
     if (cancel || !nm || nm === v) { if (!cancel && !nm) toast('箱の名前を入れてください'); GREN = null; render(); return; }
+    if (admNg(k, nm)) { toast(ADMNG); if (inp) { inp.focus(); inp.select(); } return; }
     if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です。1つにするときは「箱を整理」でまとめてください'); if (inp) { inp.focus(); inp.select(); } return; }
     if (mainNg(k, [v])) { toast(ROMAIN); GREN = null; render(); return; }
     const list = optsOf(k);
@@ -893,6 +922,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const prev = boxVal(t, k);
     if (prev === v) return;
     if (k === 'main' && !canEd(tid)) { toast(ROMAIN); return; }
+    if (admNg(k, v)) { toast('管理者は主担当にできません。リーダーの箱へ移してください'); return; }
     boxSetPerson(tid, k, v);
     addLog(tid, BOXL[k] + 'の箱を' + (prev || '未設定') + 'から' + (v || '未設定') + 'へ移動');
     gSet(k + ':' + v, true);
@@ -1040,14 +1070,14 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       + '<span class="bxc">' + boxCount(k, v) + '名</span>'
       + '<span class="bxmv"><button type="button" class="btn sec sm" data-bx="up" data-v="' + esc(v) + '"' + (i === 0 ? ' disabled' : '') + '>上へ</button><button type="button" class="btn sec sm" data-bx="dn" data-v="' + esc(v) + '"' + (i === names.length - 1 ? ' disabled' : '') + '>下へ</button><button type="button" class="btn sec sm" data-bx="del" data-v="' + esc(v) + '"' + (useOf(k, v) ? ' disabled title="人がいる箱は、全員を別の箱へ移すと削除できます"' : '') + '>削除</button></span></li>').join('');
     const ppl = DS.trainees().filter((t) => !endOf(t.id));
-    const psel = (t) => { const cur = boxVal(t, k); return '<select class="ie boxed bxp" data-bxp="' + esc(t.id) + '"' + (k === 'main' && !canEd(t.id) ? ' disabled title="' + ROMAIN + '"' : '') + ' aria-label="' + esc(t.name) + 'の箱"><option value=""' + (cur ? '' : ' selected') + '>未設定</option>' + names.map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + (cur && !names.includes(cur) ? '<option selected>' + esc(cur) + '</option>' : '') + '</select>'; };
+    const psel = (t) => { const cur = boxVal(t, k); return '<select class="ie boxed bxp" data-bxp="' + esc(t.id) + '"' + (k === 'main' && !canEd(t.id) ? ' disabled title="' + ROMAIN + '"' : '') + ' aria-label="' + esc(t.name) + 'の箱"><option value=""' + (cur ? '' : ' selected') + '>未設定</option>' + names.filter((v) => v === cur || !admNg(k, v)).map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + (cur && !names.includes(cur) ? '<option selected>' + esc(cur) + '</option>' : '') + '</select>'; };
     return '<div class="mdl bxm" role="dialog" aria-modal="true" aria-labelledby="bxt"><div class="bxhd"><h2 id="bxt">箱を整理</h2><button type="button" class="lnk" data-bx="close">閉じる</button></div>'
       + '<div class="sgrp bxtabs" role="tablist" aria-label="整理する箱の種類">' + [['dept', '課・部署'], ['main', '主担当']].map(([x, l]) => '<button type="button" role="tab" data-bx="tab" data-v="' + x + '"' + (k === x ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + '>' + l + '</button>').join('') + '</div>'
       + '<p class="mut sm bxlead">' + BOXL[k] + 'の箱を、名前の変更・並び替え・まとめ・人ごとの移動で自由に組み替えられます。変えた内容は左の一覧と基本情報にすぐ反映されます。' + (k === 'dept' ? '各人の区分ラベルは変わりません。' : '') + '</p>'
       + '<div class="bxadd"><label for="bxnew">新しい箱を作る</label><input class="ie boxed" id="bxnew" maxlength="20" placeholder="箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sm" data-bx="add">箱を追加</button></div>'
       + '<ul class="bxl" aria-label="' + BOXL[k] + 'の箱">' + (rows || '<li class="mut sm">まだ箱はありません</li>') + '</ul>'
       + '<div class="bxmerge"><p class="bxmt"><b>選択した箱を1つにまとめる</b><span class="mut sm">' + (sel.length ? sel.length + '件を選択中（' + sel.map(esc).join('、') + '）' : '上の一覧でまとめる箱にチェックを入れてください') + '</span></p>'
-      + '<div class="bxmr"><select class="ie boxed" id="bxto" aria-label="まとめ先の箱"><option value="">まとめ先の箱を選ぶ</option>' + names.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('') + '</select><span class="mut sm">または</span><input class="ie boxed" id="bxton" maxlength="20" placeholder="新しい箱の名前" aria-label="まとめ先の新しい箱の名前"><button type="button" class="btn sm" data-bx="merge"' + (sel.length >= 2 ? '' : ' disabled') + '>選択した箱をまとめる</button></div></div>'
+      + '<div class="bxmr"><select class="ie boxed" id="bxto" aria-label="まとめ先の箱"><option value="">まとめ先の箱を選ぶ</option>' + optsPick(k, names).map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('') + '</select><span class="mut sm">または</span><input class="ie boxed" id="bxton" maxlength="20" placeholder="新しい箱の名前" aria-label="まとめ先の新しい箱の名前"><button type="button" class="btn sm" data-bx="merge"' + (sel.length >= 2 ? '' : ' disabled') + '>選択した箱をまとめる</button></div></div>'
       + '<div class="bxppl"><p class="bxmt"><b>人ごとに箱を変える</b><span class="mut sm">まとめたあとも、いつでも別の箱や未設定へ移せます</span></p><ul>' + ppl.map((t) => '<li><span class="bxpn">' + esc(t.name) + '</span>' + psel(t) + '</li>').join('') + '</ul></div>'
       + '<p class="bxmsg" role="status">' + esc(BX.msg || '') + '</p></div>';
   }
@@ -1090,6 +1120,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         const inp = m.querySelector('#bxnew'), nm = boxClean(inp.value);
         if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
         if (nm.length > 20) { BX.msg = '20文字以内で入れてください'; boxDraw(); return; }
+        if (admNg(k, nm)) { BX.msg = ADMNG; boxDraw(); return; }
         if (boxNames(k).includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です'; boxDraw(); return; }
         S.master.opts[k] = optsOf(k).concat(nm);
         if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
@@ -1101,6 +1132,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
         if (nm === v) { BX.msg = '名前は変わっていません'; boxDraw(); return; }
         const names = boxNames(k);
+        if (admNg(k, nm)) { BX.msg = ADMNG; boxDraw(); return; }
         if (names.includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です。1つにするときはチェックを入れてまとめてください'; boxDraw(); return; }
         if (mainNg(k, [v])) { BX.msg = ROMAIN; boxDraw(); return; }
         const list = optsOf(k);
@@ -1123,7 +1155,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         const names = boxNames(k), i = names.indexOf(v), j = a === 'up' ? i - 1 : i + 1;
         if (i < 0 || j < 0 || j >= names.length) return;
         [names[i], names[j]] = [names[j], names[i]];
-        S.master.opts[k] = names;
+        S.master.opts[k] = names.concat(optsOf(k).filter((x) => !names.includes(x)));
         BX.msg = '';
         boxDone(); return;
       }
@@ -1133,7 +1165,8 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         const typed = boxClean(m.querySelector('#bxton').value), to = typed || m.querySelector('#bxto').value;
         if (!to) { BX.msg = 'まとめ先の箱を選ぶか、新しい箱の名前を入れてください'; boxDraw(); return; }
         if (mainNg(k, sel.filter((x) => x !== to))) { BX.msg = ROMAIN; boxDraw(); return; }
-        let list = boxNames(k);
+        if (admNg(k, to)) { BX.msg = ADMNG; boxDraw(); return; }
+        let list = [...new Set([...boxNames(k), ...optsOf(k)])];
         if (!list.includes(to)) list = list.concat(to);
         let n = 0;
         DS.trainees().forEach((t) => { const cur = boxVal(t, k); if (sel.includes(cur) && cur !== to) { boxSetPerson(t.id, k, to); addLog(t.id, BOXL[k] + 'の箱を' + cur + 'から' + to + 'へまとめ'); n++; } });
@@ -2048,9 +2081,11 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const OWNER = String(MV.OWNER_EMAIL || '').toLowerCase();
   function loadInvites() {
     IV.st = 'loading';
+    const adms = () => JSON.stringify(optsOf('main').filter(isAdm)), was = adms();
     const again = () => {
       if (document.querySelector('.modal')) return;
-      if (view === 'invites' || (view === 'box' && tab === 'info' && !editing())) render();
+      // 管理者が分かって左の一覧の箱が変わるときも描き直す
+      if (view === 'invites' || (!editing() && ((view === 'box' && tab === 'info') || was !== adms()))) render();
     };
     INV.list().then((l) => { IV.list = l; IV.st = 'ok'; again(); }).catch(() => { IV.st = 'err'; again(); });
   }
@@ -2174,7 +2209,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if (document.querySelector('.modal')) return;
     if (INV && IV.st === 'idle') loadInvites();
     // リーダーが追加するときは自分を主担当にしておく（追加したあと、そのまま編集できる）
-    const main0 = !SES.owner ? ME : optsOf('main').includes(ME) ? ME : '';
+    const main0 = SES.owner ? '' : ME;
     const mine = (k) => (k === 'main' && !SES.owner ? ME : '');
     const m = document.createElement('div');
     m.className = 'modal';
@@ -2390,6 +2425,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     gAddOk() {
       const i = document.getElementById('gaddn'), k = sgOf(), nm = boxClean(i && i.value);
       if (!nm) { toast('箱の名前を入れてください'); if (i) i.focus(); return; }
+      if (admNg(k, nm)) { toast(ADMNG); if (i) i.focus(); return; }
       if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です'); if (i) i.focus(); return; }
       S.master.opts[k] = optsOf(k).concat(nm);
       if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
@@ -2631,9 +2667,9 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (IV.list.some((x) => x.email === em)) return bad('このアドレスはすでに招待しています');
       const role = IV.role === 'admin' ? 'admin' : 'leader';
       INV.add(em, nm, role).then(() => {
-        // 表示名は主担当の候補として、全員で共有する
+        // リーダーの表示名は主担当の候補として、全員で共有する（管理者は候補にしない）
         if (nm && !(S.master.people || []).includes(nm)) { S.master.people = (S.master.people || []).concat(nm); save(); }
-        if (nm && S.master.opts && !optsOf('main').includes(nm)) { S.master.opts.main = optsOf('main').concat(nm); save(); }
+        if (nm && role === 'leader' && S.master.opts && !optsOf('main').includes(nm)) { S.master.opts.main = optsOf('main').concat(nm); save(); }
         IV.email = ''; IV.name = ''; IV.role = 'leader'; toast(`${nm || em}を${ROLE[role]}として招待に追加しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '招待を追加')));
     },
     invRole(el) {
@@ -2642,7 +2678,13 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (!x || em === OWNER || em === SES.email) return;
       const who = x.name || em, can = to === 'admin' ? '全員の記録の編集、メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べができるようになります。' : '全員の記録を見られますが、編集できるのは自分が主担当の新人だけになります。メンバーの管理、人の削除、壁打ち前の入力の見比べはできなくなります。';
       modal(`${who}を${ROLE[to]}に変更しますか`, `${can}本人の画面は、開き直すと切り替わります。`, `${ROLE[to]}に変更する`, () => {
-        INV.setRole(em, to).then(() => { toast(`${who}を${ROLE[to]}に変更しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '権限を変更')));
+        INV.setRole(em, to).then(() => {
+          // 主担当の候補も権限に合わせる：リーダーにした人は加え、管理者にした人は保存のときに外れる
+          x.role = to;
+          const nm = String(x.name || '').trim();
+          if (nm && to === 'leader' && S.master.opts && !optsOf('main').includes(nm)) S.master.opts.main = optsOf('main').concat(nm);
+          if (nm) { clearTimeout(saveTimer); doSave(); }
+          toast(`${who}を${ROLE[to]}に変更しました`); loadInvites(); render(); }, (e) => toast(invNg(e, '権限を変更')));
       });
     },
     invDel(el) {
@@ -2842,6 +2884,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
 
   MV.app = { reset: A.reset, state: () => S, applyRemote };
   startNav();
+  if (INV) loadInvites(); // 管理者の表示名を確かめて、「担当ごと」の箱と主担当の候補から外す
   render();
   if (migrated) { doSave(); toast('以前の保存内容を新しい形式に移しました'); }
   else if (!Store.memoryOnly && !Store.load()) doSave();
