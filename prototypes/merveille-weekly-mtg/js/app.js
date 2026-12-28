@@ -1658,7 +1658,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
    * 1か月分の数字・施策・翌週の結果を1画面で見返す。数字は既存のデータから自動で集計し、書き込みはしない（右のメモだけ書ける）。
    * 色は3系統だけ：ベース（白・グレー・紺）、要注意（赤）、順調・定着（黄緑）。途中と標準はグレー。
    * 週は日曜から土曜までで、その週の日曜がある月に入れる。月によって4週か5週になる */
-  let MB = {}; // 開いている月と週の詳細 { tid, mo, w } と、一言の入力枠 { note }。画面を移ると一覧に戻る
+  let MB = {}; // 開いている月と週の詳細 { tid, mo, w } と、フィードバックの入力枠 { note }。画面を移ると一覧に戻る
   const MBMIN = 0.8; // 基準の80%未満を要注意（赤）にする。目標未達ペースのラベルと同じ線
   const rt = (a, b) => (num(a) && num(b) && b > 0 ? a / b : null), pc2 = (v) => (num(v) ? (v * 100).toFixed(2) + '%' : '-');
   const sg2 = (v) => { const n = Math.round(v * 100) / 100; return (n > 0 ? '+' : n < 0 ? '-' : '±') + Math.abs(n).toFixed(2); };
@@ -1765,17 +1765,17 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
     const res = ps.length ? `<ol class="mbl">${ps.map((p, i) => { const q = resOf(p), v = q && q.v, f = factOf(q); return `<li><i>${i + 1}</i><div><b class="mox ${v || 'none'}">${{ done: '○', no: '×', partial: '△' }[v] || '未判定'}</b> ${q ? (blankV(f) ? `<span class="mut">${v === 'done' ? '結果' : '理由'}は未記入</span>` : esc(f)) : `<span class="mut">${w === CUR ? '翌週の面談で判定' : ''}</span>`}</div></li>`; }).join('')}</ol>` : '<p class="mut">-</p>';
     return `<tr data-w="${w}"><td data-l="週と実績"><p class="mbw">${wkL(w)}</p><p class="mut">${md(w)}から${md(add(w, 6))}</p>${chip}<p class="mbn2">${nums2}</p></td><td data-l="課題と打った施策">${blankV(gap) ? '' : `<p><span class="mbk2">課題</span>${esc(gap)}</p>`}${blankV(pre.plan) ? '' : `<p><span class="mbk2">解決策</span>${esc(pre.plan)}</p>`}${plan}</td><td data-l="翌週の実行結果と事実">${res}</td><td data-l="数字への効き目">${mbEffect(t, x)}</td><td data-l="詳細・メモ">${open}${cnt}</td></tr>`;
   }
-  /** 「一言残す」を押したときだけ、ボタンのすぐ下に重ねて開く入力枠。上の帯の週のメモとして残る（保存のしかたは今週の面談のメモと同じ） */
-  const mbNoteBox = (t, w) => `<div class="mbnote" id="mbnote" role="dialog" aria-labelledby="mbnoteh"><div class="mbnh"><h4 id="mbnoteh">${wkL(w)}のメモに残します</h4><button type="button" class="lnk" data-a="mbNoteX">閉じる</button></div>${comForm(t)}</div>`;
+  /** 「リーダーへフィードバック」を押したときだけ、ボタンのすぐ下に重ねて開く入力枠。上の帯の週のメモとして残る（保存のしかたは今週の面談のメモと同じ） */
+  const mbNoteBox = (t, w) => `<div class="mbnote" id="mbnote" role="dialog" aria-label="リーダーへフィードバック" aria-describedby="mbnoteh"><div class="mbnh"><h4 id="mbnoteh">${wkL(w)}のメモに残します</h4><button type="button" class="lnk" data-a="mbNoteX">閉じる</button></div>${comForm(t)}</div>`;
   function mbBoard(t, w, mo) {
     const ms = mbMonths(t), ys = [...new Set(ms.map((m) => m.slice(0, 4)))], y = mo.slice(0, 4), std0 = S.master.blank && S.master.since ? DS.weekStart(S.master.since) : '', o = moTot(t, mo);
     const list = mbWeeks(t, mo).reverse().map((x) => { const blank = !filled(t.id, x), pre = !!std0 && x < std0 && blank; return { w: x, act: wkAct(t, x), blank, pre, due: !pre && (x < CUR || !blank || mtgOf(x) <= TODAY) }; });
     AILOG.watchMonth(t.id, list.map((x) => x.w));
-    const due = list.filter((x) => x.due), nOk = due.filter((x) => !x.blank).length, nNo = due.length - nOk, st = stages(t, mo, o), can = canEd(t.id) && !endOf(t.id), mn = mainOf(t);
+    const due = list.filter((x) => x.due), nOk = due.filter((x) => !x.blank).length, nNo = due.length - nOk, st = stages(t, mo, o), can = canEd(t.id) && !endOf(t.id);
     const pills = ms.filter((m) => m.startsWith(y)).map((m) => `<button type="button" data-a="mbMo" data-v="${m}"${m === mo ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${mLabel(m)}</button>`).join('');
     const cards = st.map((s) => `<div class="mst ${s.c}"><p>${s.i + 1}. ${s.name}</p><b>${!num(s.v) ? '-' : s.i ? (s.v * 100).toFixed(2) + '<small>%</small>' : int(s.v) + '<small>件/日</small>'}</b><em>${s.few ? '件数が少ない' : stName(s.c)}</em><small>${num(s.base) ? `${s.by} ${stTxt(s.i, s.base)}` : '比べる実績なし'}</small></div>`).join('');
     return `<div class="mb" id="mboard"><header class="mbh"><h2>管理者向け 月間レビューボード</h2><div class="mbm" role="group" aria-label="月を選ぶ">${pills}</div><p class="mbs"><span>記入済み <b class="${due.length && nOk === due.length ? 'c-g' : ''}">${nOk}/${due.length}週</b></span><span>未記入 <b class="${nNo ? 'c-r' : ''}">${nNo}週</b></span><label>年 <select data-a2="mbYear" aria-label="年を選ぶ">${ys.map((v) => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></label></p></header>
-<section class="mbsum"><div class="mbt"><h3>管理者向け 10秒サマリー（自動集計）</h3>${can ? `<button type="button" class="btn sm" data-a="mbNote" aria-expanded="${!!MB.note}" aria-controls="mbnote"><span>リーダー（<span class="mn">${esc(mn || '主担当は未設定')}</span>）へ一言残す</span></button>${MB.note ? mbNoteBox(t, w) : ''}` : ''}</div><div class="mbxs">${mbSummary(t, o, st, list, mo)}</div></section>
+<section class="mbsum"><div class="mbt"><h3>管理者向け 10秒サマリー（自動集計）</h3>${can ? `<button type="button" class="btn sm" data-a="mbNote" aria-expanded="${!!MB.note}" aria-controls="mbnote">リーダーへフィードバック</button>${MB.note ? mbNoteBox(t, w) : ''}` : ''}</div><div class="mbxs">${mbSummary(t, o, st, list, mo)}</div></section>
 <div class="mbmid"><section class="mbst"><div class="mbt"><h3>営業4工程の現在地（月間累計）</h3></div><div class="msts">${cards}</div><p class="mut sm">定着は平均の1.1倍以上、詰まりは0.9倍未満です。${o.asOf && o.has ? `${md(o.asOf)}までの実績` : 'MV日報の実績がまだありません'}</p></section>
 <section class="mbch"><div class="mbt"><h3>週ごとの生産性推移</h3></div>${list.length ? mbChart(list, o.std) : '<p class="empty-note">この月の週はまだありません。</p>'}<p class="mut sm">その週の獲得 ÷ その週の稼働日数。赤は基準の80%未満です</p></section></div>
 <section class="mbtb"><div class="mbt"><h3>週ごとの施策と結果のつながり（${mLabel(mo)}・全${list.length}週）</h3><span class="mut sm">新しい週が上です。月をまたぐ週は、日曜がある月に出します</span></div>${list.length ? `<table><thead><tr>${['週と実績', '課題と打った施策', '翌週の実行結果と事実', '数字への効き目', '詳細・メモ'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${list.map((x) => mbRow(t, x)).join('')}</tbody></table>` : '<p class="empty-note">この月の記録はまだありません。</p>'}</section></div>`;
