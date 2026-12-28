@@ -562,7 +562,8 @@ a{color:var(--navy)}
 .ce:focus,.ie:focus{border-color:var(--navy)!important;box-shadow:0 0 0 3px #dbe7f6}
 .layout{grid-template-columns:264px minmax(0,1fr);grid-template-rows:auto 1fr}
 .appbar{grid-column:1/-1;position:sticky;top:0;z-index:40;height:56px;display:flex;align-items:center;gap:16px;padding:0 20px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
-.appbar .brand{display:flex;align-items:center;gap:9px;font-size:15px;padding:0;white-space:nowrap;flex:none}
+.appbar .brand{display:flex;align-items:center;gap:9px;font-size:15px;margin:0 -8px;padding:5px 8px;border:0;border-radius:8px;background:none;color:inherit;white-space:nowrap;flex:none;cursor:pointer;transition:background .15s}
+.appbar .brand:hover{background:var(--navy2)}.appbar .brand:active{background:#dbe6f5}
 .appbar .logo{width:26px;height:26px;border-radius:7px;background:var(--navy);color:#fff;font-style:normal;font-weight:700;display:grid;place-items:center;font-size:13px}
 .mlogo{display:block;height:26px;width:auto;max-width:170px;object-fit:contain;object-position:left center;flex:none}
 .mlogo-t{color:var(--navy);font-weight:700;font-size:13px;white-space:nowrap}
@@ -624,7 +625,7 @@ a{color:var(--navy)}
   .layout{grid-template-columns:1fr}
   .appbar{position:static;height:auto;min-height:56px;padding:6px 10px;gap:8px}
   .srch,.appbar .bsep{display:none}
-  .appbar .wsw{height:44px;margin-left:auto}.appbar .ib{height:44px;width:36px}
+  .appbar .brand{min-height:44px;margin:0 -4px;padding:0 4px}.appbar .wsw{height:44px;margin-left:auto}.appbar .ib{height:44px;width:36px}
   .uchip b{max-width:5em;overflow:hidden;text-overflow:ellipsis}
   .snav{grid-column:1/-1;grid-row:1;justify-self:stretch;justify-content:flex-end;max-width:100%;overflow-x:auto;scrollbar-width:none}.psel{grid-column:1/-1;grid-row:2}
   .gbtn{width:100%;height:44px}
