@@ -407,7 +407,7 @@ async function invites(b) {
     await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(1200);
     ok('管理者（大文字まじりでも小文字で照合）はアプリが開く', !!(await pg.$('.side')));
     const nav = await pg.locator('.snav a').allInnerTexts();
-    ok('管理者には「月間目標と基準」「管理終了」の下に「招待メンバー」', nav.length === 3 && nav[2] === '招待メンバー');
+    ok('管理者には「月間目標と基準」「管理終了」の下に「招待メンバー」', nav.length === 4 && nav[1] === '組織と計画' && nav[3] === '招待メンバー');
     if (width < 500) {
       await pg.click('.sach'); await pg.waitForTimeout(150);
       const r = await pg.evaluate(() => ({ side: document.querySelector('.side').getBoundingClientRect().height, hs: document.documentElement.scrollWidth > window.innerWidth + 1, em: !!document.querySelector('.acct .em').offsetParent, lo: document.querySelector('.acct .lo').getBoundingClientRect().height }));
@@ -812,7 +812,7 @@ async function t32(b, width) {
   });
   await pg.reload(); await H.w(300);
   let bad = 0, seen = false;
-  for (const h of ['#id=t04&tab=now', '#id=t04&tab=past', '#id=t04&tab=trend', '#id=t04&tab=info', '#id=t04&tab=end', '#id=t24&tab=end', '#id=n1&tab=now', '#id=n1&tab=info', '#ended', '#targets', '#invites']) {
+  for (const h of ['#id=t04&tab=now', '#id=t04&tab=past', '#id=t04&tab=trend', '#id=t04&tab=info', '#id=t04&tab=end', '#id=t24&tab=end', '#id=n1&tab=now', '#id=n1&tab=info', '#ended', '#targets', '#org', '#invites']) {
     await H.go(h);
     const q = await pg.evaluate(() => [document.querySelectorAll('img[src="x"]').length, window.__x ? 1 : 0, document.querySelector('.mainc') ? 0 : 1, document.body.textContent.includes('<img src=x')]);
     bad += q[0] + q[1] + q[2]; seen = seen || q[3];
@@ -1920,10 +1920,10 @@ async function weekReport(b, width) {
   ok('日報の貼り付けと「日報を取り込む」が無い', !(await H.has('日報を取り込む')) && !(await H.has('日報から取り込む')) && (await pg.locator('#impta').count()) === 0);
   ok('「その他」の中に、人と箱の操作がまとまっている', (await pg.locator('.sacb .addrow button').evaluateAll((a) => a.map((e) => e.textContent).join())) === '人を追加,箱を整理,箱を追加,氏名紐付け,人を削除');
   // 上段
-  ok('主要数値が8枚、1段の横並び', await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp')]; return a.length === 8 && a.every((e) => e.offsetTop === a[0].offsetTop); }) && (await pg.locator('.kp span').allInnerTexts()).join() === '稼働日数,獲得合計,月間生産性,訪問,総対面,主権対面,商談（内/外）,契約（内/外）');
+  ok('主要数値が8枚とも同じ幅と高さで、PCは1行、スマホは2列に並ぶ', await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp')].map((e) => e.getBoundingClientRect()), n = new Set(a.map((r) => Math.round(r.top))).size; return a.length === 8 && a.every((r) => Math.abs(r.width - a[0].width) < 0.6 && Math.abs(r.height - a[0].height) < 0.6) && (innerWidth >= 1280 ? n === 1 : innerWidth < 500 ? n === 4 : n <= 4) && document.querySelector('.kpis').scrollWidth <= document.querySelector('.kpis').clientWidth + 1; }) && (await pg.locator('.kp span').allInnerTexts()).join() === '稼働日数,獲得合計,月間生産性,訪問,総対面,主権対面,商談（内/外）,契約（内/外）');
   const rt = await pg.evaluate(() => { const a = [...document.querySelectorAll('.kp small')].slice(6).map((e) => e.textContent.replace('率 ', '').split(' / ')), b = [...document.querySelectorAll('#mvp_act tbody tr')[2].cells].slice(4).map((e) => e.textContent); return [a.flat().join(), b.join()]; });
   ok(`「商談」「契約」の率は、下の表の転換率の行と同じ（${rt[0]}）`, rt[0] === rt[1] && rt[0].split(',').length === 4);
-  ok('長い率（100.00% / 33.33%）でも1行で、カードの外に切れない', await pg.evaluate(() => { const s = [...document.querySelectorAll('.kp small')].slice(6), t = s.map((e) => e.textContent); s.forEach((e) => { e.textContent = '率 100.00% / 33.33%'; }); const r = s.every((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right - 1 && e.offsetHeight < 20; }); s.forEach((e, i) => { e.textContent = t[i]; }); return r; }));
+  ok('長い率（100.00% / 33.33%）でも、カードの外に切れず2行までに収まる', await pg.evaluate(() => { const s = [...document.querySelectorAll('.kp small')].slice(6), t = s.map((e) => e.textContent); s.forEach((e) => { e.textContent = '率 100.00% / 33.33%'; }); const r = s.every((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right - 1 && e.offsetHeight < 36; }); s.forEach((e, i) => { e.textContent = t[i]; }); return r; }));
   ok('主要数値と入力欄が枠からはみ出さない', await pg.evaluate(() => [...document.querySelectorAll('.kp b, .kp small, .kp span')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') && document.querySelector('.spr').scrollWidth <= document.querySelector('.spr').clientWidth + 1));
   const put = async (k, v) => { await pg.fill(`[data-sup="${k}"]`, v); await H.blur(); };
   await put('wins', '1');
@@ -2309,7 +2309,7 @@ async function tidyUi(b, width) {
   await H.go('#p/t22/now');
   const tb = await box('.tabs'), mv = await box('#mvsec h3');
   ok(`タブのすぐ下から「月間・週次の実績」が始まる（${Math.round(mv.y - tb.y - tb.height)}px）`, mv.y - tb.y - tb.height < 40 && (await pg.locator('.now > .nm > *').first().getAttribute('id')) === 'mvsec');
-  ok('最下部は保存日時だけ', /^(最後の保存 |.*保存済み$|まだ記入はありません$)/.test((await pg.locator('.now > .nm > *').last().innerText()).trim()) && (await n('.foot button')) === 0);
+  ok('最下部は保存日時と、管理者だけの履歴を消すリンクだけ', /^(最後の保存 |.*保存済み$|まだ記入はありません$)/.test((await pg.locator('.now > .nm > #savedat').innerText()).trim()) && (await pg.locator('.now > .nm > *').last().innerText()).trim() === 'この週の壁打ち履歴と編集履歴を消す' && (await n('.foot button')) === 1 && await pg.evaluate(() => document.getElementById('savedat').nextElementSibling.matches('.wkw:last-child')));
   // 記入すると、その場で左のカードと保存日時が変わる
   await put(`delete s.wk['t24|${W}']; Object.keys(s.prom).forEach((k) => { if (s.prom[k].tid === 't24' && s.prom[k].wk === '${W}') delete s.prom[k]; });`); await H.go('#p/t24/now');
   const done = () => (mobile ? pg.locator('.psel option[value="t24"]').textContent().then((x) => x.includes('記入済')) : pg.locator('.pp[data-tid="t24"] .pdue').isVisible());
@@ -2725,7 +2725,7 @@ async function planCard(b, width) {
   const head = () => pg.evaluate(() => { const h = document.querySelector('#mvsec>.sh'), H = h.getBoundingClientRect(), rs = [...h.children].map((e) => e.getBoundingClientRect()), mid = rs.map((x) => (x.top + x.bottom) / 2); return { h: Math.round(H.height), one: Math.max(...mid) - Math.min(...mid) < 4, fit: rs.every((x) => x.left >= H.left - 1 && x.right <= H.right + 1), lap: rs.some((a, i) => rs.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)), kp: [...new Set([...document.querySelectorAll('.kp')].map((e) => e.offsetHeight))], rows: [...document.querySelectorAll('.kp')].every((e) => e.children.length === 3) }; });
   const h0 = await head();
   ok(`見出しの行が${width > 500 ? '1行に収まる' : '重ならずに折り返す'}（${JSON.stringify(h0)}）`, h0.fit && !h0.lap && h0.one === width > 500);
-  ok('8枚のカードは3行（見出し・数字・補助）で、余白のない同じ高さ', h0.rows && h0.kp.length === 1 && h0.kp[0] <= 80 && (await pg.locator('.kp .kpx').count()) === 0);
+  ok('8枚のカードは3行（見出し・数字・補助）で、余白のない同じ高さ', h0.rows && h0.kp.length === 1 && h0.kp[0] <= 88 && (await pg.locator('.kp .kpx').count()) === 0);
   ok('見出しの行に予定17日と、基準 0.65（11件 ÷ 17日）が出る', (await inp.count()) === 1 && (await inp.inputValue()) === '17' && (await lines())[1].startsWith('基準 0.65|') && (await pg.locator('.mvneed').count()) === 0);
   ok('全員入力済みならバッジを出さない', (await badge.count()) === 0);
   ok('「月間目標と基準」は折りたたみの外に1つだけ', (await pg.locator('.side a[href="#targets"]').count()) === 1 && (await pg.locator('.side a[href="#targets"]').isVisible()) && (await pg.locator('.sacc a[href="#targets"]').count()) === 0 && (await pg.locator('.sach').textContent()) === 'その他');
@@ -3277,6 +3277,167 @@ async function roles(b, width) {
   await H.ctx.close();
 }
 
+/* 組織と計画：本社、課、グループ、氏名の階層。計画の入力、チームリーダー、メンバーの追加、集計、権限、以前のデータとの共存 */
+async function orgTree(b, width) {
+  const H = await open(b, width, `組織${width}`), { pg, ok } = H, K = 'merveille-weekly-mtg:v2', st = () => pg.evaluate(() => JSON.parse(JSON.stringify(window.MV.app.state())));
+  await H.reset(); const s0 = await st();
+  const same = (s) => ['wk', 'prom', 'pres', 'com', 'recBoxes'].every((k) => JSON.stringify(s[k]) === JSON.stringify(s0[k]));
+  await pg.click('.orgnav a'); await H.w(200);
+  ok('左の「組織と計画」から開ける。組織が無いうちは、開いただけでは共有データに何も足さない', (await H.nav()) === 'org' && (await pg.locator('#orgp h1').innerText()) === '組織と計画' && (await pg.locator('#orgp .empty-note').count()) === 1 && !(await st()).master.org);
+  const nd = (n) => pg.locator('li[data-node]').filter({ has: pg.locator(':scope > .ob .ogt b', { hasText: new RegExp(`^${n}$`) }) }).last().locator(':scope > .ob'), sub = async () => { await pg.click('.ogf [type="submit"]'); await H.w(150); }, cell = async (r, l) => (await r.locator(`[data-l="${l}"]`).innerText()).replace(/\s+/g, ''), per = (n) => pg.locator('.om', { hasText: n }), err = () => pg.locator('.ogf .merr').innerText();
+  const add = async (l, n) => { await l.click(); await pg.fill('.ogf [name="name"]', n); await sub(); };
+  await add(pg.locator('.oph2 [data-a="orgAdd"]'), '見本本社'); await add(nd('見本本社').locator('[data-kind="dept"]'), '見本1課'); await add(nd('見本本社').locator('[data-kind="dept"]'), '見本2課'); await add(nd('見本1課').locator('[data-kind="group"]'), 'Aグループ'); await add(nd('見本1課').locator('[data-kind="group"]'), 'Bグループ');
+  const lv = await pg.evaluate(() => { const N = Object.values(window.MV.app.state().master.org.nodes), f = (n) => N.find((x) => x.name === n); return f('見本1課').parent === f('見本本社').id && f('Aグループ').parent === f('見本1課').id && f('見本本社').parent === ''; });
+  ok('本社の下に課、課の下にグループを作れる。本社に直接メンバーは足せない', lv && (await nd('見本本社').locator('[data-a="orgMemAdd"]').count()) === 0 && (await nd('Aグループ').locator('[data-a="orgAdd"]').count()) === 0);
+  await nd('見本1課').locator('[data-kind="group"]').click(); await sub(); const e0 = await err(); await pg.fill('.ogf [name="name"]', 'Aグループ'); await sub(); const e1 = await err(); await pg.click('.ogf [data-m="no"]');
+  ok('名前が空のときと、同じ課に同じ名前のグループがあるときは追加しない', e0.includes('名前を入れて') && e1.includes('すでにあります') && (await pg.locator('li[data-node]').count()) === 5);
+  // メンバー：登録済みの人、新しい人（複数行）、課の直下
+  await nd('Aグループ').locator('[data-a="orgMemAdd"]').click(); await pg.locator('.ogl label', { hasText: '藤井 蓮' }).click(); await pg.fill('.ogf [name="names"]', '白石悠\n見本 太郎\n\n見本　太郎'); await sub();
+  await nd('見本2課').locator('[data-a="orgMemAdd"]').click(); await pg.fill('.ogf [name="names"]', '岡 美月'); await sub();
+  let s = await st(); const nw = Object.values(s.master.added).filter((t) => t.name === '見本 太郎'), nid = nw[0].id;
+  ok('登録済みの氏名はその人が入り（空白の違いは区別しない）、無い氏名だけを1人新しく登録する', nw.length === 1 && Object.keys(s.master.added).length === Object.keys(s0.master.added).length + 1 && Object.keys(s.master.org.mem).sort().join() === ['t21', nid, ...(await pg.evaluate(() => window.MV.DataSource.trainees().filter((t) => ['白石 悠', '岡 美月'].includes(t.name)).map((t) => t.id)))].sort().join());
+  ok('新しい人は、人を追加と同じくMV日報の即時取得を依頼する。登録済みの人は依頼しない', s.master.mvQueue.length === 1 && s.master.mvQueue[0].tid === nid && /^\d{4}-/.test(s.master.mvQueue[0].at));
+  ok('区分は空のまま登録でき「未設定」と出る', nw[0].label === '' && (await per('見本 太郎').locator('.lbl').innerText()) === '未設定');
+  await nd('Bグループ').locator('[data-a="orgMemAdd"]').click(); await pg.fill('.ogf [name="names"]', '藤井 蓮'); await sub(); const e2 = await err(); await pg.click('.ogf [data-m="no"]');
+  ok('ほかの箱にいる人は、二重に入れずに知らせる', e2.includes('すでに見本本社 見本1課 Aグループにいます'));
+  // 人数・実績の合計
+  const w = await pg.evaluate(() => { const o = {}; window.MV.DataSource.trainees().forEach((t) => { const m = window.MV.DataSource.mv(t.id, '2026-12'); o[t.name] = m ? m.sum && typeof m.sum.wins === 'number' ? m.sum.wins : (m.days || []).reduce((a, d) => a + (d[3] || 0), 0) : null; }); return o; });
+  const a2 = (await cell(nd('Aグループ'), '実績')), n1 = parseInt(await cell(per('藤井 蓮'), '実績'), 10), n2 = parseInt(await cell(per('白石 悠'), '実績'), 10), n3 = parseInt(await cell(per('岡 美月'), '実績'), 10);
+  ok(`人数は自動で数え、実績は下の人の獲得を足す（${n1}・${n2}・${n3}）`, n1 === w['藤井 蓮'] && n2 === w['白石 悠'] && n3 === w['岡 美月'] && a2 === `${n1 + n2}件` && (await cell(nd('見本1課'), '実績')) === `${n1 + n2}件` && (await cell(nd('見本本社'), '実績')) === `${n1 + n2 + n3}件` && (await cell(nd('見本本社'), '人数')).startsWith('4名') && (await cell(nd('Aグループ'), '人数')).startsWith('3名') && (await cell(nd('Bグループ'), '人数')).startsWith('0名'));
+  ok('実績の無い人は0件とせず「-」、計画が未入力の進捗も「-」', (await cell(per('見本 太郎'), '実績')) === '-' && (await cell(nd('見本本社'), '達成率')) === '-' && (await cell(nd('Bグループ'), '実績')) === '-');
+  // 計画の入力
+  const put = async (n, f, v) => { await nd(n).locator(`[data-f="${f}"]`).fill(v); await H.blur(); await H.w(120); };
+  await put('見本本社', 'plan', '４０'); await put('見本本社', 'rate', '100%'); await put('Aグループ', 'plan', '20'); await put('Aグループ', 'rate', '33.333'); await put('Aグループ', 'hc', '5');
+  s = await st(); const N = (n, x = s) => Object.values(x.master.org.nodes).find((y) => y.name === n);
+  ok('計画件数・計画比率・予定人数を月ごとに保存し、全角や記号つきでも読む', JSON.stringify(N('見本本社').m) === '{"2026-12":{"plan":40,"rate":100}}' && JSON.stringify(N('Aグループ').m) === '{"2026-12":{"plan":20,"rate":33.33,"hc":5}}');
+  ok('進捗は、下の人の実績の合計を計画件数で割る', (await cell(nd('Aグループ'), '達成率')) === ((n1 + n2) / 20 * 100).toFixed(2) + '%' && (await cell(nd('見本本社'), '達成率')) === ((n1 + n2 + n3) / 40 * 100).toFixed(2) + '%');
+  await put('Aグループ', 'plan', '1.5'); const bad = await pg.locator('#toast').innerText();
+  ok('整数でない計画件数は保存しない', bad.includes('整数で') && N('Aグループ', await st()).m['2026-12'].plan === 20); await H.go('#org');
+  if (!mobileW(width)) { await nd('見本本社').locator('[data-f="plan"]').click(); await pg.keyboard.type('5'); await pg.keyboard.press('Tab'); await H.w(200); ok('Tabで次の欄へ続けて入力できる', (await pg.evaluate(() => document.activeElement.dataset.f)) === 'rate'); await put('見本本社', 'plan', '40'); }
+  // チームリーダーと個人目標
+  await nd('Aグループ').locator('[data-a="orgEdit"]').click(); const cand = await pg.locator('.ogf [name="lead"] option').allInnerTexts(); await pg.selectOption('.ogf [name="lead"]', { label: '白石 悠' }); await sub();
+  ok('リーダーはそのグループのメンバーから1人選べ、先頭に出る', cand.join() === '未設定,藤井 蓮,白石 悠,見本 太郎' && (await pg.locator('.om .tag.ldr').count()) === 1 && (await pg.locator('.om').first().innerText()).includes('白石 悠'));
+  await per('見本 太郎').locator('[data-a="orgPer"]').click(); await pg.selectOption('.ogf [name="role"]', 'lead'); await sub();
+  ok('別の人をリーダーにすると入れ替わる', N('Aグループ', await st()).lead === nid && (await pg.locator('.om .tag.ldr').count()) === 1);
+  await per('見本 太郎').locator('[data-l="個人目標"] input').fill('12'); await H.blur(); await H.w(200); s = await st();
+  ok('リーダー本人にも個人目標を入れられ、「月間目標と基準」と同じ場所に、手で入れた印つきで残る', s.master.targets[`${nid}|2026-12`] === 12 && s.master.targetManual[`${nid}|2026-12`] === true);
+  // リーダー：面談・週報の対象から外れ、選ぶとチーム一覧が開く。記録は消えない
+  const lst = () => pg.evaluate(() => [...document.querySelectorAll('.psel optgroup:not([label^="リーダー"]) option')].map((o) => o.textContent).join()), sg = (n) => nd(n).locator('.obs i').evaluateAll((e) => e.map((x) => [x.className, parseInt(x.title.match(/ (\d+)件/)[1], 10)].join(':')).join()), pick = async (n, v) => { await per(n).locator('[data-a="orgPer"]').click(); await pg.selectOption('.ogf [name="role"]', v); await sub(); }, pc = (a, z) => (a / z * 100).toFixed(2) + '%', AG = () => nd('Aグループ'), ideal = () => AG().evaluate((e) => e.parentNode.classList.contains('ideal')), red = (l) => l.evaluate((e) => { const x = e.querySelector('.red'); return x ? getComputedStyle(x).borderTopWidth === '0px' && getComputedStyle(x).color : ''; });
+  const l0 = await lst(), r0 = JSON.stringify((await st()).wk); await pick('藤井 蓮', 'lead'); const l1 = await lst(), rw = per('藤井 蓮');
+  ok('リーダーには赤の「リーダー」が付き、面談する人の一覧から外れて「リーダー」にまとまる', (await rw.locator('.tag.ldr').innerText()) === 'リーダー' && await rw.locator('.tag.ldr').evaluate((e) => { const [r, g, b2] = getComputedStyle(e).color.match(/\d+/g).map(Number); return r > g + 60 && r > b2 + 60; }) && (await rw.locator('[data-l="個人目標"] input').count()) === 1 && l0.includes('藤井') && !l1.includes('藤井') && l1.includes('白石') && (await pg.locator('.plist .pp[data-tid="t21"]').count()) === 0 && (await pg.locator('.plist .ldp').allInnerTexts()).join().includes('藤井 蓮'));
+  ok('内訳の棒は、メンバーが左、リーダーが右の別の色。メンバー比率を出す', (await sg('Aグループ')) === `c0:${n2},l:${n1}` && (await AG().locator('.obm b').innerText()) === pc(n2, n1 + n2) && (await AG().locator('.obl').innerText()).replace(/\s+/g, '').includes(`白石悠${n2}件${pc(n2, n1 + n2)}`) && (await nd('見本本社').locator('.obm b').innerText()) === pc(n2 + n3, n1 + n2 + n3) && await pg.evaluate(() => { const c = (q) => getComputedStyle(document.querySelector(q)).backgroundColor; return c('.obs i:not(.l)') !== c('.obs i.l'); }));
+  const f1 = parseInt(await cell(per('藤井 蓮'), '着地見込み'), 10), f2 = parseInt(await cell(per('白石 悠'), '着地見込み'), 10); await put('Aグループ', 'plan', String(f1 + f2 + 1)); const rd = await red(AG().locator('[data-l="着地見込み"]')); await put('Aグループ', 'plan', String(f1 + f2)); const rd2 = await red(AG().locator('[data-l="着地見込み"]')); await put('Aグループ', 'plan', '20');
+  ok('着地見込みは下の人の見込みの合計。計画を下回るときだけ、枠なしの赤字になる', f1 >= n1 && f2 >= n2 && (await cell(AG(), '着地見込み')) === `${f1 + f2}件` && !!rd && rd2 === '');
+  ok('課を開くと、下のグループの達成率が横に並ぶ', (await pg.locator('.ocp').count()) === 1 && (await pg.locator('.ocp > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join() === `Aグループ${pc(n1 + n2, 20)},Bグループ-` && await pg.locator('.ocp > div').evaluateAll((e) => Math.abs(e[0].getBoundingClientRect().top - e[1].getBoundingClientRect().top) < 1 && e[1].getBoundingClientRect().left > e[0].getBoundingClientRect().right));
+  // チーム一覧
+  const kv = async () => (await pg.locator('#teamp .tkv > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join();
+  await rw.locator('a').click(); await H.w(200); const tk = `計画20件,実績${n1 + n2}件,達成率${pc(n1 + n2, 20)},着地見込み${f1 + f2}件`;
+  ok('リーダーを押すと週報ではなくチーム一覧が開き、本人の目標と実績、グループの合計、内訳、メンバーの順に並ぶ', (await pg.locator('#teamp').count()) === 1 && (await pg.locator('.bh, .bb, #promsec').count()) === 0 && (await kv()).endsWith(tk) && /^目標\d+件,実績/.test(await kv()) && (await pg.locator('#teamp .obm b').innerText()) === pc(n2, n1 + n2) && (await pg.locator('#teamp a.otm').count()) === 2 && (await pg.locator('#teamp input, #teamp textarea').count()) === 0 && await pg.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('#teamp .tkv') < y('#teamp .tgr') && y('#teamp .tgr') < y('#teamp .tml'); }));
+  ok('チーム一覧も横スクロールが出ず、禁止記号がない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && await pg.evaluate(() => [...document.querySelectorAll('.otm')].every((r) => { const c = [...r.querySelectorAll('[data-l]')].map((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); }); return c.every((x, i) => !i || x.left >= c[i - 1].right - 1 || x.top >= c[i - 1].bottom - 1); })));
+  const tp = await pg.evaluate(() => { const S = window.MV.app.state(), id = window.MV.DataSource.trainees().find((t) => t.name === '白石 悠').id, w = S.ui.week, row = (n) => [...document.querySelectorAll('#teamp a.otm')].find((x) => x.innerText.includes(n)), a = row('白石 悠').querySelector('.tpl').innerText, b = row('見本 太郎').querySelector('.tpl'), ps = Object.values(S.prom).filter((p) => p.tid === id && p.wk === w && p.what); return { a, what: ps.map((p) => p.what.split('\n')[0].slice(0, 8)), n: ps.length, b: b.innerText, red: b.classList.contains('red') && getComputedStyle(b).borderTopWidth === '0px', h: Math.max(...[...document.querySelectorAll('#teamp a.otm')].map((x) => x.offsetHeight)), over: [...document.querySelectorAll('#teamp a.otm *')].some((e) => e.getBoundingClientRect().right > innerWidth) }; });
+  ok('メンバーごとに達成率と今週のアクションプラン（何を・いつまでに）が並び、無い人は枠なしの赤字で「未入力」。1人2行に収まる', (tp.n ? tp.what.some((x) => tp.a.includes(x)) && /\d+\/\d+.*まで|期限 未入力/.test(tp.a) : tp.a === '未入力') && tp.b === '未入力' && tp.red && tp.h <= 76 && !tp.over);
+  const pn = await pg.evaluate(() => { const S = window.MV.app.state(), id = window.MV.DataSource.trainees().find((t) => t.name === '白石 悠').id, k = JSON.stringify(S.prom); const add = (i, what, due) => { S.prom['zz' + i] = { id: 'zz' + i, tid: id, wk: S.ui.week, what, who: 'self', due }; }; Object.keys(S.prom).filter((x) => S.prom[x].tid === id && S.prom[x].wk === S.ui.week).forEach((x) => delete S.prom[x]); add(1, '見本の行動を先に行う', '2026-12-18'); add(2, '見本の後の行動', '2026-12-20'); return k; });
+  await H.go('#org'); await rw.locator('a').click(); await H.w(200); const t2 = await pg.locator('#teamp a.otm', { hasText: '白石 悠' }).locator('.tpl').innerText(); await pg.evaluate((k) => { window.MV.app.state().prom = JSON.parse(k); }, pn); await H.go('#org'); await rw.locator('a').click(); await H.w(200);
+  ok('アクションプランが複数あるときは、期限の早い1件と残りの件数を出す', t2.replace(/\s+/g, '').includes('見本の行動を先に行う12/18(金)までほか1件'));
+  await pg.locator('#teamp a.otm', { hasText: '白石 悠' }).click(); await H.w(200); const wkp = await pg.evaluate(() => !!document.querySelector('.bb') && !document.getElementById('teamp') && document.querySelector('.mainc').innerText.includes('白石 悠'));
+  await pg.goBack(); await H.w(300); ok('メンバーを押すとその人の週報へ移り、戻るとチーム一覧に戻る。リーダーの記録は残る', wkp && (await pg.locator('#teamp').count()) === 1 && JSON.stringify((await st()).wk) === r0);
+  if (mobileW(width)) { await H.go('#org'); await pg.selectOption('.psel select', 't21'); } else { await H.go('#org'); await pg.click('.plist .ldp[data-tid="t21"]'); }
+  await H.w(200); ok('左の一覧と「人を選ぶ」のリーダーからも、チーム一覧が開く', (await pg.locator('#teamp h1').innerText()) === '藤井 蓮'); await H.go('#org');
+  // 目標なし（教育担当）
+  const cn = await cell(AG(), '人数'); await pick('藤井 蓮', 'edu');
+  ok('教育担当のリーダーは、人数・実績・達成率・着地見込みに入れず、獲得は内訳に参考として出すだけ', (await sg('Aグループ')) === `c0:${n2}` && (await AG().locator('.obl .e').innerText()).replace(/\s+/g, '') === `藤井蓮${n1}件参考` && cn.startsWith('3名') && (await cell(AG(), '人数')).startsWith('2名') && (await cell(nd('見本本社'), '人数')).startsWith('3名') && (await per('藤井 蓮').locator('input').count()) === 0 && (await per('藤井 蓮').innerText()).includes('教育担当') && (await cell(per('藤井 蓮'), '達成率')) === '-' && (await cell(per('藤井 蓮'), '実績')) === `${n1}件` && (await cell(AG(), '実績')) === `${n2}件` && (await cell(nd('見本本社'), '実績')) === `${n2 + n3}件` && (await cell(AG(), '着地見込み')) === `${f2}件`);
+  await per('藤井 蓮').locator('a').click(); await H.w(200); ok('教育担当も同じチーム一覧が開き、目標は「-」', (await kv()).startsWith(`目標-,実績${n1}件,計画20件,実績${n2}件`) && (await pg.locator('#teamp header').innerText()).includes('教育担当')); await H.go('#org');
+  const id0 = await pg.locator('.ideal').count(); await put('Aグループ', 'plan', String(n2)); const id1 = await ideal(); await pick('白石 悠', 'lead'); const id2 = await ideal();
+  ok('メンバーの獲得が半分を超えて達成した箱だけ、黄緑で強める。リーダーが多く獲得した達成には付けない', id0 === 0 && id1 && !id2 && (await AG().locator('.obm b').innerText()) === pc(n1, n1 + n2) && !((await st()).master.org.edu || {}).t21); await put('Aグループ', 'plan', '20');
+  await pick('白石 悠', ''); await pick('見本 太郎', 'lead'); ok('メンバーに戻すと、面談の一覧にも戻る', (await lst()) === l0);
+  // 月の切り替え
+  await pg.click('#orgp [data-a="orgMo"][data-d="1"]'); await H.w(150);
+  ok('翌月の計画を先に入れられ、当月の計画は変わらない', (await pg.locator('.omo b').innerText()) === '2027年1月' && (await nd('見本本社').locator('[data-f="plan"]').inputValue()) === ''); await put('見本本社', 'plan', '55');
+  s = await st(); ok('月ごとに別々に残る', N('見本本社').m['2027-01'].plan === 55 && N('見本本社').m['2026-12'].plan === 40 && (await cell(nd('見本本社'), '実績')) === '-'); await pg.click('#orgp [data-a="orgMo"][data-d="-1"]'); await H.w(150);
+  // 移動・並び替え・開閉・削除
+  await per('見本 太郎').locator('[data-a="orgPer"]').click(); await pg.selectOption('.ogf [name="to"]', { label: '見本本社 見本1課' }); await sub(); s = await st();
+  ok('課の直下へ移せる。課の直下でもリーダーになれ、前のグループのリーダーからは外れる', N('見本1課').lead === nid && s.master.org.mem[nid] === N('見本1課').id && !N('Aグループ').lead && (await cell(nd('Aグループ'), '人数')).startsWith('2名') && (await cell(nd('見本1課'), '人数')).startsWith('3名'));
+  await nd('Bグループ').locator('[data-a="orgEdit"]').click(); await pg.click('.ogf [data-g="-1"]'); await pg.click('.ogf [data-m="no"]'); const od = await pg.locator('.opn-group > .ob .ogt').allInnerTexts();
+  await nd('Bグループ').locator('[data-a="orgEdit"]').click(); await pg.selectOption('.ogf [name="parent"]', { label: '見本本社 見本2課' }); await pg.fill('.ogf [name="name"]', 'Cグループ'); await sub();
+  ok('並び順、名前、上の課を変えられる', od.join() === 'Bグループ,Aグループ' && N('Cグループ', await st()).parent === N('見本2課', await st()).id);
+  await nd('見本1課').locator('.ogt').click(); const fold = await per('藤井 蓮').count(); await H.w(900); await pg.reload(); await H.w(500); const fold2 = await per('藤井 蓮').count(); await nd('見本1課').locator('.ogt').click();
+  ok('箱を閉じられ、再読み込みしても画面と開閉と内容が残る', fold === 0 && fold2 === 0 && (await per('藤井 蓮').count()) === 1 && (await nd('見本本社').locator('[data-f="plan"]').inputValue()) === '40');
+  const op = JSON.stringify((await st()).ui.orgOpen); await pg.evaluate(() => { window.MV.app.state().ui.orgOpen = {}; }); await H.go('#p/t24/now'); await H.go('#org'); const c0 = await pg.locator('li[data-node]').count(), m0 = await pg.locator('.om').count(); await nd('見本1課').locator('.ogt').click(); const c1 = await nd('Aグループ').count(), m1 = await per('藤井 蓮').count(); await nd('Aグループ').locator('.ogt').click();
+  ok('はじめは課の箱が並び、課を押すとグループ、グループを押すとメンバーが出る', c0 === 3 && m0 === 0 && c1 === 1 && m1 === 0 && (await per('藤井 蓮').count()) === 1); await pg.evaluate((o) => { window.MV.app.state().ui.orgOpen = JSON.parse(o); }, op); await H.go('#targets'); await H.go('#org');
+  await nd('見本1課').locator('[data-a="orgEdit"]').click(); await pg.click('.ogf [data-g="del"]'); const e3 = await err(); await pg.click('.ogf [data-m="no"]');
+  ok('中にグループがある課は削除しない', e3.includes('中のグループを先に') && !!N('見本1課', await st()));
+  ok('横スクロールが出ず、欄どうしが重ならない。禁止記号と時間の表現もない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && await pg.evaluate(() => [...document.querySelectorAll('.opr:not(.oh)')].every((r) => { const c = [...r.querySelectorAll('input,.opc,[data-l="実績"],[data-l="達成率"],.unit')].map((e) => e.getBoundingClientRect()).filter((x) => x.width); return c.every((x, i) => x.right <= innerWidth && c.every((y, j) => j <= i || x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1)); })));
+  await nd('Aグループ').locator('[data-a="orgEdit"]').click(); await pg.click('.ogf [data-g="del"]'); const mt = await pg.locator('.modal').innerText(); await pg.click('.modal [data-m="ok"]'); await H.w(200); s = await st();
+  ok('グループの削除は確認を出し、メンバーは未所属になるだけで登録は残る', mt.includes('2名は未所属') && !N('Aグループ') && !s.master.org.mem.t21 && await pg.evaluate(() => !!window.MV.DataSource.trainee('t21')));
+  ok('以前からの面談の記録・メモ・録音と、登録済みの人の所属の箱・区分ラベル・主担当は変わらない', same(s) && JSON.stringify(s.master.edits) === JSON.stringify(s0.master.edits) && JSON.stringify(s.master.added[nid].dept) === '"見本1課"' && s0.master.opts.dept.every((x) => s.master.opts.dept.includes(x)));
+  // 人の削除
+  await H.w(900); await pg.evaluate(([k, id]) => { const x = JSON.parse(localStorage.getItem(k)), n = Object.values(x.master.org.nodes).find((y) => y.kind === 'group'); x.master.org.mem.t04 = n.id; n.lead = 't04'; x.master.org.edu = { t04: true, gone: true, t21: 1 }; x.master.org.mem['bad"id'] = n.id; x.master.org.mem.t23 = 'none'; x.master.org.nodes.zz = { id: 'zz', kind: 'dept', parent: 'gone', name: '上の無い課', ord: 9, m: { x: 1, '2026-12': { plan: '<b>' } } }; addEventListener('pagehide', () => localStorage.setItem(k, JSON.stringify(x))); }, [K, nid]); await pg.reload(); await H.w(500); s = await st();
+  ok('形の崩れた所属は使わず、上の箱が見つからない課は消さずに一番上に出す', !('bad"id' in s.master.org.mem) && !('t23' in s.master.org.mem) && s.master.org.nodes.zz.parent === '' && (await nd('上の無い課').count()) === 1 && !('plan' in s.master.org.nodes.zz.m['2026-12']) && Object.keys(s.master.org.edu).join() === 't04');
+  // リーダーは閲覧だけ
+  await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '&role=leader&name=' + encodeURIComponent('河村') + '#org'); await H.w(600);
+  const before = JSON.stringify((await st()).master.org);
+  const forced = await pg.evaluate(() => { const a = document.getElementById('app'), id = Object.keys(window.MV.app.state().master.org.nodes)[0]; let n = 0; for (const [x, d] of [['orgAdd', { kind: 'hq' }], ['orgEdit', { id }], ['orgMemAdd', { id }], ['orgPer', { tid: 't04' }]]) { const e = document.createElement('button'); e.dataset.a = x; Object.assign(e.dataset, d); a.append(e); e.click(); e.remove(); n += document.querySelectorAll('.modal').length; } const i = document.createElement('input'); Object.assign(i.dataset, { org: id, f: 'plan', t: 'int' }); i.value = '99'; a.append(i); i.dispatchEvent(new Event('change', { bubbles: true })); i.remove(); return n; });
+  ok('リーダーは全体を見られるが、入力欄と編集のボタンは無く、直接呼び出しても変えられない', (await nd('見本本社').count()) === 1 && (await cell(nd('見本本社'), '計画件数')) === '40件' && (await pg.locator('#orgp input, #orgp [data-a^="orgAdd"], #orgp [data-a="orgEdit"], #orgp [data-a="orgPer"], #orgp [data-a="orgMemAdd"]').count()) === 0 && forced === 0 && JSON.stringify((await st()).master.org) === before && await H.noHScroll());
+  await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '#org'); await H.w(500); await pg.evaluate(() => { const n = document.createElement('button'); n.dataset.a = 'delPpl'; document.getElementById('app').append(n); n.click(); n.remove(); }); await pg.check('[data-dl="t04"]'); await pg.click('[data-dla="ok"]'); await pg.locator('.modal [data-m="ok"]').click(); await H.w(500); s = await st();
+  ok('人を削除すると、組織の所属とリーダーからも外れる', !('t04' in s.master.org.mem) && Object.values(s.master.org.nodes).every((n) => n.lead !== 't04') && !s.master.org.edu.t04);
+  await H.ctx.close();
+}
+const mobileW = (w) => w < 500;
+
+/* 実績の8枠：同じ大きさ、率の説明の吹き出し（PCはマウスとTab、スマホはタップ）。説明の式どおりに割ると、枠の率と同じになる */
+async function kpTips(b, width) {
+  const touch = width < 500, ctx = await b.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP', hasTouch: touch, isMobile: touch }), pg = await ctx.newPage(), ok = okf(`実績の枠${width}`), er = []; pg.on('pageerror', (e) => er.push(e.message));
+  await pg.goto(BASE + '#p/t22/now'); await pg.waitForTimeout(700);
+  const kp = pg.locator('.kp'), tip = pg.locator('#kptip'), sizes = await kp.evaluateAll((a) => [...new Set(a.map((e) => { const r = e.getBoundingClientRect(); return `${r.width.toFixed(0)}x${r.height.toFixed(0)}`; }))]), rows = await kp.evaluateAll((a) => new Set(a.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+  ok(`8枠が同じ大きさ（${sizes.join()}、${rows}行）`, sizes.length === 1 && rows === (touch ? 4 : 1) && (await tip.count()) === 0);
+  const T = [], fit = []; for (let i = 0; i < 8; i++) { if (touch) await kp.nth(i).tap(); else await kp.nth(i).hover(); await pg.waitForTimeout(60); T.push(await tip.innerText()); fit.push(await tip.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.querySelectorAll('#kptip').length === 1; })); }
+  ok(`${touch ? 'タップ' : 'マウスを乗せる'}と、枠ごとの説明が1つだけ、画面の中に出る`, fit.every(Boolean) && T[0].startsWith('残＝') && T[1] === '計画＝月間目標の件数' && T[2].startsWith('生産性＝獲得合計÷稼働日数\n合算予実＝') && T[3] === '1日＝訪問÷稼働日数' && T[4] === '率＝総対面÷訪問' && T[5] === '率＝主権対面÷総対面' && T[6] === '内の率＝宅内商談÷総対面\n外の率＝宅外商談÷総対面' && T[7] === '内の率＝宅内契約÷宅内商談\n外の率＝宅外契約÷宅外商談' && !/[★→■▶※⇒●◆＋]/.test(T.join()));
+  const v = await kp.evaluateAll((a) => a.map((e) => ({ b: e.querySelector('b').textContent.replace(/,/g, '').match(/[\d.]+/g).map(Number), s: e.querySelector('small').textContent.replace(/,/g, '').match(/[\d.]+/g).map(Number) }))), V = { 稼働日数: v[0].b[0], 獲得合計: v[1].b[0], 訪問: v[3].b[0], 総対面: v[4].b[0], 主権対面: v[5].b[0], 宅内商談: v[6].b[0], 宅外商談: v[6].b[1], 宅内契約: v[7].b[0], 宅外契約: v[7].b[1] };
+  const f = (i, j = 0) => { const [x, y] = T[i].split('\n')[j].split('＝')[1].split('÷'); return V[x] / V[y]; }, p = (x) => +(x * 100).toFixed(2);
+  ok('説明の式どおりに枠の数字を割ると、表示している値と同じになる', p(f(4)) === v[4].s[0] && p(f(5)) === v[5].s[0] && p(f(6)) === v[6].s[0] && p(f(6, 1)) === v[6].s[1] && p(f(7)) === v[7].s[0] && p(f(7, 1)) === v[7].s[1] && Math.round(f(3)) === v[3].s[1] && Math.abs(f(2) - v[2].b[0]) < 0.0051);
+  if (touch) { await kp.nth(7).tap(); const c0 = await tip.count(); await kp.nth(6).tap(); await pg.locator('#mvsec h3').tap(); ok('もう一度タップするか、ほかをタップすると消える', c0 === 0 && (await tip.count()) === 0); }
+  else { await pg.locator('#mvsec h3').hover(); const c0 = await tip.count(); await kp.nth(3).focus(); await pg.keyboard.press('Tab'); const c1 = await tip.innerText(); await pg.keyboard.press('Escape'); ok('マウスを外すと消え、Tabでも読め、Escで消える', c0 === 0 && c1 === T[4] && (await tip.count()) === 0); }
+  const w = await pg.evaluate(() => { const x = window.MV.nippo.calc({ month: '2026-12', week: '2026-12-13', entry: null, rows: [], fb: { worked: 10, cum: 5, planned: 20 }, target: 9 }), e = document.createElement('div'); e.innerHTML = window.MV.nippo.section({ o: x, sup: {}, tid: 'x' }); return { rest: x.rest, fc: x.fc, t: [...e.querySelectorAll('.kp')].map((k) => k.dataset.tip) }; });
+  ok('MV日報の値が無く計算で出したときは、その計算の式を出す', w.rest === 10 && w.fc === 10 && w.t[0] === '残＝予定稼働日数－稼働日数' && w.t[2].endsWith('合算予実＝獲得合計÷稼働日数×稼働日数と残日数の合計'));
+  ok('横スクロールと画面のエラーがない', (await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) && !er.length);
+  await ctx.close();
+}
+
+/* この週の壁打ち履歴と編集履歴を消す：管理者だけ。その新人のその週の分だけが消え、ほかは変わらない（偽の Firestore） */
+async function weekWipe(b, width) {
+  const tag = `履歴を消す${width}`, ok = okf(tag), W = '2026-12-13', OWN = fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8').match(/[\w.-]+@[\w.-]+/)[0];
+  const { ctx, pg } = await page(b, { width, user: 'kanri@example.com', name: '管理 花子', tag });
+  await pg.goto(`${ORIGIN}/index.html`);
+  await pg.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/kanri@example.com': { email: 'kanri@example.com', name: '管理 花子', role: 'admin' }, 'invites/leader@example.com': { email: 'leader@example.com', name: '見本 リーダー', role: 'leader' } }))); await pg.reload(); await pg.waitForTimeout(1200);
+  const go = async (p, id) => { await p.evaluate((x) => { location.hash = `#p/${x}/now`; }, id); await p.waitForTimeout(300); }, box = `[data-b="wk.t22|${W}.pre.gap"]`;
+  const type = async (v) => { await pg.locator(box).click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type(v); await pg.evaluate(() => document.activeElement.blur()); await pg.waitForTimeout(1200); };
+  await go(pg, 't22'); await type('見本の課題'); await type('見本の課題を直した');
+  const all = async () => { const f = await fsGet(pg); return { f, s: JSON.parse(f['appState/main'].data) }; }, a0 = await all(), gen = a0.s.master.gen || '';
+  await pg.evaluate(([gen, W]) => { const f = JSON.parse(localStorage.getItem('__fakefs')), put = (id, tid, week) => { const x = { kind: 'coach', traineeId: tid, week, gen, at: '2026-12-16T10:00', by: '見本', byEmail: 'leader@example.com' }; f['aiCoachLogs/' + id] = { ...x, res: JSON.stringify({ review: ['事実'], points: ['点'], questions: ['問い'], plans: ['案'] }) }; f['aiBeforeLogs/' + id] = { ...x, before: JSON.stringify({ issue: '前の課題', cause: '', evidence: '', plan: '', goal: '', promises: [] }) }; }; put('a01', 't22', W); put('a02', 't22', '2026-12-14'); put('a03', 't22', '2026-12-06'); put('a04', 't21', W); localStorage.setItem('__fakefs', JSON.stringify(f)); }, [gen, W]);
+  await pg.reload(); await pg.waitForTimeout(1200); await go(pg, 't22');
+  const L = pg.locator('[data-a="wkWipe"]'), ids = (f) => Object.keys(f).filter((k) => /^ai/.test(k)).sort().join();
+  const txt = await pg.locator('.now').innerText(), sz = await L.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  ok('管理者の週の画面に、小さな文字リンクで1つだけ出る。消す前は履歴・見比べ・記入者が出ている', (await L.count()) === 1 && (await L.innerText()) === 'この週の壁打ち履歴と編集履歴を消す' && sz <= 12.5 && txt.includes('編集履歴（') && txt.includes('壁打ち前の入力と見比べる') && txt.includes('最後の保存'));
+  const b0 = await all(); await L.click(); const m = await pg.locator('.modal').innerText(); await pg.click('.modal [data-m="no"]'); await pg.waitForTimeout(300);
+  ok('確認の画面に氏名と週が出て、やめると何も変わらない', m.includes('12/13(日)の週') && m.includes(await pg.evaluate(() => window.MV.DataSource.trainee('t22').name)) && ids((await all()).f) === ids(b0.f) && JSON.stringify((await all()).s.wk) === JSON.stringify(b0.s.wk));
+  await L.click(); await pg.click('.modal [data-m="ok"]'); await pg.waitForTimeout(1300); const c = await all();
+  ok('その新人のその週の壁打ちだけが、控えも合わせて消える（以前の月曜のキーも同じ週）', ids(c.f) === 'aiBeforeLogs/a03,aiBeforeLogs/a04,aiCoachLogs/a03,aiCoachLogs/a04');
+  // 期待する形：その週の記録とアクションプランから log・meta・at だけを除いたもの
+  const ex = JSON.parse(JSON.stringify(b0.s)), k = `t22|${W}`; [ex.wk[k], ...Object.values(ex.prom).filter((p) => p.tid === 't22' && p.wk === W)].forEach((r) => { delete r.log; delete r.meta; }); ex.wk[k].at = '';
+  const sm = (x) => { const y = JSON.parse(JSON.stringify(x)); delete y.ui; return JSON.stringify(y, (q, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [z]) => (p < z ? -1 : 1))) : v)); };
+  ok('編集履歴と記入者・最後の保存だけが消え、書いた内容・MV日報の数字・ほかの週・ほかの新人は変わらない', sm(ex) === sm(c.s) && c.s.wk[k].pre.gap === '見本の課題を直した' && JSON.stringify(c.s.master) === JSON.stringify(b0.s.master));
+  const see = async () => pg.evaluate((q) => { const last = document.querySelector('#lastsec'), n = document.querySelector('.now').cloneNode(true); n.querySelector('#lastsec').remove(); return { h: n.querySelectorAll('.hist').length, st: [...n.querySelectorAll('.stamp')].map((e) => e.textContent).join(''), ai: n.querySelectorAll('.aic,.aif,.aia').length, sv: n.querySelector('#savedat').textContent, last: !!last, hs: document.documentElement.scrollWidth > innerWidth + 1, t: document.querySelector(q).textContent }; }, box);
+  const v1 = await see(); await pg.reload(); await pg.waitForTimeout(1200); await go(pg, 't22'); const v2 = await see();
+  ok('画面からも消え、開き直しても戻らない。横スクロールも出ない', [v1, v2].every((v) => v.h === 0 && v.st === '' && v.ai === 0 && v.sv === '' && !v.hs && v.t === '見本の課題を直した'));
+  await type('消したあとの記入'); ok('消したあとに書くと、また履歴が残る', ((await all()).s.wk[k].log || []).some((e) => e.text === '消したあとの記入'));
+  const ro = await page(b, { ctx, width, user: 'leader@example.com', name: '見本 リーダー', tag: `${tag}・リーダー` }), q = ro.pg; await q.goto(`${ORIGIN}/index.html`); await q.waitForTimeout(1200); await go(q, 't21');
+  const d0 = await all(); await q.evaluate((w) => { const e = document.createElement('button'); e.dataset.a = 'wkWipe'; e.dataset.tid = 't21'; e.dataset.w = w; document.getElementById('app').append(e); e.click(); e.remove(); }, W); await q.waitForTimeout(300); const d1 = await all();
+  ok('管理者以外には出ず、直接呼び出しても消えない', (await q.locator('[data-a="wkWipe"]').count()) === 0 && (await q.locator('.modal').count()) === 0 && ids(d1.f) === ids(d0.f) && JSON.stringify(d1.s.wk) === JSON.stringify(d0.s.wk));
+  const ow = await page(b, { ctx, width, user: OWN, name: '管理者', tag: `${tag}・最初の管理者` }); await ow.pg.goto(`${ORIGIN}/index.html`); await ow.pg.waitForTimeout(1200); await go(ow.pg, 't21');
+  await ow.pg.click('[data-a="wkWipe"]'); await ow.pg.click('.modal [data-m="ok"]'); await ow.pg.waitForTimeout(1300); ok('最初の管理者も使える', ids((await all()).f) === 'aiBeforeLogs/a03,aiCoachLogs/a03');
+  await ctx.close();
+}
+
 /* 招待メンバーの表示名：一覧でその場で直す。主担当の名前もそろい、最初の管理者の表示名も残る */
 async function nameEdit(b, width) {
   const tag = `表示名${width}`, ok = okf(tag), OW = fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8').match(/OWNER_EMAIL = '([^']+)'/)[1], SUB = 'sub@example.com', LEAD = 'lead@example.com', LEAD2 = 'lead2@example.com';
@@ -3617,6 +3778,9 @@ async function noAdmin(b, width) {
   await invites(b);
   for (const w of [1280, 390]) await noAdmin(b, w);
   for (const w of [1280, 390]) await roles(b, w);
+  for (const w of [1280, 390, 1440]) await orgTree(b, w);
+  for (const w of [1280, 390]) await weekWipe(b, w);
+  for (const w of [1440, 1280, 390]) await kpTips(b, w);
   for (const w of [1280, 390]) await nameEdit(b, w);
   for (const w of [1280, 390]) await scope(b, w);
   for (const w of [1280, 390]) await ownFirst(b, w);

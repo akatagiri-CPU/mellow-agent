@@ -51,6 +51,7 @@
     o.rest = val(sum.rest) ?? (num(fb.planned) && num(o.work) ? Math.max(0, Math.round(fb.planned) - o.work) : null);
     o.left = num(o.plan) && num(o.wins) ? Math.max(0, o.plan - o.wins) : null;
     o.fc = val(sum.fc) ?? (num(o.prod) && num(o.rest) ? Math.round(o.wins + (o.wins / o.work) * o.rest) : null);
+    o.byMv = { rest: num(val(sum.rest)), fc: num(val(sum.fc)) }; // MV日報の値か、ここで計算した値か（枠の説明に使う）
     o.fcWd = val(sum.fcWd);
     o.talk = add2(o.inTalk, o.outTalk); o.deal = add2(o.inDeal, o.outDeal);
     // 平日・土日
@@ -122,16 +123,53 @@
 <div><h4>週間結果・先週比</h4><table class="mvt"><thead><tr><th scope="col">週</th><th scope="col">訪問</th><th scope="col">対面</th><th scope="col">主権</th><th scope="col">商談</th><th scope="col">獲得</th><th scope="col">生産性</th></tr></thead><tbody>${b('今週', o.w0)}${b('先週', o.w1)}<tr><th scope="row">先週比</th>${W.map((k) => `<td>${sg(d(k), (v) => Math.round(v).toLocaleString('ja-JP') + u(k))}</td>`).join('')}<td>${sg(d('prod'), (v) => v.toFixed(2))}</td></tr></tbody></table></div></div>`;
   }
 
+  /** 8つの枠の説明。上の calc と section の計算式と同じ内容にする（式を変えたらここも直す） */
+  const TIPS = (o) => {
+    const by = o.byMv || {};
+    return [
+      by.rest ? '残＝MV日報の残営業日（無いときは、予定稼働日数－稼働日数）' : '残＝予定稼働日数－稼働日数',
+      '計画＝月間目標の件数',
+      '生産性＝獲得合計÷稼働日数\n' + (by.fc ? '合算予実＝MV日報の合算予実' : '合算予実＝獲得合計÷稼働日数×稼働日数と残日数の合計'),
+      '1日＝訪問÷稼働日数',
+      '率＝総対面÷訪問',
+      '率＝主権対面÷総対面',
+      '内の率＝宅内商談÷総対面\n外の率＝宅外商談÷総対面',
+      '内の率＝宅内契約÷宅内商談\n外の率＝宅外契約÷宅外商談',
+    ];
+  };
+  /** 枠の説明の吹き出し。PCはマウスを乗せたときとTabで選んだとき、スマホはタップで出す */
+  (function kpTip() {
+    if (typeof document === 'undefined') return; // 計算だけを使う試験では画面が無い
+    let cur = null, touch = false;
+    const of = (e) => (e.target && e.target.closest ? e.target.closest('.kp[data-tip]') : null);
+    const hide = () => { if (!cur) return; cur.removeAttribute('aria-describedby'); cur = null; const p = document.getElementById('kptip'); if (p) p.remove(); };
+    const show = (k) => {
+      if (k === cur) return; hide(); cur = k;
+      const p = document.createElement('div'); p.id = 'kptip'; p.setAttribute('role', 'tooltip'); p.textContent = k.dataset.tip; document.body.appendChild(p); k.setAttribute('aria-describedby', 'kptip');
+      const r = k.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight, y = r.bottom + 6;
+      p.style.left = Math.max(8, Math.min(document.documentElement.clientWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+      p.style.top = (y + h > window.innerHeight - 8 ? r.top - h - 6 : y) + 'px';
+    };
+    document.addEventListener('pointerdown', (e) => { touch = e.pointerType !== 'mouse'; }, true);
+    document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return; const k = of(e); if (k) show(k); else hide(); });
+    document.addEventListener('click', (e) => { if (!touch) return; const k = of(e); if (k && k !== cur) show(k); else hide(); });
+    document.addEventListener('focusin', (e) => { const k = of(e); if (k && k.matches(':focus-visible') && !touch) show(k); });
+    document.addEventListener('focusout', (e) => { if (of(e) && !touch) hide(); });
+    document.addEventListener('keydown', (e) => { touch = false; if (e.key === 'Escape') hide(); });
+    window.addEventListener('scroll', hide, true);
+  })();
+
   /** 週報ページの一番上の欄。x = { o, sup, tid, tab, rookie（新人だけサポートありを出す）, ro, planned（予定稼働日数）, std（基準値） } */
   function section(x) {
-    const { o } = x, k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+    const { o } = x, tips = TIPS(o); let ki = 0;
+    const k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}" tabindex="0" data-tip="${esc(tips[ki++])}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
     const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`), na = o.has ? BLANK : NOLINK;
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
     const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '-' : `<strong>${x.planned}</strong>日`}</p>`
       : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const kpi = [k('稼働日数', n0(o.work, '日', na), sub('残', o.rest, '日')), k('獲得合計', n0(o.wins, '件', na), sub('計画', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits, '', na), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
-      k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.face)} / ${pct(o.outTalk, o.face)}`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} / ${pct(o.outDeal, o.outTalk)}`)].join('');
+      k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.face)} <i>/ ${pct(o.outTalk, o.face)}</i>`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} <i>/ ${pct(o.outDeal, o.outTalk)}</i>`)].join('');
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;

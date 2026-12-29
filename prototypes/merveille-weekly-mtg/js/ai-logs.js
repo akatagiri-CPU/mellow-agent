@@ -21,7 +21,7 @@
 
   /**
    * 保管先の違いは io にまとめる。
-   *   watch(場所, 人, 週のキーの一覧, 届いたとき, 失敗したとき) 戻り値は止める関数、put(id, 返答の記録, 直前の入力の記録)、clear()
+   *   watch(場所, 人, 週のキーの一覧, 届いたとき, 失敗したとき) 戻り値は止める関数、put(id, 返答の記録, 直前の入力の記録)、wipe(人, 週のキーの一覧)、clear()
    */
   function make(io, session) {
     const owner = session.owner === true, fns = [], emit = () => fns.forEach((f) => { try { f(); } catch (e) { /* 画面側の失敗で止めない */ } });
@@ -79,6 +79,15 @@
       },
       retry: () => Promise.all([...mine].filter(([, m]) => m.state === 'error').map(([id]) => send(id))),
       pending: () => [...mine.values()].some((m) => m.state !== 'done'),
+      /** その人のその週の記録だけを、返答と直前の入力の両方から消す（管理者だけ）。保存の途中のものがあるときは消さない */
+      async wipe(tid, week) {
+        const hit = (x) => x.traineeId === tid && inWeek(x, week), ms = [...mine].filter(([, m]) => hit(m.log));
+        if (!owner || ms.some(([, m]) => m.state === 'saving')) throw new Error('busy');
+        await io.wipe(tid, weeksOf(week));
+        ms.forEach(([id]) => mine.delete(id));
+        [cur, mon].forEach((c) => { if (c && c.logs) c.logs = c.logs.filter((x) => !hit(x)); });
+        emit();
+      },
       /** 初期データに戻す・試作データを消す操作のときだけ使う（管理者だけ） */
       clear() { mine.clear(); if (cur) cur.stop.forEach((f) => f()); cur = null; if (mon) mon.stop(); mon = null; return io.clear(); },
     };
@@ -94,6 +103,13 @@
         const b = fs.writeBatch(db), ts = { createdAt: fs.serverTimestamp() };
         b.set(fs.doc(db, LOGS, id), Object.assign({}, log, ts)); b.set(fs.doc(db, BEFORE, id), Object.assign({}, bef, ts));
         return b.commit();
+      },
+      async wipe(tid, weeks) {
+        for (const col of [BEFORE, LOGS]) {
+          const ids = [], qs = await fs.getDocs(fs.query(fs.collection(db, col), fs.where('traineeId', '==', tid), fs.where('week', 'in', weeks)));
+          qs.forEach((d) => { const x = d.data() || {}; if (x.traineeId === tid && weeks.includes(x.week)) ids.push(d.id); });
+          for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((id) => fs.deleteDoc(fs.doc(db, col, id))));
+        }
       },
       async clear() { for (const col of [BEFORE, LOGS]) { const ids = [], qs = await fs.getDocs(fs.collection(db, col)); qs.forEach((d) => ids.push(d.id)); for (let i = 0; i < ids.length; i += 20) await Promise.all(ids.slice(i, i + 20).map((id) => fs.deleteDoc(fs.doc(db, col, id)))); } },
     }, session);
@@ -111,6 +127,10 @@
         const m = read(), ts = { createdAt: new Date().toISOString() }; m[LOGS][id] = Object.assign({}, log, ts); m[BEFORE][id] = Object.assign({}, bef, ts);
         try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { throw Object.assign(new Error('full'), { full: 1 }); }
         subs.forEach((f) => f());
+      },
+      async wipe(tid, weeks) {
+        const m = read(); [LOGS, BEFORE].forEach((c) => Object.keys(m[c]).forEach((id) => { const x = m[c][id]; if (x && x.traineeId === tid && weeks.includes(x.week)) delete m[c][id]; }));
+        localStorage.setItem(KEY, JSON.stringify(m)); subs.forEach((f) => f());
       },
       async clear() { localStorage.removeItem(KEY); subs.forEach((f) => f()); },
     }, session);
