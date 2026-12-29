@@ -119,6 +119,9 @@ export const rate2 = (a, b) => (a == null || !b ? null : Math.round((a / b + Num
 
 /* ---------- 設定 ---------- */
 export const normName = (s) => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
+/** 同じ字の異体字・旧字と、中点の有無をそろえた氏名。normName で見つからないときだけ使う */
+const VAR = { 﨑: '崎', 嵜: '崎', 髙: '高', 舩: '船', 假: '仮', 濵: '浜', 濱: '浜', 邊: '辺', 邉: '辺', 齋: '斎', 齊: '斉', 澤: '沢', 廣: '広', 𠮷: '吉', 德: '徳', 瀨: '瀬', 嶋: '島', 嶌: '島', 櫻: '桜', 眞: '真', 國: '国', 惠: '恵' };
+export const looseName = (s) => [...normName(s)].map((c) => VAR[c] || c).join('').replace(/[・.,\-]/g, '');
 const REQUIRED = [['day', 'date'], ['day', 'worked'], ['day', 'wins'], ['totals', 'wins']];
 // 日別明細と行動量の項目（すべて任意）。並びは画面の js/mv-nippo.js の COL と同じ
 const DETAIL = ['visits', 'inter', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
@@ -217,7 +220,7 @@ export function mergePeople(people, state) {
 }
 /** trainees が null のとき（DRY_RUN で共有データを読まないとき）は、登録の確認を省く */
 export function matchPeople(people, trainees, members) {
-  const matched = [], skipped = [];
+  const matched = [], skipped = [], exact = new Set(people.map((p) => normName(p.displayName)));
   for (const p of people) {
     const skip = (why, kind) => skipped.push({ name: p.appName, why, kind, person: p });
     let tid = p.tid || '';
@@ -226,7 +229,9 @@ export function matchPeople(people, trainees, members) {
       if (t.length !== 1) { skip(t.length ? '週次面談に同じ氏名が2人以上います' : '週次面談に登録されていないか、管理終了です', t.length ? 'same' : 'gone'); continue; }
       tid = t[0].tid;
     }
-    const m = p.personId ? members.filter((x) => x.id === p.personId) : members.filter((x) => normName(x.name) === normName(p.displayName));
+    let m = p.personId ? members.filter((x) => x.id === p.personId) : members.filter((x) => normName(x.name) === normName(p.displayName));
+    // 異体字などの違いだけなら同じ人とみなす。ほかの人の氏名とそのまま一致する人は使わない
+    if (!m.length && !p.personId) m = members.filter((x) => looseName(x.name) === looseName(p.displayName) && !exact.has(normName(x.name)));
     if (m.length !== 1) { skip(m.length ? 'MV日報に同じ氏名が2人以上います。personId を入れてください' : 'MV日報の一覧に見つかりません', m.length ? 'same' : p.auto ? 'none' : 'absent'); continue; }
     if (p.personId && p.displayName && normName(m[0].name) !== normName(p.displayName)) { skip('personId と displayName が別の人を指しています', 'mix'); continue; }
     if (matched.some((x) => x.personId === m[0].id)) { skip('MV日報の同じ人が、別の行にも割り当てられています', 'mix'); continue; }
@@ -667,6 +672,20 @@ function makeFirestoreClient(getToken, projectId, fetchImpl) {
 /* ---------- 本体 ---------- */
 const LABEL = { wkWorked: '今週の出勤日数', wins: '今週の獲得件数', winDays: '契約できた日数', cum: '今月の獲得件数', worked: '実稼働日数', planned: '予定稼働日数', face: '対面件数', inHome: '宅内商談件数', prod: '生産性', fc: '着地予測', target: '月間目標', asOf: '集計日' };
 const labels = (ks) => ks.filter((k) => LABEL[k]).map((k) => LABEL[k]).join('、');
+/** 氏名が一致しなかった人を master.mvMiss に残す（画面の氏名紐付けと組織と計画に出る）。見つかった人からは印を外す。変わったかどうかを返す */
+export function markMiss(state, matched, skipped) {
+  const M = state.master, was = isObj(M.mvMiss) ? M.mvMiss : {}, out = { ...was }, ts = traineesOf(state), live = new Set(ts.map((t) => t.tid));
+  matched.forEach((p) => { delete out[p.tid]; });
+  for (const s of skipped) {
+    if (!['none', 'absent', 'same', 'mix'].includes(s.kind)) continue;
+    const hit = s.person.tid ? [s.person.tid] : ts.filter((t) => normName(t.name) === normName(s.name)).map((t) => t.tid);
+    if (hit.length === 1 && !matched.some((p) => p.tid === hit[0])) out[hit[0]] = { why: s.kind };
+  }
+  Object.keys(out).forEach((id) => { if (!live.has(id)) delete out[id]; });
+  if (same(was, out)) return false;
+  M.mvMiss = out; return true;
+}
+
 /** 値は出さず、項目名と種類だけを出す */
 export function shapeOf(o) {
   return Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([k]) => !/^(one_day_|morning_)/.test(k)).map(([k, v]) => [k, v === null ? '空' : Array.isArray(v) ? '一覧' : isObj(v) ? shapeOf(v) : typeof v]));
@@ -844,10 +863,11 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       lines.push(`過去分 ${m}：対象者${inMonth}名／更新${dry ? '予定' : ''}${touched[m].size}名／対象外${away.length}名${away.length ? `（${whyCounts(away)}）` : ''}${failed ? `／取得失敗${failed}名` : ''}`);
     }
     // 取り込めた人・MV日報に見つからない人・登録から外れた人の依頼を消す（見つからない人は毎朝の集計で探す）
+    const miss = markMiss(state, matched, skipped);
     if (queue) settleQueue(state, queue, missed);
     else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now) };
-    if ((!n && !queue) || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
-    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(queue && !n ? '変わった数値はありません。依頼を片付けました' : nd ? `${nd}名の数値を保存しました` : '取得時刻を保存しました'); return done(true); }
+    if ((!n && !queue && !miss) || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
+    if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(!queue && !n ? '氏名の照合結果を保存しました' : queue && !n ? '変わった数値はありません。依頼を片付けました' : nd ? `${nd}名の数値を保存しました` : '取得時刻を保存しました'); return done(true); }
     log('ほかの人の保存と重なったため、読み直します');
   }
   throw new SyncError('network', 'ほかの人の保存と重なり続けたため、書き込みませんでした');
