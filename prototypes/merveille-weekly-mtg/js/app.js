@@ -845,7 +845,8 @@ ${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">
   }
 
   /* ---------- 左の一覧：課ごとの開閉できる箱 ----------
-   * 箱の見出しを押すと、その下に氏名が並ぶ。箱は開いて始まり、閉じた箱は各自のブラウザに覚える（S.ui.closedGroups）。管理終了の箱だけは閉じて始まる（S.ui.openGroups）。
+   * 箱の見出しを押すと、その下に氏名が並ぶ。箱は開いて始まり、閉じた箱は各自のブラウザに覚える（S.ui.closedGroups）。
+   * 組織のグループと管理終了の箱は閉じて始まり、開いた箱を覚える（S.ui.openGroups）。課の箱はいつも開いていて、開閉のボタンは無い。
    * 管理終了は一番下。自分のグループのメンバーがいるときは、その人たちの箱をさらに上に出す。検索のときは当てはまる箱を開いて見せる */
   /** 組織に人が入っていれば、左の一覧は課、グループ、人だけにする。以前の箱の登録はそのまま残る */
   const orgHas = () => { const m = orgOf().mem; return Object.keys(m).some((id) => orgNode(m[id]) && DS.trainee(id)); };
@@ -853,10 +854,13 @@ ${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">
   const CARET = '<svg class="car" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let GREN = null; // 左の一覧で名前を変えている箱 { key, md, name }
   let GADD = false; // 左の一覧で新しい箱の名前を入れている
-  const gOpen = (key) => (key === 'ended' ? !!(S.ui.openGroups || {}).ended : !(S.ui.closedGroups || {})[key]);
+  const gNode = (key) => (String(key).startsWith('org:') ? orgNode(key.slice(4)) : null);
+  const gFix = (key) => { const n = gNode(key); return !!n && n.kind !== 'group'; };
+  const gShut = (key) => key === 'ended' || !!gNode(key); // 閉じて始まる箱
+  const gOpen = (key) => gFix(key) || (gShut(key) ? !!(S.ui.openGroups || {})[key] : !(S.ui.closedGroups || {})[key]);
   function gSet(key, on) {
-    const k = key === 'ended' ? 'openGroups' : 'closedGroups', o = (S.ui[k] = S.ui[k] || {});
-    if (on === (key === 'ended')) o[key] = 1; else delete o[key];
+    const k = gShut(key) ? 'openGroups' : 'closedGroups', o = (S.ui[k] = S.ui[k] || {});
+    if (on === gShut(key)) o[key] = 1; else delete o[key];
   }
   function gBox(key, label, n, inner, o = {}) {
     const open = gOpen(key);
@@ -870,12 +874,13 @@ ${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">
           + '<button type="button" class="gl glbtn" data-a="gRen" data-g="' + esc(key) + '" title="押して名前を変える" aria-label="' + esc(label) + 'の名前を変える">' + esc(label) + '</button>'
           + '<button type="button" class="gc gcbtn" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '" aria-label="' + esc(label) + 'を開閉">' + n + '名</button>'
           + '</div>'
+        : gFix(key) ? '<div class="gbt gfix"><span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></div>'
         : '<button type="button" class="gbt" data-a="gTog" data-g="' + esc(key) + '" aria-expanded="' + open + '">' + CARET + '<span class="gl">' + esc(label) + '</span><span class="gc">' + n + '名</span></button>');
     const drop = o.org ? ' data-drop="' + esc(o.org) + '" data-bk="org"' : bx ? ' data-drop="' + esc(bx.name) + '" data-bk="' + bx.md + '"' : '';
     const body = inner || (bx || o.org ? '<p class="gbempty">まだ誰もいません。人をここへドラッグすると入ります</p>' : '');
     return '<section class="pgx' + (open ? ' open' : '') + (o.cur ? ' hascur' : '') + (o.cls ? ' ' + o.cls : '') + (n ? '' : ' empty') + '" data-g="' + esc(key) + '"' + drop + '><h6 class="gh">' + head + '</h6>' + (o.sum || '') + '<div class="gb">' + body + '</div></section>';
   }
-  /** 箱の全員の月間合計（計画・獲得と、その差）。差は、足りなければ不足、超えていれば上振れ、同じなら計画どおり。計画と獲得がそろっている人だけを足し、そろっていない人数を添える */
+  /** 箱の全員の月間合計（目標＝計画、現状＝獲得と、その差）。差は、足りなければ不足、超えていれば上振れ、同じなら目標どおり。計画と獲得がそろっている人だけを足し、そろっていない人数を添える */
   function boxSum(ts, w) {
     if (!ts.length) return '';
     const xs = ts.map((t) => mvCalc(t, w)).filter((o) => num(o.plan) && num(o.wins));
@@ -883,9 +888,9 @@ ${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">
     // 計画が無い人は「-」、獲得が無い人は「未連携」。両方そろっていない人は、合計に入れず人数を添える
     const os = ts.map((t) => mvCalc(t, w)), one = (k, na) => { const y = os.filter((o) => num(o[k])); return xs.length ? `<b>${k === 'plan' ? plan : wins}件</b>` : y.length ? `<b>${y.reduce((a, o) => a + Math.round(o[k]), 0)}件</b>` : na; };
     const np = os.filter((o) => !num(o.plan)).length, nw = os.filter((o) => num(o.plan) && !num(o.wins)).length;
-    const note = [xs.length && xs.length < ts.length ? `集計済み${xs.length}名分（${[np ? `計画 未入力${np}名` : '', nw ? `実績 未連携${nw}名` : ''].filter(Boolean).join('・')}）` : ''].filter(Boolean);
-    const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>計画どおり</b></span>';
-    return `<div class="gsum${xs.length ? '' : ' none'}"><p><span>計画 ${one('plan', MV.nippo.BLANK)}</span><span>獲得 ${one('wins', MV.nippo.NOLINK)}</span>${gap}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
+    const note = [xs.length && xs.length < ts.length ? `集計済み${xs.length}名分（${[np ? `目標 未入力${np}名` : '', nw ? `実績 未連携${nw}名` : ''].filter(Boolean).join('・')}）` : ''].filter(Boolean);
+    const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>目標どおり</b></span>';
+    return `<div class="gsum${xs.length ? '' : ' none'}"><p><span>目標 ${one('plan', MV.nippo.BLANK)}</span><span>現状 ${one('wins', MV.nippo.NOLINK)}</span>${gap}</p>${note.map((x) => `<small>${x}</small>`).join('')}</div>`;
   }
   /** 左の一覧に出す箱と、その並び。箱は [名前, 中の人] */
   function listBoxes(g) {
@@ -909,7 +914,7 @@ ${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">
       const x = orgSum(n, mo), t = n.lead && DS.trainee(n.lead), mem = g.order.filter((y) => orgOf().mem[y.t.id] === n.id), ld = t && !endOf(t.id);
       const lead = ld ? `<a draggable="false" class="pe ldp${t.id === cur ? ' on' : ''}" href="${hp(t.id, 'now')}" data-tid="${t.id}"><span class="pen">${esc(t.name)}</span>${ldTag(orgRole(t.id))}</a>` : '';
       const d = num(x.plan) && num(x.wins) ? x.plan - x.wins : null, dept = n.kind === 'dept';
-      const sum = dept ? `<div class="gsum"><p><span>計画 ${num(x.plan) ? `<b>${orgN(x.plan, '件')}</b>` : '-'}</span><span>獲得 ${num(x.wins) ? `<b>${x.wins}件</b>` : '-'}</span>${d == null ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${int(d)}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${int(-d)}件</b></span>` : '<span class="ov"><b>計画どおり</b></span>'}</p>${x.edu ? `<small>教育担当${x.edu}名を除く</small>` : ''}</div>` : '';
+      const sum = `<div class="gsum"><p><span>目標 ${num(x.plan) ? `<b>${orgN(x.plan, '件')}</b>` : '-'}</span><span>現状 ${num(x.wins) ? `<b>${x.wins}件</b>` : '-'}</span>${d == null ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${int(d)}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${int(-d)}件</b></span>` : '<span class="ov"><b>目標どおり</b></span>'}</p>${x.edu ? `<small>教育担当${x.edu}名を除く</small>` : ''}</div>`;
       return gBox('org:' + n.id, many && dept ? orgPath(n) : n.name, x.live, lead + mem.map(row).join('') + orgKids(n.id).map(node).join(''), { cur: x.ps.some((y) => y.t.id === cur), org: n.id, sum, cls: 'og' + n.kind });
     };
     return rs.flatMap((n) => (n.kind === 'hq' ? orgKids(n.id) : [n])).map(node).join('');
