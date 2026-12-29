@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyDetail, backMonths, recentMonths, buildPast, applyValues, buildDetail, closeMonth, closingMonth, closingWork, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
+import { API, EXIT, applyDetail, backMonths, monthsFrom, recentMonths, buildPast, applyValues, buildDetail, closeMonth, closingMonth, closingWork, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
 import '../js/week-keys.js'; // 画面と同じ週の決め方（globalThis.MV に入る）
 import { buildCookie, liveCookie, parseCookie, publicKey, seal, unseal } from './mv-session.mjs';
 
@@ -529,6 +529,46 @@ test('過去分：ログは件数だけで、氏名・番号・数値の内訳�
   const q = state(); q.master.mvQueue = [{ tid: 'a1', at: 'x' }]; const api = papi();
   await go({ config: pconf(), store: mockStore(q), fetchImpl: api.f, env: { ...env, QUEUE_ONLY: '1', BACKFILL_MONTHS: '3' } });
   assert.deepEqual([...new Set(api.calls.map((c) => c.url.searchParams.get('month')))], ['2026-12']);
+});
+const fromOct = (o = {}) => back('0', { ...o, env: { BACKFILL_FROM: '2026-10-01', ...(o.env || {}) } });
+test('過去データ取得（10/1から）：開始日は月の1日だけ。10/1より前・先の日付・日付でない値は止める。年をまたいでも10月から読む', () => {
+  assert.deepEqual([monthsFrom('', '2026-12-30'), monthsFrom(undefined, '2026-12-30')], [[], []]);
+  assert.deepEqual(monthsFrom('2026-10-01', '2026-12-30'), ['2026-10', '2026-11', '2026-12']);
+  assert.deepEqual(monthsFrom('2026-10-01', '2027-01-05'), ['2026-10', '2026-11', '2026-12', '2027-01']);
+  for (const x of ['2026-09-01', '2026-10-15', '2027-02-01', '10/1', 'しない']) assert.throws(() => monthsFrom(x, '2026-12-30'), kind('config'));
+  assert.throws(() => monthsFrom('2026-10-01', '2027-04-01'), kind('config'));
+});
+test('過去データ取得（10/1から）：登録中の全員に10月からの週が入り、管理終了の人は読まない。同じ週は二重にならず、2回目は書き込まない', async () => {
+  const s = state(); s.master.added.a3 = { id: 'a3', name: '架空 三郎' }; s.master.added.a9 = { id: 'a9', name: '見本 次郎' }; s.master.ended = { ...s.master.ended, a9: { end: '2026-12-10' } };
+  const db = mockStore(s), r = await fromOct({ store: db, env: { MV_NIPPO_QUIET_LOGS: '1' } }), M = db.doc.master, t = r.lines.join('\n');
+  assert.deepEqual(r.months, ['2026-10', '2026-11', '2026-12']);
+  for (const id of ['a1', 'a2']) {
+    const w = Object.keys(M.metrics).filter((k) => k.startsWith(`${id}|`)).map((k) => k.slice(3)).sort();
+    assert.deepEqual([w[0], w.length, new Set(w).size, w.every((x) => weekStart(x) === x)], ['2026-10-04', 11, 11, true]);
+    assert.deepEqual(Object.keys(M.mv).filter((k) => k.startsWith(`${id}|`)).sort(), ['2026-10', '2026-11', '2026-12'].map((m) => `${id}|${m}`));
+  }
+  assert.ok(!Object.keys({ ...M.metrics, ...M.mv }).some((k) => k.startsWith('a9|') || k.startsWith('a3|')));
+  assert.match(t, /過去分の対象：登録中の全員3名（管理終了の\d+名は除く）／紐付け済み2名／紐付けできない人1名/);
+  for (const x of ['見本', '太郎', '花子', '次郎', '架空', '三郎', 'a1', 'a3', 'p1']) assert.ok(!t.includes(x), x);
+  const before = JSON.stringify(db.doc); await fromOct({ store: db }); assert.equal(db.writes, 1); assert.equal(JSON.stringify(db.doc), before);
+});
+test('過去データ取得（10/1から）：入っている週の値・目標・月の明細は変えず、空の週と空の項目だけを埋める', async () => {
+  const s = state(), e = { at: '2026-12-01T07:00', asOf: '2026-11-30', days: [[1, 1]], sum: { wins: 1 } };
+  s.master.metrics = { 'a1|2026-11-15': { wins: 6, cum: 8 }, 'a1|2026-11-08': { wins: 4, prod: 0.44, worked: 9 } };
+  s.master.mvSync = { metrics: { 'a1|2026-11-15': { wins: 6, cum: 8 }, 'a1|2026-11-08': { wins: 4, prod: 0.44, worked: 9 } }, targets: { 'a1|2026-11': 12 } };
+  s.master.targets = { 'a1|2026-11': 12 }; s.master.mv = { 'a1|2026-11': e, 'a1|2026-10': { ...e, asOf: '2026-10-20' } };
+  const db = mockStore(s); await fromOct({ store: db }); const M = db.doc.master, x = M.metrics['a1|2026-11-15'], y = M.metrics['a1|2026-11-08'];
+  assert.deepEqual([x.wins, x.cum, x.worked, x.wkWorked], [6, 8, 15, 5]); assert.deepEqual([y.wins, y.prod, y.worked], [4, 0.44, 9]);
+  assert.deepEqual([M.targets['a1|2026-11'], M.targets['a1|2026-10']], [12, 8]);
+  assert.deepEqual(M.mv['a1|2026-11'], e); assert.equal(M.mv['a1|2026-10'].asOf, '2026-10-31'); // 途中までの月は月末まで入れ直す
+  assert.equal(M.metrics['a1|2026-10-11'].wins, 1); assert.deepEqual(db.doc.com, state().com);
+});
+test('過去データ取得（10/1から）：DRY_RUN では書き込まず、即時取得では読まない。手動実行の入力から渡る', async () => {
+  const db = mockStore(), r = await fromOct({ store: db, env: { DRY_RUN: '1' } }); assert.equal(db.writes, 0); assert.ok(r.lines.some((l) => l.startsWith('過去分 2026-10：対象者2名／更新予定2名')));
+  const q = state(); q.master.mvQueue = [{ tid: 'a1', at: 'x' }]; assert.deepEqual((await fromOct({ store: mockStore(q), env: { QUEUE_ONLY: '1' } })).months, ['2026-12']);
+  const y = await readFile(new URL('../../../.github/workflows/mv-nippo-sync.yml', import.meta.url), 'utf8');
+  assert.match(y, /workflow_dispatch:[\s\S]*backfill_from:[\s\S]*options: \['しない', '2026-10-01'\]\n\s+default: 'しない'/);
+  assert.ok(y.includes("BACKFILL_FROM: ${{ inputs.backfill_from != 'しない' && inputs.backfill_from || '' }}"));
 });
 test('取得時刻：同じ日の2回目で数値が変わった人も変わらない人も、同じ最新の時刻にそろう。取得できなかった人は前のまま', async () => {
   const db = mockStore(); await go({ store: db, now: new Date('2026-12-17T08:14:00Z') });
