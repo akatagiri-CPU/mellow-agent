@@ -2244,7 +2244,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const mem = by(''), all = mem.concat(by('lead')), tot = sum(all), share = tot ? sum(mem) / tot : null, c = new Map(mem.map((x, i) => [x, 'c' + (i % 3)])), cls = (x) => c.get(x) || 'l';
     const li = all.map((x) => `<li class="${cls(x)}"><i></i>${esc(x.name)} ${x.wins}件 <b>${orgPct(x.wins, tot)}</b></li>`).concat(by('edu').map((x) => `<li class="e"><i></i>${esc(x.name)} ${x.wins}件 参考</li>`)), MAX = 8;
     if (!li.length) return { html: '', share };
-    return { share, html: `<div class="obr">${tot ? `<div class="obw"><div class="obs" role="img" aria-label="獲得の内訳">${all.map((x) => `<i class="${cls(x)}" style="flex-grow:${x.wins}" title="${esc(x.name)} ${x.wins}件 ${orgPct(x.wins, tot)}"></i>`).join('')}</div><span class="obm${share > 0.5 ? ' g' : ''}">メンバー比率 <b>${(share * 100).toFixed(2)}%</b></span></div>` : ''}<ul class="obl">${li.slice(0, MAX).join('')}</ul>${li.length > MAX ? `<details class="obd"><summary>ほか${li.length - MAX}名</summary><ul class="obl">${li.slice(MAX).join('')}</ul></details>` : ''}</div>` };
+    return { share, html: `<div class="obr">${tot ? `<div class="obw"><div class="obs" role="img" aria-label="獲得の内訳 ${esc(all.map((x) => `${x.name} ${x.wins}件`).join('、'))}">${all.map((x) => `<i class="${cls(x)}" style="flex-grow:${x.wins}" data-tip="${esc(x.name)} ${x.wins}件 ${orgPct(x.wins, tot)}"><span>${esc(x.name)} ${x.wins}件</span></i>`).join('')}</div><span class="obm${share > 0.5 ? ' g' : ''}">メンバー比率 <b>${(share * 100).toFixed(2)}%</b></span></div>` : ''}<ul class="obl">${li.slice(0, MAX).join('')}</ul>${li.length > MAX ? `<details class="obd"><summary>ほか${li.length - MAX}名</summary><ul class="obl">${li.slice(MAX).join('')}</ul></details>` : ''}</div>` };
   }
   /** 達成率：計画に対する実績の割合。計画が未入力か0のときは出さない */
   const orgPg = (a, b) => (num(a) && num(b) && b > 0 ? `<b class="${a >= b ? 'grn' : ''}">${orgPct(a, b)}</b><i class="opb" aria-hidden="true"><i style="width:${Math.min(100, (a / b) * 100).toFixed(1)}%"></i></i>` : '-');
@@ -2306,6 +2306,12 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const d = /^\d{4}-\d{2}-\d{2}$/.test(p.due || '') ? mdw(p.due) + 'まで' : p.due ? esc(p.due) : '';
     return `<span class="tpl" title="${esc(ps.map(lineOf).join('\n'))}"><span class="tpw">${esc(lineOf(p))}</span>${d ? `<b>${d}</b>` : '<b class="red">期限 未入力</b>'}${ps.length > 1 ? `<small class="mut">ほか${ps.length - 1}件</small>` : ''}</span>`;
   }
+  /** 選んでいる週の前の週のアクションプランのうち、判定が×のものを内容のまま出す。無い人と、まだ判定していないものは何も出さない */
+  function teamMiss(x) {
+    const ps = x.role || endOf(x.t.id) ? [] : promsOf(x.t.id, add(S.ui.week, -7)).filter((p) => !blankV(p.what) && resOf(p) && isX(resOf(p).v)).map((p) => p.what.trim());
+    if (!ps.length) return '<span class="tms"></span>';
+    return `<span class="tms red${ps.length > 1 ? ' many' : ''}" title="${esc(ps.join('\n'))}">${ps.slice(0, 2).map((v, i) => `<span><i>${esc(v)}</i>${i && ps.length > 2 ? `<small>ほか${ps.length - 2}件</small>` : ''}</span>`).join('')}</span>`;
+  }
   /** リーダーを選んだときの画面：本人の目標と実績、チームの合計と内訳、メンバーごとの達成状況 */
   function viewTeam(t, box) {
     const mo = orgMo(), n = box || orgNode(orgOf().mem[t.id]), g = orgSum(n, mo), role = t ? orgRole(t.id) : '', me = (t && g.ps.find((x) => x.t.id === t.id)) || {}, rest = g.ps.filter((x) => !t || x.t.id !== t.id);
@@ -2313,7 +2319,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     return `<section class="box page" id="teamp"><header class="ph2 oph2"><h1>${esc(t ? t.name : n.name)}</h1>${t ? ldTag(role) : ''}${orgMoSw()}${orgNote()}</header><div class="pad">
 ${t ? `<div class="tkv">${kv('目標', role === 'edu' ? '-' : orgN(me.tg, '件'))}${kv('実績', orgN(me.wins, '件'))}</div>` : ''}
 <section class="tgr${g.ideal ? ' ideal' : ''}"><h2>${esc(orgPath(n))}<span>${orgCnt(g)}</span></h2>${orgKv(g)}${orgBar0(g, 1)}</section>
-${rest.length ? `<div class="opr otm oth" aria-hidden="true"><span>名前</span><span>実績 / 目標</span><span>達成率</span><span>着地見込み</span><span>今週のアクションプラン</span></div><ul class="tml">${rest.map((x) => { const edu = x.role === 'edu'; return `<li><a class="opr otm" href="${hp(x.t.id, 'now')}" data-tid="${x.t.id}"><span class="opn"><b>${esc(x.name)}</b>${x.role ? ldTag(x.role) : lblTag(x.t)}</span>${orgCell('実績 / 目標', `${num(x.wins) ? x.wins : '-'} / ${edu ? '-' : orgN(x.tg, '件')}`)}${orgCell('達成率', edu ? '-' : orgPg(x.wins, x.tg))}${orgCell('着地見込み', edu ? '-' : orgFcV(x.fc, x.tg))}${teamPlan(x)}</a></li>`; }).join('')}</ul>` : '<p class="empty-note">まだメンバーがいません。</p>'}</div></section>`;
+${rest.length ? `<div class="opr otm oth" aria-hidden="true"><span>名前</span><span>実績 / 目標</span><span>達成率</span><span>着地見込み</span><span>今週のアクションプラン</span><span>先週の未達</span></div><ul class="tml">${rest.map((x) => { const edu = x.role === 'edu'; return `<li><a class="opr otm" href="${hp(x.t.id, 'now')}" data-tid="${x.t.id}"><span class="opn"><b>${esc(x.name)}</b>${x.role ? ldTag(x.role) : lblTag(x.t)}</span>${orgCell('実績 / 目標', `${num(x.wins) ? x.wins : '-'} / ${edu ? '-' : orgN(x.tg, '件')}`)}${orgCell('達成率', edu ? '-' : orgPg(x.wins, x.tg))}${orgCell('着地見込み', edu ? '-' : orgFcV(x.fc, x.tg))}${teamPlan(x)}${teamMiss(x)}</a></li>`; }).join('')}</ul>` : '<p class="empty-note">まだメンバーがいません。</p>'}</div></section>`;
   }
   /** 小さな入力の画面。save がメッセージを返したら、その内容を出して閉じない */
   function orgForm(title, body, ok, onSave) {

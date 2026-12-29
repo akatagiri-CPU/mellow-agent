@@ -3322,7 +3322,7 @@ async function orgTree(b, width) {
   await per('見本 太郎').locator('[data-l="個人目標"] input').fill('12'); await H.blur(); await H.w(200); s = await st();
   ok('リーダー本人にも個人目標を入れられ、「月間目標と基準」と同じ場所に、手で入れた印つきで残る', s.master.targets[`${nid}|2026-12`] === 12 && s.master.targetManual[`${nid}|2026-12`] === true);
   // リーダー：面談・週報の対象から外れ、選ぶとチーム一覧が開く。記録は消えない
-  const lst = () => pg.evaluate(() => [...document.querySelectorAll('.psel optgroup:not([label^="リーダー"]) option')].map((o) => o.textContent).join()), sg = (n) => nd(n).locator('.obs i').evaluateAll((e) => e.map((x) => [x.className, parseInt(x.title.match(/ (\d+)件/)[1], 10)].join(':')).join()), pick = async (n, v) => { await per(n).locator('[data-a="orgPer"]').click(); await pg.selectOption('.ogf [name="role"]', v); await sub(); }, pc = (a, z) => (a / z * 100).toFixed(2) + '%', AG = () => nd('Aグループ'), ideal = () => AG().evaluate((e) => e.parentNode.classList.contains('ideal')), red = (l) => l.evaluate((e) => { const x = e.querySelector('.red'); return x ? getComputedStyle(x).borderTopWidth === '0px' && getComputedStyle(x).color : ''; });
+  const lst = () => pg.evaluate(() => [...document.querySelectorAll('.psel optgroup:not([label^="リーダー"]) option')].map((o) => o.textContent).join()), sg = (n) => nd(n).locator('.obs i').evaluateAll((e) => e.map((x) => [x.className, parseInt(x.dataset.tip.match(/ (\d+)件/)[1], 10)].join(':')).join()), pick = async (n, v) => { await per(n).locator('[data-a="orgPer"]').click(); await pg.selectOption('.ogf [name="role"]', v); await sub(); }, pc = (a, z) => (a / z * 100).toFixed(2) + '%', AG = () => nd('Aグループ'), ideal = () => AG().evaluate((e) => e.parentNode.classList.contains('ideal')), red = (l) => l.evaluate((e) => { const x = e.querySelector('.red'); return x ? getComputedStyle(x).borderTopWidth === '0px' && getComputedStyle(x).color : ''; });
   const l0 = await lst(), r0 = JSON.stringify((await st()).wk); await pick('藤井 蓮', 'lead'); const l1 = await lst(), rw = per('藤井 蓮');
   ok('リーダーには赤の「リーダー」が付き、面談する人の一覧から外れて「リーダー」にまとまる', (await rw.locator('.tag.ldr').innerText()) === 'リーダー' && await rw.locator('.tag.ldr').evaluate((e) => { const [r, g, b2] = getComputedStyle(e).color.match(/\d+/g).map(Number); return r > g + 60 && r > b2 + 60; }) && (await rw.locator('[data-l="個人目標"] input').count()) === 1 && l0.includes('藤井') && !l1.includes('藤井') && l1.includes('白石') && (await pg.locator('.plist .pp[data-tid="t21"]').count()) === 0 && (await pg.locator('.plist .ldp').allInnerTexts()).join().includes('藤井 蓮'));
   ok('内訳の棒は、メンバーが左、リーダーが右の別の色。メンバー比率を出す', (await sg('Aグループ')) === `c0:${n2},l:${n1}` && (await AG().locator('.obm b').innerText()) === pc(n2, n1 + n2) && (await AG().locator('.obl').innerText()).replace(/\s+/g, '').includes(`白石悠${n2}件${pc(n2, n1 + n2)}`) && (await nd('見本本社').locator('.obm b').innerText()) === pc(n2 + n3, n1 + n2 + n3) && await pg.evaluate(() => { const c = (q) => getComputedStyle(document.querySelector(q)).backgroundColor; return c('.obs i:not(.l)') !== c('.obs i.l'); }));
@@ -3436,6 +3436,60 @@ async function orgView(b, width) {
   await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '&role=leader&name=' + encodeURIComponent('河村') + '#board'); await H.w(600);
   ok('管理者でない人もチーム一覧を見られる', (await pg.locator('#boardp .bdc').count()) === 3 && (await pg.locator('.bdnav a').count()) === 1 && await H.noHScroll());
   await H.ctx.close();
+}
+
+/* 獲得の内訳の棒：区間の中の氏名と件数、狭い区間の省略、吹き出し、区切りの白い線 */
+async function barNames(b, width) {
+  const touch = width < 500, ctx = await b.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP', hasTouch: touch, isMobile: touch }), pg = await ctx.newPage(), ok = okf(`内訳の棒${width}`), er = []; pg.on('pageerror', (e) => er.push(e.message));
+  await pg.goto(BASE + '#org'); await pg.waitForTimeout(600);
+  await pg.evaluate(() => {
+    const M = window.MV.app.state().master, D = window.MV.DataSource, P = D.trainees().filter((t) => D.mv(t.id, '2026-12')).map((t) => t.id), N = {}, a = (id, kind, parent, name, ord) => { N[id] = { id, kind, parent, name, ord, m: { '2026-12': { plan: 30 } } }; };
+    a('h', 'hq', '', '見本本社', 1); a('d1', 'dept', 'h', '見本1課', 1); a('g1', 'group', 'd1', 'Aグループ', 1); a('g2', 'group', 'd1', 'Bグループ', 2);
+    const mem = {}; P.slice(0, 3).forEach((id) => { mem[id] = 'g1'; }); P.slice(3).forEach((id) => { mem[id] = 'g2'; }); N.g1.lead = P[0]; M.org = { nodes: N, mem, edu: {} }; D.useLocal(M); location.hash = '#board';
+  }); await pg.waitForTimeout(300);
+  // 見えている文字は区間の中に丸ごと収まり、入りきらない文字は1文字も見えない
+  const look = () => pg.evaluate(() => [...document.querySelectorAll('.obs')].map((o) => { const O = o.getBoundingClientRect(), xs = [...o.children].map((i) => { const r = i.getBoundingClientRect(), s = i.querySelector('span'), g = document.createRange(); g.selectNodeContents(s); const t = g.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, tw: t.width, see: t.top < r.bottom - 1, fit: t.left >= r.left && t.right <= r.right && t.top >= r.top - 1, text: s.textContent, tip: i.dataset.tip, bg: getComputedStyle(i).backgroundColor, c: getComputedStyle(i).color, lead: i.classList.contains('l') }; }); return { xs, bg: getComputedStyle(o).backgroundColor, in: xs.every((x) => x.r <= O.right + 0.5) }; }));
+  const good = (bs) => bs.length > 0 && bs.every((o) => o.in && o.xs.every((x) => (x.see ? x.fit : x.w < x.tw + 12) && /^.+ \d+件$/.test(x.text) && x.tip.startsWith(x.text + ' ') && /\d+\.\d\d%$/.test(x.tip)));
+  const line = (bs) => bs.every((o) => o.bg === 'rgb(255, 255, 255)' && o.xs.every((x, i) => !i || (x.l - o.xs[i - 1].r >= 1 && x.l - o.xs[i - 1].r <= 3 && x.bg !== o.xs[i - 1].bg || (x.lead && o.xs[i - 1].lead))));
+  const b0 = await look(), all = b0.flatMap((o) => o.xs);
+  ok(`区間の中に「氏名 件数」が出て、入りきらない区間には出ない（表示${all.filter((x) => x.see).length}、省略${all.filter((x) => !x.see).length}）`, good(b0) && (touch || all.some((x) => x.see)) && all.some((x) => !x.see));
+  ok('隣り合う区間の間に細い白い線があり、色も違う。リーダーは別の色に白い文字、メンバーは濃い文字', line(b0) && all.filter((x) => x.lead).every((x) => x.bg === 'rgb(100, 116, 139)' && x.c === 'rgb(255, 255, 255)') && all.filter((x) => !x.lead).every((x) => x.c !== 'rgb(255, 255, 255)'));
+  const tip = pg.locator('#kptip'), on = async (l) => { if (touch) await l.tap(); else await l.hover(); await pg.waitForTimeout(80); }, T = [];
+  const segs = pg.locator('.bdc[data-node="d1"] .obs i'); for (let i = 0; i < await segs.count(); i++) { await on(segs.nth(i)); T.push((await tip.innerText()) === (await segs.nth(i).getAttribute('data-tip')) && await tip.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })); }
+  ok(`${touch ? 'タップ' : 'マウスを乗せる'}と「氏名 件数 割合」が画面の中に出る。省略した区間でも出て、課の箱は開かない`, T.length >= 4 && T.every(Boolean) && (await pg.locator('.bds').count()) === 0);
+  if (touch) { await segs.last().tap(); ok('もう一度タップすると消える', (await tip.count()) === 0); } else { await pg.locator('h1').first().hover(); ok('マウスを外すと消える', (await tip.count()) === 0); }
+  await pg.locator('.bdc[data-node="d1"] .bdh b').click(); await pg.waitForTimeout(150); const g = pg.locator('.bdc[data-node="g1"]'); const opened = await g.count(); if (touch) { await g.locator('.obs i').first().tap(); await pg.waitForTimeout(150); }
+  ok('箱のほかの場所を押すと、これまでどおり開く', opened === 1 && (await pg.locator('#boardp').count()) === 1);
+  await g.locator('.bdh b').click(); await pg.waitForTimeout(250); const t1 = await look(); await on(pg.locator('#teamp .obs i').first());
+  ok('リーダーの画面の棒でも、氏名と件数、吹き出し、白い線が出る', (await pg.locator('#teamp').count()) === 1 && good(t1) && line(t1) && t1[0].xs.some((x) => x.see) && (await tip.innerText()) === t1[0].xs[0].tip);
+  await pg.evaluate(() => { location.hash = '#org'; }); await pg.waitForTimeout(250); const o1 = await look(); ok('組織と計画の棒も同じ見え方になる', good(o1) && line(o1));
+  // 区間を狭めても文字がはみ出さない
+  await pg.evaluate(() => { document.querySelector('.obs').style.cssText = 'flex:none;width:120px'; }); const n1 = await look(); ok('棒が狭くなっても、文字は隠れるだけではみ出さない', good(n1) && n1[0].xs.every((x) => !x.see || x.fit));
+  ok('横スクロールと画面のエラーがなく、禁止記号もない', (await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) && !er.length && !(await pg.evaluate(BADSCAN)));
+  await ctx.close();
+}
+
+/* リーダーの画面の「先週の未達」：前の週の×だけを内容のまま赤字で、無い人と判定前は空欄 */
+async function teamMissed(b, width) {
+  const H = await open(b, width, `先週の未達${width}`), { pg, ok } = H; await H.reset();
+  await pg.evaluate(() => {
+    const S = window.MV.app.state(), M = S.master, D = window.MV.DataSource, P = D.trainees().filter((t) => D.mv(t.id, '2026-12')).map((t) => t.id), L = '見本の長い行動'.repeat(12); S.ui.week = '2026-12-13';
+    M.org = { nodes: { h: { id: 'h', kind: 'hq', parent: '', name: '見本本社', ord: 1, m: { '2026-12': { plan: 30 } } }, g: { id: 'g', kind: 'dept', parent: 'h', name: '見本1課', ord: 1, lead: P[0], m: { '2026-12': { plan: 30 } } } }, mem: {}, edu: {} }; P.slice(0, 6).forEach((id) => { M.org.mem[id] = 'g'; }); window.TP = P;
+    Object.keys(S.prom).filter((k) => P.includes(S.prom[k].tid)).forEach((k) => { delete S.prom[k]; delete S.pres[k]; });
+    let n = 0; const a = (i, wk, what, v) => { const id = 'tm' + (++n); S.prom[id] = { id, tid: P[i], wk, what, who: 'self', due: '2026-12-10' }; if (v) S.pres[id] = { v }; };
+    a(1, '2026-12-06', '見本の<b>行動</b>を5回行う', 'no'); a(1, '2026-12-06', '見本の達成した行動', 'done'); a(1, '2026-12-13', '見本の今週の行動', 'no'); a(1, '2026-11-29', '見本の先々週の行動', 'no');
+    a(2, '2026-12-06', '見本の判定前の行動'); a(3, '2026-12-06', '見本の未達1', 'no'); a(3, '2026-12-06', L, 'partial'); a(3, '2026-12-06', '見本の未達3', 'no'); a(4, '2026-12-06', L, 'no'); D.useLocal(M);
+  });
+  await H.go('#board'); await pg.click('.bdc[data-node="g"]'); await H.w(250);
+  const r = await pg.evaluate(() => { const row = (i) => document.querySelector(`#teamp a.otm[data-tid="${window.TP[i]}"]`), m = (i) => row(i).querySelector('.tms'), R = (e) => e.getBoundingClientRect(), one = m(1), cs = getComputedStyle(one), lines = (i) => Math.round(R(m(i)).height / parseFloat(getComputedStyle(m(i)).lineHeight)); return { t: [1, 2, 3, 4, 5].map((i) => m(i).textContent), col: cs.color, red: getComputedStyle(document.querySelector('#teamp .tpl.red')).color, bd: cs.borderTopWidth, bg: cs.backgroundColor, ln: [1, 3, 4].map(lines), e: m(2).children.length, over: [...document.querySelectorAll('#teamp .tms, #teamp .tms *')].some((e) => R(e).right > R(e.closest('a')).right + 1), side: R(one).left >= R(row(1).querySelector('.tpl')).right - 1, below: R(one).top >= R(row(1).querySelector('.tpl')).bottom - 1, head: [...document.querySelectorAll('.oth > span')].map((x) => x.textContent).slice(-2).join(), al: Math.abs(R(document.querySelector('.oth > span:last-child')).left - R(one).left) < 2, lab: getComputedStyle(one, '::before').content, tip: m(3).title.split('\n').length }; });
+  ok('先週の判定が×のものだけを、内容のまま出す。達成・今週・先々週のものは出さない', r.t[0] === '見本の<b>行動</b>を5回行う');
+  ok('判定前だけの人と、アクションプランの無い人は空欄', r.t[1] === '' && r.e === 0 && r.t[4] === '');
+  ok('未達が3件以上なら2件と残りの件数を出し、全件は吹き出しで読める', r.t[2].startsWith('見本の未達1見本の長い行動') && r.t[2].endsWith('ほか1件') && r.tip === 3);
+  ok('枠なしの赤字で、長い内容も2行までに収まり、はみ出さない', r.col === r.red && r.bd === '0px' && r.bg === 'rgba(0, 0, 0, 0)' && r.ln.join() === '1,2,2' && !r.over);
+  ok(mobileW(width) ? 'スマホでは今週のアクションプランの下に「先週の未達」と付けて出す' : '「今週のアクションプラン」の隣に「先週の未達」の列が並ぶ', mobileW(width) ? r.below && r.lab.includes('先週の未達') : r.side && r.al && r.head === '今週のアクションプラン,先週の未達');
+  await pg.evaluate(() => { window.MV.app.state().ui.week = '2026-12-06'; }); await H.go('#org'); await H.go('#board'); await pg.click('.bdc[data-node="g"]'); await H.w(200);
+  ok('週を切り替えると、その前の週の未達に変わる', (await pg.locator('#teamp .tms').allTextContents()).filter(Boolean).join() === '見本の先々週の行動');
+  ok('横スクロールと禁止記号がない', await H.noHScroll() && !(await pg.evaluate(BADSCAN))); await H.ctx.close();
 }
 
 /* 実績の8枠：同じ大きさ、率の説明の吹き出し（PCはマウスとTab、スマホはタップ）。説明の式どおりに割ると、枠の率と同じになる */
@@ -3836,6 +3890,8 @@ async function noAdmin(b, width) {
   for (const w of [1280, 390]) await weekWipe(b, w);
   for (const w of [1440, 1280, 390]) await kpTips(b, w);
   for (const w of [1440, 1280, 390]) await orgView(b, w);
+  for (const w of [1440, 390]) await barNames(b, w);
+  for (const w of [1440, 1280, 390]) await teamMissed(b, w);
   for (const w of [1280, 390]) await nameEdit(b, w);
   for (const w of [1280, 390]) await scope(b, w);
   for (const w of [1280, 390]) await ownFirst(b, w);

@@ -137,11 +137,11 @@
       '内の率＝宅内契約÷宅内商談\n外の率＝宅外契約÷宅外商談',
     ];
   };
-  /** 枠の説明の吹き出し。PCはマウスを乗せたときとTabで選んだとき、スマホはタップで出す */
+  /** 実績の枠の説明と、獲得の内訳の棒の「氏名 件数 割合」を出す吹き出し。PCはマウスを乗せたときとTabで選んだとき、スマホはタップで出す */
   (function kpTip() {
     if (typeof document === 'undefined') return; // 計算だけを使う試験では画面が無い
     let cur = null, touch = false;
-    const of = (e) => (e.target && e.target.closest ? e.target.closest('.kp[data-tip]') : null);
+    const of = (e) => (e.target && e.target.closest ? e.target.closest('.kp[data-tip], .obs [data-tip]') : null);
     const hide = () => { if (!cur) return; cur.removeAttribute('aria-describedby'); cur = null; const p = document.getElementById('kptip'); if (p) p.remove(); };
     const show = (k) => {
       if (k === cur) return; hide(); cur = k;
@@ -152,7 +152,9 @@
     };
     document.addEventListener('pointerdown', (e) => { touch = e.pointerType !== 'mouse'; }, true);
     document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return; const k = of(e); if (k) show(k); else hide(); });
-    document.addEventListener('click', (e) => { if (!touch) return; const k = of(e); if (k && k !== cur) show(k); else hide(); });
+    // 箱の中の棒をタップしたときは、画面を移らずに吹き出しだけを出す
+    document.addEventListener('click', (e) => { const k = touch && of(e); if (!k || !k.closest('.obs') || !k.closest('a, button')) return; e.preventDefault(); e.stopPropagation(); if (k !== cur) show(k); else hide(); }, true);
+    document.addEventListener('click', (e) => { if (!touch) { setTimeout(() => { if (cur && !cur.isConnected) hide(); }, 0); return; } const k = of(e); if (k && k !== cur) show(k); else hide(); });
     document.addEventListener('focusin', (e) => { const k = of(e); if (k && k.matches(':focus-visible') && !touch) show(k); });
     document.addEventListener('focusout', (e) => { if (of(e) && !touch) hide(); });
     document.addEventListener('keydown', (e) => { touch = false; if (e.key === 'Escape') hide(); });
