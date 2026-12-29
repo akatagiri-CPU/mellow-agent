@@ -741,8 +741,8 @@ async function comments(b, width) {
   await H.reset();
   await H.person('土屋 莉子');
   const cm = pg.locator('.cm');
-  ok('右横の見出しは「メモ」（面談中のメモ（自由記載））', (await cm.locator('h3').innerText()).replace(/\s+/g, '') === 'メモ面談中のメモ（自由記載）');
-  ok('入力欄の案内は、だれでも書ける言葉', (await cm.locator('textarea').getAttribute('placeholder')) === '面談中の気づきや、次の面談で話したいことを書く（Enterで改行、Ctrl+Enterで書き込む）');
+  ok('右横の見出しは「メモ」（面談中のメモ（自由記載））', (await cm.locator('h3').innerText()).replace(/\s+/g, '') === (mobM(pg) ? 'メモ週報のメモ（自由記載）' : 'メモ面談中のメモ（自由記載）'));
+  ok('入力欄の案内は、だれでも書ける言葉', (await cm.locator('textarea').getAttribute('placeholder')) === (mobM(pg) ? '気づきや、次の週報で話したいこと' : '面談中の気づきや、次の面談で話したいこと') + 'を書く（Enterで改行、Ctrl+Enterで書き込む）');
   ok('書き手の切り替えも「○○として書き込み」も無く、入力欄と同じ幅の「書き込む」だけが1行で出る', (await cm.locator('.byseg').count()) === 0 && !(await cm.innerText()).includes('として書き込み') && (await cm.locator('.cwb').innerText()).trim() === '書き込む' && await cm.evaluate((e) => { const r = (q) => e.querySelector(q).getBoundingClientRect(), b = r('.cwb .btn'), t = r('textarea'); return Math.abs(b.width - t.width) < 2 && Math.abs(b.left - t.left) < 2 && b.height <= 46; }));
   ok('メモ欄の見出し・案内に、役職や氏名を出さない', !/管理者|片桐|リーダー/.test(await cm.evaluate((e) => [e.querySelector('.cmh').textContent, e.querySelector('.cw').textContent, e.querySelector('textarea').placeholder].join())));
   ok('新人本人の書き込みはない', !(await cm.innerText()).includes('土屋 莉子') && !(await has('コメント')));
@@ -1176,7 +1176,7 @@ async function t24(b, width) {
   ok('週の見出しは「12/13(日) の週」', (await pg.locator('.wsw b').innerText()) === '12/13(日) の週');
   ok('入社日は「2026/11/2(月)」のように曜日つき', new RegExp('入社 \\d{4}/\\d{1,2}/\\d{1,2}\\(' + WD.slice(1, -1).split('').join('|').replace(/^/, '(?:').replace(/$/, ')') + '\\)').test(await pg.locator('.bt2 .meta').innerText()));
   ok('メモの日時は「12/16(水) 18:40」の形', /^\d{1,2}\/\d{1,2}\([日月火水木金土]\) \d{2}:\d{2}$/.test(await pg.locator('.cm .ci .cn .mut').first().innerText()));
-  ok('面談日は木曜の「12/17(木)」の形', (await pg.locator('.wsw .wmtg').textContent()) === '面談日 12/17(木)');
+  ok('面談日は木曜の「12/17(木)」の形', (await pg.locator('.wsw .wmtg').textContent()) === `${mobM(pg) ? '実施日' : '面談日'} 12/17(木)`);
   // 左のカード
   if (!mobile) {
     const cards = await pg.locator('.plist .pp').evaluateAll((as) => as.map((a) => { const t = (q) => (a.querySelector(q) || {}).textContent || ''; return { id: a.dataset.tid, lbl: t('.lbl'), dot: !!a.querySelector('.pl1 .dot'), l2: a.querySelector('.pl2').innerText.replace(/\s+/g, ' ').trim(), h: a.getBoundingClientRect().height, gp: getComputedStyle(a.querySelector('.gp')).whiteSpace, gph: a.querySelector('.gp').getBoundingClientRect().height }; }));
@@ -1366,9 +1366,9 @@ async function t25(b, width) {
 
   // 1) 面談日は毎週木曜：上の週の切り替え・左のカード
   if (!mobile) {
-    ok('上の週の切り替えに「面談日 12/17(木)」が出る（週の見出しはそのまま）', (await txt('.appbar .wmtg')) === '面談日 12/17(木)' && (await txt('.wsw b')) === '12/13(日) の週');
+    ok('上の週の切り替えに「面談日 12/17(木)」が出る（週の見出しはそのまま）', (await txt('.appbar .wmtg')) === `${mobM(pg) ? '実施日' : '面談日'} 12/17(木)` && (await txt('.wsw b')) === '12/13(日) の週');
     await pg.locator('[data-a="week"][data-d="-1"]').first().click(); await wt(300);
-    ok(`前の週に切り替えると面談日は12/10(木)（${await txt('.appbar .wmtg')}）`, (await txt('.appbar .wmtg')) === '面談日 12/10(木)');
+    ok(`前の週に切り替えると面談日は12/10(木)（${await txt('.appbar .wmtg')}）`, (await txt('.appbar .wmtg')) === `${mobM(pg) ? '実施日' : '面談日'} 12/10(木)`);
     await pg.locator('[data-a="week"][data-d="1"]').first().click(); await wt(300);
   }
   ok('面談日・期限に土曜が出ていない', !(await pg.evaluate(() => [...document.querySelectorAll('.wmtg, .pp')].some((e) => (e.textContent + e.title).includes('(土)')))));
@@ -1538,7 +1538,7 @@ async function shareNote(b, width) {
   ok('以前の見出し（片桐の指摘・課題の捉え方のズレ・抜けている視点・本質）は画面に出ない', await pg.evaluate(() => !['片桐の指摘', '課題の捉え方のズレ', '抜けている視点・本質'].some((x) => document.body.innerHTML.includes(x))));
   ok('以前の見出しはソースにも残っていない', ['index.html', 'js/app.js', 'js/seed.js', 'README.md'].every((f) => !['片桐の指摘', '課題の捉え方のズレ', '抜けている視点・本質'].some((x) => require('fs').readFileSync(require('path').join(__dirname, '..', f), 'utf8').includes(x))));
   const pt = await pg.locator('#promsec').innerText(), html = await pg.locator('#app').innerHTML();
-  ok('アクションプランは書き方の例を出さず、入力の案内だけにする', (await pg.locator('#promsec .pex').count()) === 0 && !pt.includes('書き方の例') && (await ph('#promsec .pt:not(.pf2)')) === (mobM(pg) ? '次の面談までにやる行動を書く' : '翌週までにやる行動と達成条件（何をどうすれば○か）を具体的に書く') && (await pg.locator('#promsec [data-a="addProm"]').evaluate((e) => getComputedStyle(e.querySelector('.pls'), '::before').content + e.textContent)) === '"＋"追加' && !/最初の質問3つ|商談率17%/.test(html));
+  ok('アクションプランは書き方の例を出さず、入力の案内だけにする', (await pg.locator('#promsec .pex').count()) === 0 && !pt.includes('書き方の例') && (await ph('#promsec .pt:not(.pf2)')) === (mobM(pg) ? '次の週報までにやる行動を書く' : '翌週までにやる行動と達成条件（何をどうすれば○か）を具体的に書く') && (await pg.locator('#promsec [data-a="addProm"]').evaluate((e) => getComputedStyle(e.querySelector('.pls'), '::before').content + e.textContent)) === '"＋"追加' && !/最初の質問3つ|商談率17%/.test(html));
   ok('「今週の約束」「先週の約束」は画面に残らず、翌週・先週のアクションプランにそろう', !/[今先]週の約束/.test(html) && (await pg.locator('#lastsec h3').innerText()).startsWith('先週のアクションプラン') && (await pg.locator('#promsec h3').innerText()).startsWith(mobM(pg) ? '次のアクションプラン' : '翌週のアクションプラン'));
   // 以前の記録（担当が片桐、期限あり）は壊さない
   await H.w(900);
@@ -1557,7 +1557,7 @@ async function shareNote(b, width) {
   // 共有事項：配置・初期データ・記入者・編集履歴
   const sec = pg.locator('#sharesec');
   ok('課題・解決策のあとに翌週のアクションプラン、AIの壁打ち、共有事項が続く', await pg.evaluate(() => { const a = document.querySelector('#anasec'), s = document.querySelector('#sharesec'); if (innerWidth <= 820) { const p = document.querySelector('#promsec'), i = document.querySelector('#aisec'); return [[a, p], [p, s], [p, i]].every(([x, y]) => x.compareDocumentPosition(y) & 4); } return a.nextElementSibling.id === 'promsec' && s.previousElementSibling.id === 'aisec' && s.previousElementSibling.previousElementSibling.id === 'promsec'; }));
-  ok('共有事項の見出し・説明・プレースホルダー', (await sec.locator('h3').innerText()) === '共有事項' && (await sec.locator('.sh .mut').innerText()) === '数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）' && (await ph(`[data-b="${B}.share"]`)) === '面談の場に共有しておきたい事実（勤務態度・体調・連絡事項など）を書く');
+  ok('共有事項の見出し・説明・プレースホルダー', (await sec.locator('h3').innerText()) === '共有事項' && (await sec.locator('.sh .mut').innerText()) === '数字に出ない姿勢・行動・ちょっとした引っかかり（遅刻・指示不履行・報連相など）' && (await ph(`[data-b="${B}.share"]`)) === (mobM(pg) ? '週報で' : '面談の場に') + '共有しておきたい事実（勤務態度・体調・連絡事項など）を書く');
   const sv = pg.locator(`[data-b="${B}.share"]`);
   const v0 = await sv.innerText();
   ok('試作データの共有事項（土屋 莉子）と記入者・日時（記入：原 12/16(水) 09:20）、編集履歴（1件）', v0.startsWith('水曜の朝礼に8分遅刻。') && (await sec.locator('.stamp').innerText()) === '記入：原 12/16(水) 09:20' && (await sec.locator('.hist summary').innerText()) === '編集履歴（1件）');
@@ -3390,8 +3390,8 @@ async function orgTree(b, width) {
   ok('課を開くと、下のグループの達成率が横に並ぶ', (await pg.locator('.ocp').count()) === 1 && (await pg.locator('.ocp > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join() === `Aグループ${pc(n1 + n2, 20)},Bグループ-` && await pg.locator('.ocp > div').evaluateAll((e) => Math.abs(e[0].getBoundingClientRect().top - e[1].getBoundingClientRect().top) < 1 && e[1].getBoundingClientRect().left > e[0].getBoundingClientRect().right));
   // チーム一覧
   const kv = async () => (await pg.locator('#teamp .tkv > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join();
-  await rw.locator('a').click(); await H.w(200); const tk = `計画20件,実績${n1 + n2}件,達成率${pc(n1 + n2, 20)},着地見込み${f1 + f2}件`;
-  ok('リーダーを押すと週報ではなくチーム一覧が開き、本人の目標と実績、グループの合計、内訳、メンバーの順に並ぶ', (await pg.locator('#teamp').count()) === 1 && (await pg.locator('.bh, .bb, #promsec').count()) === 0 && (await kv()).endsWith(tk) && /^目標\d+件,実績/.test(await kv()) && (await pg.locator('#teamp .obm b').innerText()) === pc(n2, n1 + n2) && (await pg.locator('#teamp a.otm').count()) === 2 && (await pg.locator('#teamp input:not(#nxsec input), #teamp textarea').count()) === 0 && await pg.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('#teamp .tkv') < y('#teamp .tgr') && y('#teamp .tgr') < y('#teamp .tml'); }));
+  await rw.locator('a').click(); await H.w(200); const tk = `目標20件,現状${n1 + n2}件,達成率${pc(n1 + n2, 20)},着地見込み${f1 + f2}件`;
+  ok('リーダーを押すと週報ではなくチーム一覧が開き、本人の目標と実績、グループの合計、内訳、メンバーの順に並ぶ', (await pg.locator('#teamp').count()) === 1 && (await pg.locator('.bh, .bb, #promsec').count()) === 0 && (await kv()).endsWith(tk) && /^目標\d+件,現状/.test(await kv()) && (await pg.locator('#teamp .obm b').innerText()) === pc(n2, n1 + n2) && (await pg.locator('#teamp a.otm').count()) === 2 && (await pg.locator('#teamp input:not(#nxsec input), #teamp textarea').count()) === 0 && await pg.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('#teamp .tkv') < y('#teamp .tgr') && y('#teamp .tgr') < y('#teamp .tml'); }));
   ok('チーム一覧も横スクロールが出ず、禁止記号がない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && await pg.evaluate(() => [...document.querySelectorAll('.otm')].every((r) => { const c = [...r.querySelectorAll('[data-l]')].map((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); }); return c.every((x, i) => !i || x.left >= c[i - 1].right - 1 || x.top >= c[i - 1].bottom - 1); })));
   const tp = await pg.evaluate(() => { const S = window.MV.app.state(), id = window.MV.DataSource.trainees().find((t) => t.name === '白石 悠').id, w = S.ui.week, row = (n) => [...document.querySelectorAll('#teamp a.otm')].find((x) => x.innerText.includes(n)), a = row('白石 悠').querySelector('.tpl').innerText, b = row('見本 太郎').querySelector('.tpl'), ps = Object.values(S.prom).filter((p) => p.tid === id && p.wk === w && p.what); return { a, what: ps.map((p) => p.what.split('\n')[0].slice(0, 8)), n: ps.length, b: b.innerText, red: b.classList.contains('red') && getComputedStyle(b).borderTopWidth === '0px', h: Math.max(...[...document.querySelectorAll('#teamp a.otm')].map((x) => x.offsetHeight)), over: [...document.querySelectorAll('#teamp a.otm *')].some((e) => e.getBoundingClientRect().right > innerWidth) }; });
   ok('メンバーごとに達成率と今週のアクションプラン（何を・いつまでに）が並び、無い人は枠なしの赤字で「未入力」。1人2行に収まる', (tp.n ? tp.what.some((x) => tp.a.includes(x)) && /\d+\/\d+.*まで|期限 未入力/.test(tp.a) : tp.a === '未入力') && tp.b === '未入力' && tp.red && tp.h <= 76 && !tp.over);
@@ -3405,7 +3405,7 @@ async function orgTree(b, width) {
   // 目標なし（教育担当）
   const cn = await cell(AG(), '人数'); await pick('藤井 蓮', 'edu');
   ok('教育担当のリーダーは、人数・実績・達成率・着地見込みに入れず、獲得は内訳に参考として出すだけ', (await sg('Aグループ')) === `c0:${n2}` && (await AG().locator('.obl .e').innerText()).replace(/\s+/g, '') === `藤井蓮${n1}件参考` && cn.startsWith('3名') && (await cell(AG(), '人数')).startsWith('2名') && (await cell(nd('見本本社'), '人数')).startsWith('3名') && (await per('藤井 蓮').locator('input').count()) === 0 && (await per('藤井 蓮').innerText()).includes('教育担当') && (await cell(per('藤井 蓮'), '達成率')) === '-' && (await cell(per('藤井 蓮'), '実績')) === `${n1}件` && (await cell(AG(), '実績')) === `${n2}件` && (await cell(nd('見本本社'), '実績')) === `${n2 + n3}件` && (await cell(AG(), '着地見込み')) === `${f2}件`);
-  await per('藤井 蓮').locator('a').click(); await H.w(200); ok('教育担当も同じチーム一覧が開き、目標は「-」', (await kv()).startsWith(`目標-,実績${n1}件,計画20件,実績${n2}件`) && (await pg.locator('#teamp header').innerText()).includes('教育担当')); await H.go('#org');
+  await per('藤井 蓮').locator('a').click(); await H.w(200); ok('教育担当も同じチーム一覧が開き、目標は「-」', (await kv()).startsWith(`目標-,現状${n1}件,目標20件,現状${n2}件`) && (await pg.locator('#teamp header').innerText()).includes('教育担当')); await H.go('#org');
   const id0 = await pg.locator('.ideal').count(); await put('Aグループ', 'plan', String(n2)); const id1 = await ideal(); await pick('白石 悠', 'lead'); const id2 = await ideal();
   ok('メンバーの獲得が半分を超えて達成した箱だけ、黄緑で強める。リーダーが多く獲得した達成には付けない', id0 === 0 && id1 && !id2 && (await AG().locator('.obm b').innerText()) === pc(n1, n1 + n2) && !((await st()).master.org.edu || {}).t21); await put('Aグループ', 'plan', '20');
   await pick('白石 悠', ''); await pick('見本 太郎', 'lead'); ok('メンバーに戻すと、面談の一覧にも戻る', (await lst()) === l0);
@@ -3980,12 +3980,12 @@ async function mobUi(b, width) {
   const act = () => pg.evaluate(() => [...document.querySelectorAll('.mact button')].map((e) => e.textContent.replace(/\s/g, ' ')).join()); const a1 = await act();
   await raw('.mact .btn:last-child'); const m2 = await mp(), a2 = await act(), l2 = await pg.evaluate(() => [...document.querySelectorAll('[data-mp="2"] .ak b')].filter((e) => e.getClientRects().length).map((e) => e.textContent).join());
   const strip = await txt('[data-mp="2"] .mstrip'); await raw('.mact .btn:last-child'); const m3 = await mp(), a3 = await act();
-  ok(`「次へ」で2、3へ進む（${a1}／${a2}／${a3}）`, m2 === '2' && m3 === '3' && a1 === '次へ 課題の言語化' && a2 === '戻る,次へ 次の一手' && a3 === '戻る,面談を保存' && /^課題と事実,本当の原因,根拠/.test(l2) && strip === '現状 24件 目標 30件 残り3日で 1日2件 必要');
+  ok(`「次へ」で2、3へ進む（${a1}／${a2}／${a3}）`, m2 === '2' && m3 === '3' && a1 === '次へ 課題の言語化' && a2 === '戻る,次へ 次の一手' && a3 === '戻る,週報を保存' && /^課題と事実,本当の原因,根拠/.test(l2) && strip === '現状 24件 目標 30件 残り3日で 1日2件 必要');
   await raw('.mact .btn.sec'); const b2 = await mp(); await raw('.mact .btn.sec'); const b1 = await mp(); await raw('.mstep [data-v="3"]'); ok('「戻る」で前へ、上の番号を押しても移れる', b2 === '2' && b1 === '1' && (await mp()) === '3');
   await raw('.addp'); await H.w(200); const id = await pg.evaluate(() => [...document.querySelectorAll('#promsec .pr')].pop().dataset.pid), f = (k) => `[data-b="prom.${id}.${k}"]`;
   await pg.fill(f('what'), '見本の行動'); await pg.fill(f('cond'), '見本の条件'); await pg.fill(f('due'), '2026-12-20'); await raw('.mact .btn:last-child'); await H.w(200);
   const sv = await pg.evaluate(([k, i]) => { const p = JSON.parse(localStorage.getItem(k)).prom[i]; return p && [p.what, p.cond, p.due, (p.log || []).map((x) => x.f).join('+')].join(); }, ['merveille-weekly-mtg:v2', id]);
-  ok(`やること、完了の条件、確認する日を分けて書け、「面談を保存」で保存される（${sv}）`, sv === '見本の行動,見本の条件,2026-12-20,what+cond+due' && (await txt('#toast')).includes('面談を保存しました'));
+  ok(`やること、完了の条件、確認する日を分けて書け、「週報を保存」で保存される（${sv}）`, sv === '見本の行動,見本の条件,2026-12-20,what+cond+due' && (await txt('#toast')).includes('週報を保存しました'));
   await pg.reload(); await H.w(500); await raw('.mstep [data-v="3"]'); ok('開き直しても、書いた3つが残る', (await pg.evaluate((a) => a.map((q) => { const e = document.querySelector(q); return e.value ?? e.textContent; }).join(), [f('what'), f('cond'), f('due')])) === '見本の行動,見本の条件,2026-12-20');
   await raw('.addp'); await H.w(200); const c0 = await n('#promsec .pr'); await pg.evaluate(() => document.activeElement.blur()); await H.w(200); ok('何も書かずに離れた行は残らない', (await n('#promsec .pr')) === c0 - 1);
   const pcv = await pg.evaluate(() => { const o = document.querySelector('#sharesec'), a = document.querySelector('#aisec'); return !!o && !!a && !!document.querySelector('#anasec .mdet'); }); ok('解決策と合格基準、共有事項、AIの壁打ちも、折りたたみの中に残っている', pcv);
@@ -3996,7 +3996,7 @@ async function mobUi(b, width) {
   ok(`詳しい表は折りたたみの中にあり、横に送っても左の項目名が残る（${JSON.stringify(st)}）`, st[0].mv && st[0].keep && (st[1].none || (st[1].mv && st[1].keep)));
   // 引き出し
   await raw('.mham'); await H.w(300); const dr = await at('.side'), gb = (g) => pg.evaluate((x) => document.querySelector(`.pgx[data-g="org:${x}"] > .gb`).offsetHeight > 0, g);
-  ok('3本線で左から一覧が開き、後ろの画面は押せない', dr.l === 0 && dr.t === 0 && dr.w < width && dr.h >= 840 && (await pg.evaluate(() => document.querySelector('.mainc').inert && document.querySelector('.mfoot').inert)) && (await txt('.msh')).includes('面談する人') && (await txt('.mtop')).includes('の週'));
+  ok('3本線で左から一覧が開き、後ろの画面は押せない', dr.l === 0 && dr.t === 0 && dr.w < width && dr.h >= 840 && (await pg.evaluate(() => document.querySelector('.mainc').inert && document.querySelector('.mfoot').inert)) && (await txt('.msh')).includes('週報の対象者') && (await txt('.mtop')).includes('の週'));
   ok('課の中は開いていて、グループは閉じて始まる。課とグループに目標、現状、差が出る', await gb('d1') && await gb('d2') && !(await gb('g1')) && (await pg.locator('.pgx[data-g^="org:"] > .gsum').evaluateAll((a) => a.length === 4 && a.every((e) => /^目標.+現状.+/.test(e.textContent)))));
   await raw('.pgx[data-g="org:g1"] > .gh .gbt'); const rows = await pg.evaluate(() => [...document.querySelectorAll('.pgx[data-g="org:g1"] > .gb > [data-tid]')].map((e) => ({ t: e.innerText.replace(/\s+/g, ' ').trim(), h: e.offsetHeight, fit: e.scrollWidth <= e.clientWidth + 1 })));
   ok(`グループを押すと人が出て、一覧は開いたまま。氏名、リーダーか注意、現状の件数が1行に並ぶ（${rows.map((x) => x.t).join('、')}）`, await gb('g1') && (await n('[data-sh]')) === 1 && rows.length === 3 && /リーダー \d+件$/.test(rows[0].t) && rows.some((x) => /目標未達ペース 24件$|白石 悠 24件$/.test(x.t)) && rows.every((x) => x.h >= 44 && x.fit));
@@ -4015,6 +4015,24 @@ async function mobUi(b, width) {
   ok('書きかけは移る前に保存され、次の人は1の画面から始まる', kept === 'スワイプ前の書きかけ' && (await H.nav()) === ids[2] + '/now' && (await mp()) === '1');
   await H.go(`#p/${ids[1]}/now`); await raw('.mstep [data-v="2"]'); await pg.evaluate(() => { window.__sv = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'merveille-weekly-mtg:v2') throw new Error('満杯'); return window.__sv.call(this, k, v); }; }); await pg.fill(gap, '保存できない書きかけ'); await swipe(300, 120, 420, '[data-mp="2"] .mstrip');
   const md = (await n('.modal')) === 1 && (await txt('.mdl')).includes('まだ保存できていません'); await raw('.modal [data-m="no"]'); const stay = await H.nav(); await pg.evaluate(() => { Storage.prototype.setItem = window.__sv; }); ok('保存できていないときは、移る前に確かめる', md && stay === ids[1] + '/now');
+  // リーダー：下の4つのタブで本人の実績、推移、録音も見られる。下に固定した部分に中身が隠れない
+  await pg.evaluate(() => { Storage.prototype.setItem = window.__sv || Storage.prototype.setItem; }); await H.go(`#p/${ids[0]}/now`);
+  const clear = () => pg.evaluate(async () => { scrollTo(0, 1e6); await new Promise((r) => setTimeout(r, 120)); return Math.round(document.querySelector('.mfoot').getBoundingClientRect().top - document.querySelector('.mainc').lastElementChild.getBoundingClientRect().bottom); });
+  const lnm = await txt('.mwho .mn'), lh = [], lg = [await clear()], on = () => txt('.mnav .on'), l0 = await vis('#teamp') && (await on()) === '週報' && (await n('.mnav button')) === 4 && !(await n('.mact'));
+  for (const [k, q] of [['num', '.kp'], ['trend', '.t-trend svg'], ['rec', '#recsec .radd']]) { await raw(`.mnav [data-v="${k}"]`); lh.push([await on(), await vis(q), (await txt('.mwho .mn')) === lnm, !(await vis('#teamp')), await H.noHScroll()].join()); lg.push(await clear()); }
+  ok(`リーダーの画面にも週報、実績、推移、録音のタブが出て、本人の中身が開く（${lh.join('／')}）`, l0 && lh.join('／') === ['実績', '推移', '録音'].map((x) => `${x},true,true,true,true`).join('／'));
+  await raw('.mnav [data-v="trend"]'); const tz = await H.nav(); await swipe(300, 120, 420, '.t-trend .card'); const tn = await H.nav(); await raw('.mnav [data-v="now"]'); await H.go(`#p/${ids[0]}/now`);
+  ok('リーダーの推移からスワイプすると、次の人の推移へ移る', tz === ids[0] + '/trend' && tn === ids[1] + '/trend' && await vis('#teamp'));
+  await raw('.mnav [data-v="num"]'); await H.go('#board'); await H.go(`#p/${ids[0]}/now`); ok('ほかの画面からリーダーを開くと、週報のタブから始まる', await vis('#teamp') && (await on()) === '週報');
+  const lb = await pg.evaluate(() => [...document.querySelectorAll('#teamp .tkv')].map((e) => [...e.querySelectorAll('span:first-child')].map((x) => x.textContent).slice(0, 2).join()).join('／')); ok(`リーダー本人もグループ枠も「目標」「現状」の表記（${lb}）`, lb === '目標,現状／目標,現状' && !/計画|実績/.test(await txt('#teamp .tgr')));
+  for (const t of [ids[1], 't22']) { await H.go(`#p/${t}/now`); for (const v of ['1', '2', '3']) { await raw(`.mstep [data-v="${v}"]`); lg.push(await clear()); } await raw('.mnav [data-v="trend"]'); lg.push(await clear()); await raw('.mnav [data-v="now"]'); }
+  ok(`一番下まで送ると、どの画面も下に固定した部分から24px以上空く（${lg.join()}）`, lg.every((x) => x >= 24));
+  await pg.evaluate(() => { const S = window.MV.app.state(); window.__pr = S.prom; S.prom = {}; window.MV.DataSource.useLocal(S.master); }); await H.go(`#p/${ids[1]}/trend`);
+  const em = await pg.evaluate(() => { scrollTo(0, 0); const e = [...document.querySelectorAll('.t-trend .empty-note')].find((x) => x.textContent === 'この期間のアクションプランはありません。'); if (!e) return null; e.scrollIntoView({ block: 'end' }); return Math.round(document.querySelector('.mfoot').getBoundingClientRect().top - e.getBoundingClientRect().bottom); });
+  ok(`推移の「この期間のアクションプランはありません。」が下のタブに隠れない（すき間 ${em}px）`, em != null && em >= 0); await pg.evaluate(() => { const S = window.MV.app.state(); S.prom = window.__pr; }); await H.go('#p/t22/now');
+  const mt = []; for (const h of ['1', '2', '3', 'num', 'rec']) { await raw(/\d/.test(h) ? `.mstep [data-v="${h}"]` : `.mnav [data-v="${h}"]`); mt.push(...await pg.evaluate(() => { const l = document.querySelector('.layout'); return [...(l.innerText.match(/.{0,6}面談.{0,6}/g) || []), ...[...l.querySelectorAll('[placeholder],[data-ph],[aria-label]')].filter((e) => e.offsetHeight).flatMap((e) => [e.placeholder, e.dataset.ph, e.getAttribute('aria-label')]).filter((x) => /面談/.test(x || '') && !/^週次面談の/.test(x))]; })); if (h === 'rec') await raw('.mnav [data-v="now"]'); else if (h === '3') continue; }
+  ok(`週報の画面に「面談」の文言が残らず、日付は「実施日」（${[...new Set(mt)].join('／')}）`, !mt.length && /実施日 12\/17\(木\)/.test(await txt('.mwk')));
+  ok('左右に払っても、ブラウザの「戻る」につながらない設定がある', await pg.evaluate(() => [document.documentElement, document.body, document.querySelector('.mainc')].every((e) => getComputedStyle(e).overscrollBehaviorX === 'none')));
   // メモ、推移、録音、入力欄
   await raw('.mtab'); const mm = await at('#memo'); await pg.fill('#memo textarea', '見本の書きかけ'); ok('メモは帯のボタンから、下から出るシートで開く', mm.l === 0 && Math.abs(mm.b - 844) < 2 && mm.w === width && mm.t >= bar.h);
   await raw('[data-a="memoClose"]'); const off = await n('#memo'); await raw('.mtab'); ok('「閉じる」で閉じ、書きかけは残る', off === 0 && (await pg.inputValue('#memo textarea')) === '見本の書きかけ'); await pg.fill('#memo textarea', ''); await raw('[data-a="memoClose"]');
