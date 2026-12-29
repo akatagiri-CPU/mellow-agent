@@ -773,11 +773,16 @@ async function ending(b, width) {
   await H.tab('管理終了');
   ok('理由4つ・終了の内容・終了メモ・引き継ぎの下書き', (await pg.locator('.rcd').count()) === 4 && (await has('終了の内容')) && (await has('終了メモ')) && (await has('引き継ぎの下書き')));
   ok('引き継ぎの下書きを箱の記録から作る', (await pg.locator('.hand').innerText()).includes((await pg.evaluate(() => window.MV.initialState().wk['t04|2026-12-13'].pre.gap)).slice(0, 15)) && (await pg.locator('.hand').innerText()).includes('生産性 0.38、着地予測 6件（目標 10件）'));
-  ok('管理終了日はカレンダーで選ぶ欄で、初期値は今日（2026-12-18）', (await pg.locator('[data-b="ui.end.t04.end"], .endv input.dt').first().inputValue()) === '2026-12-18');
+const ED = '[data-b="ui.end.t04.end"]';
+  ok('理由を選ぶまで、管理を終える日の欄も説明も出ない', (await pg.locator(ED).count()) === 0 && !(await pg.locator('.endv').innerText()).match(/管理を終える日|管理終了日|この日から/));
   await H.click('.btn.danger');
   ok('理由を選ばないと終了できない', (await pg.locator('.rc.miss').count()) === 1 && (await pg.locator('.modal').count()) === 0);
   await H.click('.rcd', '独り立ち');
   ok('選んだ理由は紺の枠', (await pg.locator('.rcd.on').innerText()).includes('独り立ち'));
+  ok('理由を選ぶと「管理を終える日」が空欄で出て、下に小さく説明が付く', (await pg.inputValue(ED)) === '' && (await has('管理を終える日')) && (await pg.locator('.endn').innerText()) === 'この日から新人の一覧から外れます' && await pg.evaluate((q) => document.querySelector('.endn').getBoundingClientRect().top >= document.querySelector(q).getBoundingClientRect().bottom && parseFloat(getComputedStyle(document.querySelector('.endn')).fontSize) <= 12, ED) && await H.noHScroll());
+  await H.click('.btn.danger'); ok('日付が空のままでは終了できない', (await pg.locator('.modal').count()) === 0 && (await pg.locator('#toast').innerText()).includes('管理を終える日を入れてください'));
+  await pg.fill(ED, '2026-12-19'); await H.blur(); await H.click('.btn.danger'); ok('先の日付では終了できない（押すとすぐに一覧から外れるため）', (await pg.locator('.modal').count()) === 0 && (await pg.locator('#toast').innerText()).includes('今日までの日付'));
+  await pg.fill(ED, '2026-12-18'); await H.blur();
   await pg.locator('.endv textarea.memo').fill('切り返しの練習で安定してきた。');
   const hv = pg.locator('.hand .hv').nth(2);
   await hv.click(); await pg.keyboard.press('Control+A'); await pg.keyboard.type('月1回、原が数字を確認する'); await H.blur();
@@ -790,7 +795,7 @@ async function ending(b, width) {
   await H.click('#toast button', '取り消す');
   ok('通知から取り消せる', (await pg.locator('.er2').count()) === 0);
   await H.go('#p/t04/end');
-  await H.click('.rcd', '異動');
+  await H.click('.rcd', '異動'); await pg.fill(ED, '2026-12-18'); await H.blur();
   await H.click('.btn.danger'); await H.click('.modal .btn', '終了する');
   await H.click('.er2', '土屋 莉子');
   ok('管理終了の一覧から箱を開ける（記録が残る）', (await H.boxName()) === '土屋 莉子' && (await pg.locator('.bh .bd.ended').count()) === 1 && (await has('管理終了の記録')));
@@ -4144,6 +4149,10 @@ async function peerCmp(b, width) {
   await set({ t22: 5 }); a = await c1(); ok(`残り稼働日が0日で届いていれば「今月は達成」（${a}）`, a.includes('今月は達成') && !a.includes('不足') && (await pg.locator('.mst:first-child .mstx.ok').count()) === 1);
   await set({ t22: 10 }, { t21: 'g3', t04: 'g3', t24: 'g3' }); await mv({ 11: NO, 12: M(1700, 0, { work: 11, rest: 6 }) }); await c1(); ln = await line(); await set({ t22: 10 }, { t21: 'g1', t04: 'g1', t24: 'g2' }); await set({ t21: 99, t04: 99, t24: 99 }); await mv({ 12: M(4000, 0, { work: 11, rest: 20 }) }); a = await c1(); ln = ln.concat(await line()); ok(`代用の根拠や「比べられる人がいません」も、語の途中で折れない（${a}、${ln.join('、')}）`, !ln.length && a.endsWith('課の達成率トップの率から算出'));
   ok('追加した表示にも禁止記号が無い', !(await pg.evaluate(BADSCAN)));
+  // 年が変わった1月の画面では、取り込んだ11月と12月の実績を使う
+  await set({ t22: 10 }, { t21: 'g1', t04: 'g1', t24: 'g2' }); await mv({ 10: M(9000, 1), 11: M(1000, 4), 12: M(2000, 6, { work: 20, rest: 0 }) });
+  await pg.evaluate((sum) => { const X = window.MV.seedExternal, S = window.MV.app.state(), M = S.master; X.today = '2027-01-08'; X.weeks.push('2026-12-20', '2026-12-27', '2027-01-03'); M.targets['t22|2027-01'] = 10; M.mv['t22|2027-01'] = { asOf: '2027-01-07', days: [], sum }; window.MV.DataSource.useLocal(M); window.MV.app.home ? window.MV.app.home() : document.querySelector('[data-a="home"]').click(); }, M(1000, 2, { work: 5, rest: 12 })); await H.w(300); await H.go('#p/t04/info'); await H.go('#p/t22/past');
+  a = (await pg.locator('.mst').first().innerText()).replace(/\s+/g, ''); ok(`1月の画面の目安は、11月と12月の実績から出る（${a}）`, a.includes('1日200件') && a.endsWith('11・12月の実績から算出'));
   await H.ctx.close();
 }
 

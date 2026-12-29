@@ -15,6 +15,11 @@ on:
         type: choice
         options: ['0', '1', '2', '3']
         default: '0'
+      backfill_from:
+        description: '過去データ取得：登録中の全メンバー（管理終了を除く）について、この日から今日までの空いている週を埋める'
+        type: choice
+        options: ['しない', '2026-10-01']
+        default: 'しない'
 
 permissions:
   contents: read
@@ -73,6 +78,7 @@ jobs:
           MV_NIPPO_QUIET_LOGS: '1'
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           BACKFILL_MONTHS: ${{ inputs.backfill_months || '0' }}
+          BACKFILL_FROM: ${{ inputs.backfill_from != 'しない' && inputs.backfill_from || '' }}
         run: node prototypes/merveille-weekly-mtg/scripts/sync-mv-nippo.mjs
 
       - name: 一時ファイルを消す

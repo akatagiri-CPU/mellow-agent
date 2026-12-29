@@ -574,7 +574,7 @@
   function ie(path, o = {}) {
     const v = getP(path);
     const at = `id="${pidOf(path)}" data-b="${esc(path)}"${o.num ? ' data-t="num"' : o.int ? ' data-t="int"' : o.type === 'date' ? ' data-t="date"' : ''}${o.log ? ` data-log="${esc(o.log)}"` : ''}${o.r ? ' data-r="1"' : ''} aria-label="${esc(o.label || '')}"`;
-    if (o.type === 'date') { const iv = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : ''; const old = v && !iv ? `<small class="mut dtold">以前の入力：${esc(v)}</small>` : ''; return `<input class="ie dt ${o.cls || ''}" type="date" ${at} autocomplete="off" value="${esc(iv)}">${old}`; }
+    if (o.type === 'date') { const iv = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').slice(0, 10)) ? String(v).slice(0, 10) : ''; const old = v && !iv ? `<small class="mut dtold">以前の入力：${esc(v)}</small>` : ''; return `<input class="ie dt ${o.cls || ''}" type="date"${o.max ? ` max="${o.max}"` : ''} ${at} autocomplete="off" value="${esc(iv)}">${old}`; }
     if (o.int) return `<input class="ie ${o.cls || ''}" type="number" step="1" min="0" inputmode="numeric" ${at} value="${esc(num(v) ? int(v) : '')}" placeholder="${esc(o.ph || '')}">`;
     return `<input class="ie ${o.cls || ''}" type="text" maxlength="${LIM.name}" ${at}${o.num ? ' inputmode="decimal" autocomplete="off"' : ''}${o.list ? ` list="${o.list}" autocomplete="off"` : ''} value="${esc(o.num && num(v) ? v.toFixed(2) : v ?? '')}" placeholder="${esc(o.ph || '空いている欄を押して入力')}">`;
   }
@@ -2284,13 +2284,14 @@ ${kv('今の表示', `${badge(c.c)}<small class="mut">${c.manual ? '手動で決
 <section class="sec"><div class="sh"><h3>引き継ぎ</h3></div><div class="hand">${[['強み', e.strengths], ['残っている課題', e.remaining], ['続けたい支援', e.support], ['直近の数字', e.final]].map(([k, v]) => `<div><span>${k}</span><p>${esc(v || '') || '<span class="mut">なし</span>'}</p></div>`).join('')}</div></section></div>
 <aside class="er"><h3>管理に戻すとき</h3><p class="sm">「管理に戻す」を押すと、記録はそのままで左の人物リストに戻ります。</p><button type="button" class="btn sec" data-a="restore" data-tid="${t.id}">管理に戻す</button></aside></div>`;
     }
-    const d = (S.ui.end[t.id] = Object.assign({ reason: '', end: TODAY, memo: '' }, S.ui.end[t.id] || {}));
+    const d = (S.ui.end[t.id] = Object.assign({ reason: '', end: '', memo: '' }, S.ui.end[t.id] || {}));
+    if (!d.reason) d.end = ''; // 理由を選ぶまで日付は持たない（以前の下書きに残っている今日の日付も使わない）
     const hd = handDefault(t, w);
     ['st', 'rm', 'su', 'nu'].forEach((k) => { if (d[k] == null) d[k] = hd[k]; });
     const P = `ui.end.${t.id}`;
     return `<div class="endv"><div class="el">
 <section class="sec"><div class="sh"><h3>管理を終了する理由</h3></div><p class="mut sm">一つ選んでください。</p><div class="rc" id="reasons" role="radiogroup" aria-label="管理を終了する理由">${Object.entries(REASON).map(([k, l]) => `<button type="button" role="radio" aria-checked="${d.reason === k}" class="rcd${d.reason === k ? ' on' : ''}" data-a="reason" data-tid="${t.id}" data-v="${k}"><b>${l}</b><small>${RDESC[k]}</small></button>`).join('')}</div></section>
-<section class="sec"><div class="sh"><h3>終了の内容</h3></div><div class="kv"><span class="k">稼働開始日</span><div class="v">${ymd(t.start) || '-'}</div></div><div class="kv"><span class="k">管理終了日</span><div class="v">${ie(`${P}.end`, { type: 'date', label: '管理終了日', cls: 'boxed' })}</div></div></section>
+<section class="sec"><div class="sh"><h3>終了の内容</h3></div><div class="kv"><span class="k">稼働開始日</span><div class="v">${ymd(t.start) || '-'}</div></div>${d.reason ? `<div class="kv"><span class="k">管理を終える日</span><div class="v">${ie(`${P}.end`, { type: 'date', label: '管理を終える日', cls: 'boxed', max: TODAY })}<small class="mut endn">この日から新人の一覧から外れます</small></div></div>` : ''}</section>
 <section class="sec"><div class="sh"><h3>終了メモ</h3></div><textarea class="memo" maxlength="${LIM.text}" id="${pidOf(P + '.memo')}" data-b="${P}.memo" rows="2" placeholder="空いている欄を押して、終了の理由や様子を書く" aria-label="終了メモ">${esc(d.memo)}</textarea></section>
 <section class="sec"><div class="sh"><h3>引き継ぎの下書き</h3></div><p class="mut sm">この箱の記録から下書きを作っています。押すとその場で直せます。</p>
 <div class="hand">${[['強み', 'st'], ['残っている課題', 'rm'], ['続けたい支援', 'su'], ['直近の数字', 'nu']].map(([l, k]) => `<div><span>${l}</span>${ce(`${P}.${k}`, '空いている欄を押して書く', { cls: 'hv', label: l })}</div>`).join('')}</div></section>
@@ -3242,7 +3243,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     endIt(el) {
       const tid = el.dataset.tid, t = DS.trainee(tid), d = S.ui.end[tid];
       if (!d.reason) { const r = document.getElementById('reasons'); r.classList.add('miss'); r.querySelector('button').focus(); r.scrollIntoView({ block: 'center' }); toast('管理を終了する理由を選んでください'); return; }
-      if (!d.end) { document.getElementById(pidOf(`ui.end.${tid}.end`))?.focus(); toast('管理終了日を入れてください'); return; }
+      if (!d.end) { document.getElementById(pidOf(`ui.end.${tid}.end`))?.focus(); toast('管理を終える日を入れてください'); return; }
+      if (d.end > TODAY) { document.getElementById(pidOf(`ui.end.${tid}.end`))?.focus(); toast('管理を終える日は、今日までの日付を入れてください'); return; }
       modal(`${t.name}さんの管理を終了しますか`, '左の人物リストと今週の面談の対象から外れます。記録はこの箱に残り、管理終了の一覧から見られます。', '終了する', () => {
         const s = snap();
         S.master.ended[tid] = { start: t.start || '', end: d.end, reason: d.reason, memo: (d.memo || '').trim(), strengths: d.st || '', remaining: d.rm || '', support: d.su || '', final: d.nu || '', at: TODAY };

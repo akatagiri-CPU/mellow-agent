@@ -1,5 +1,5 @@
 /*
- * MV日報の全体実績を、週次面談に毎朝反映する。手動の実行では、過去分（直近3か月まで）も入れられる。
+ * MV日報の全体実績を、週次面談に毎朝反映する。手動の実行では、過去分（直近3か月まで、または2026-10-01から）も入れられる。
  * Node 20 以上の標準機能だけで動く。MV日報は読み取りだけで、AIのAPIは使わない。
  * 認証情報は環境変数からだけ読み、画面にもファイルにも出さない。使い方は README-sync.md。
  */
@@ -50,6 +50,20 @@ export function backMonths(v) {
 export function recentMonths(today, n) {
   const [y, m] = today.split('-').map(Number);
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - n + i, 1)).toISOString().slice(0, 7));
+}
+/** 過去分を日付で指定するとき（BACKFILL_FROM）の一番古い日。これより前は読まない */
+export const OLDEST_FROM = '2026-10-01';
+/**
+ * 環境変数 BACKFILL_FROM（その月から今月までを読む）。空は過去分なし。累計を月の1日から数えるため、1日だけを受け付ける。
+ * 返り値は読む月（古い順）
+ */
+export function monthsFrom(v, today) {
+  const t = String(v ?? '').trim();
+  if (t === '') return [];
+  if (!realDate(t) || !t.endsWith('-01') || t < OLDEST_FROM || t > today) throw new SyncError('config', `BACKFILL_FROM は ${OLDEST_FROM} から今日までの、月の1日を YYYY-MM-DD で入れてください`);
+  const n = (Number(today.slice(0, 4)) - Number(t.slice(0, 4))) * 12 + Number(today.slice(5, 7)) - Number(t.slice(5, 7)) + 1;
+  if (n > KEEP_MONTHS) throw new SyncError('config', `BACKFILL_FROM で読めるのは、今月を含む${KEEP_MONTHS}か月分までです`);
+  return recentMonths(today, n);
 }
 const monthOfWeek = (week) => addDays(week, -1).slice(0, 7);
 
@@ -439,8 +453,8 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** 前回この処理が入れた値から変わっていれば、人が直したとみなして残す */
 const mayWrite = (cur, last) => (last === undefined ? cur == null : same(cur, last));
 
-/** state を直接書き換え、変わった項目を返す。変わる項目が無ければ何も書き換えない */
-export function applyValues(state, tid, period, { values, target }, now) {
+/** state を直接書き換え、変わった項目を返す。変わる項目が無ければ何も書き換えない。fill のときは、空の項目だけを埋めて、入っている値には触れない */
+export function applyValues(state, tid, period, { values, target }, now, fill = false) {
   const M = state.master, key = `${tid}|${period.week}`, tkey = `${tid}|${period.month}`;
   const cur = (M.metrics || {})[key] || {}, SY = isObj(M.mvSync) ? M.mvSync : {};
   const last = { ...((SY.metrics || {})[key] || {}) }, next = { ...cur }, man = cur.manual || {};
@@ -448,6 +462,7 @@ export function applyValues(state, tid, period, { values, target }, now) {
   const put = (k, v) => {
     if (v == null) return false;
     if (same(cur[k], v)) { last[k] = v; return true; }
+    if (fill && cur[k] != null) return false;
     if (man[k] || !mayWrite(cur[k], last[k])) { kept.push(k); return false; }
     next[k] = v; last[k] = v; changed.push(k); return true;
   };
@@ -468,7 +483,7 @@ export function applyValues(state, tid, period, { values, target }, now) {
   let setT = false;
   // 画面で直した印がある目標と、初期値15件でも前回入れた値でもない目標は、手入力として残す
   const freeT = (M.targetManual || {})[tkey] !== true && (curT == null || curT === FIRST_TG || same(curT, lastT));
-  if (target != null && !same(curT, target)) { if (freeT) { setT = true; changed.push('target'); } else kept.push('target'); }
+  if (target != null && !same(curT, target) && !(fill && curT != null)) { if (freeT) { setT = true; changed.push('target'); } else kept.push('target'); }
   if (!changed.length) return { changed, kept };
 
   next.month = next.month || period.month;
@@ -742,7 +757,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (!realDate(today) || today > real) throw new SyncError('config', 'TARGET_DATE は今日までの日付を YYYY-MM-DD で入れてください');
   const period = periodOf(today);
   // 即時取得では過去分を読まない
-  const past = inspect || queue ? [] : recentMonths(real, backMonths(env.BACKFILL_MONTHS)), oldest = recentMonths(real, MAX_BACK_MONTHS)[0];
+  const from = inspect || queue ? [] : monthsFrom(env.BACKFILL_FROM, real), fill = from.length > 0; // 日付で指定したときは、空の週と項目だけを埋める
+  const past = fill ? from : inspect || queue ? [] : recentMonths(real, backMonths(env.BACKFILL_MONTHS)), oldest = recentMonths(real, MAX_BACK_MONTHS)[0];
   if (period.months.some((m) => m < oldest)) throw new SyncError('config', `TARGET_DATE で読めるのは、直近${MAX_BACK_MONTHS}か月分までです`);
   period.midMonth = today < real && period.asOf < monthEnd(period.month); // 月間の合計は取得した時点の値しか分からない
   let headers = authHeaders(env);
@@ -792,6 +808,10 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (quiet) { if (skipped.length) log(`対象外：${skipped.length}名（${whyCounts(skipped)}）`); }
   else skipped.forEach((s) => log(`対象外：${s.name}（${s.why}）`));
 
+  if (fill && doc) {
+    const M = doc.state.master, gone = Object.keys(M.added || {}).filter((id) => (M.ended || {})[id] && !(M.deleted || {})[id]).length;
+    log(`過去分の対象：登録中の全員${traineesOf(doc.state).length}名（管理終了の${gone}名は除く）／紐付け済み${matched.length}名／紐付けできない人${skipped.filter((s) => s.kind !== 'gone').length}名`);
+  }
   const toClose = (p) => !!closing && !(doc && isClosed(doc.state, p.tid, closing));
   if (closing && !lists[closing] && matched.some(toClose)) lists[closing] = await api.members(closing);
   // 対応表と週次面談の両方にいる人だけ、1人ずつ取得する
@@ -838,7 +858,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       for (const x of r.weeks) {
         const values = { ...x.values };
         if (plannedSet(state, r.tid, x.month) || isClosed(state, r.tid, x.month)) delete values.planned;
-        const a = applyValues(state, r.tid, x, { values, target: x.target }, now); add(a);
+        const a = applyValues(state, r.tid, x, { values, target: x.target }, now, fill); add(a);
         if (a.changed.length) touched[x.week.slice(0, 7)].add(r.tid);
       }
       // 締めた月の予定稼働日数には触れない（そろえた実働と、そのあとに人が直した値を残す）
@@ -849,6 +869,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       if (cl.changed) { aligned++; if (!changed.includes('planned')) changed.push('planned'); }
       // 締めた月は残営業日が無いので0にする（予定を実働にそろえたのに、残りの日数が出たままにならないように）
       const days = Object.fromEntries(Object.entries(r.detail).map(([m, e]) => [m, isClosed(state, r.tid, m) && num(e.sum.rest) ? { ...e, sum: { ...e.sum, rest: 0 } } : e]));
+      // 空を埋めるだけのときは、月末まで入っている過去の月の明細に触れない
+      if (fill) for (const m of Object.keys(days)) if (!period.months.includes(m) && String(mvWas[`${r.tid}|${m}`]?.asOf || '') >= monthEnd(m)) delete days[m];
       const detail = applyDetail(state, r.tid, days, now);
       for (const m of r.months) { const k = `${r.tid}|${m}`, a = mvWas[k], b = (state.master.mv || {})[k]; if (!same({ d: a?.days, s: a?.sum }, { d: b?.days, s: b?.sum })) touched[m].add(r.tid); }
       if (changed.length || detail.saved || cl.closed) n++;
