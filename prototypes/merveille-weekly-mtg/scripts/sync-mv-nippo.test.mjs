@@ -348,6 +348,25 @@ test('氏名だけで自動照合：氏名紐付けにも対応表にも無い�
   assert.deepEqual(mergePeople([], s).map((p) => [p.tid, p.auto]), [['b1', true], ['b2', true]]);
 });
 
+test('氏名の異体字：そのままで見つからないときだけ、同じ字の異体字と中点の違いを同じ人とみなす', () => {
+  const ts = [{ tid: 'a', name: '架﨑 舩太' }, { tid: 'b', name: 'ミホン・タロウ' }, { tid: 'c', name: '架空 髙子' }], ps = ts.map((t) => ({ appName: t.name, tid: t.tid, displayName: t.name, auto: true }));
+  const r = matchPeople(ps, ts, [{ id: 'q1', name: '架崎船太' }, { id: 'q2', name: 'ミホンタロウ' }, { id: 'q3', name: '架空髙子' }, { id: 'q4', name: '架空高子' }]);
+  assert.deepEqual(r.matched.map((x) => [x.tid, x.personId]), [['a', 'q1'], ['b', 'q2'], ['c', 'q3']]);
+  // 異体字をそろえて2人になるときと、ほかの登録者の氏名そのものの人は、割り当てない
+  assert.equal(matchPeople([ps[0]], ts, [{ id: 'q1', name: '架崎船太' }, { id: 'q5', name: '架嵜船太' }]).matched.length, 0);
+  const two = matchPeople([ps[2], { ...ps[2], tid: 'd', displayName: '架空 高子' }], null, [{ id: 'q4', name: '架空高子' }]);
+  assert.deepEqual([two.matched.map((x) => x.tid), two.skipped.length], [['d'], 1]);
+});
+test('氏名が一致しない人：master.mvMiss に残し、見つかったら外す。同じ内容なら書き込まない', async () => {
+  const s = state(); s.master.added.b2 = { id: 'b2', name: '架空 未登録' }; s.master.mvQueue = [{ tid: 'b2', at: '2026-12-17T06:58' }];
+  const c = config(); c.people = [];
+  const db = mockStore(s); await go({ env: { ...env, QUEUE_ONLY: '1' }, store: db, config: c });
+  assert.deepEqual([db.doc.master.mvMiss, db.doc.master.mvQueue], [{ b2: { why: 'none' } }, []]);
+  await go({ store: db, config: c }); assert.deepEqual(db.doc.master.mvMiss, { b2: { why: 'none' } });
+  db.doc.master.added.b2.name = db.doc.master.added.a2.name; db.doc.master.ended = { a2: { reason: 'quit' } };
+  await go({ store: db, config: c }); assert.deepEqual(db.doc.master.mvMiss, {});
+});
+
 /* ---------- 月間目標の自動反映・即時取得・最終更新 ---------- */
 const TK = 'a1|2026-12';
 const QENV = { ...env, QUEUE_ONLY: '1' };
