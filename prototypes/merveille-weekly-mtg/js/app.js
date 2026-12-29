@@ -1,7 +1,7 @@
 /*
  * 週次面談 試作版（v4：1人ずつの箱）
  * 1人の新人の箱の中で、実績の確認・先週のアクションプラン・課題と解決策・翌週のアクションプランまで行き来する。
- * 使うのは招待された管理者とリーダー（各新人の主担当など）。記入者はログインした人の氏名で記録する。新人本人が開く画面は持たない。
+ * 使うのは招待された管理者とリーダー（組織の課・グループのリーダー）。記入者はログインした人の氏名で記録する。新人本人が開く画面は持たない。
  * 箱の外に出るのは、別の人に移るとき（左の人物リスト）だけ。
  * 外部データは data-source.js、保存は渡された保存先（共有：Firestore／ローカル確認：store.js）を通す。データはすべて架空。
  * ログインと招待の確認は auth.js が行い、通った人だけ MV.startApp で画面を作る。
@@ -43,13 +43,23 @@
   const mLabel = (m) => `${Number(m.slice(5, 7))}月`;
   const uname = (id) => (id === 'self' ? '本人' : (DS.user(id) || {}).name || '');
   const ini = (name) => String(name || '').trim().charAt(0);
-  /** 主担当の氏名（以前の形式の mainId は担当者の名前に読み替える） */
+  /** 以前の主担当の氏名。記録として残しているだけで、画面と編集の権限には使わない（AIに送る前に伏せる名前と、以前の選択肢の引き継ぎにだけ使う） */
   const mainOf = (t) => (t ? String(t.main || (t.mainId ? uname(t.mainId) : '') || '').trim() : '');
   // ログインしている人の氏名（auth.js が 招待の表示名 → Googleアカウント名 → メールの@の前 の順で決める）
   const ME0 = String(SES.name || '').trim() || (SES.rootOwner ? MV.OWNER_NAME : String(SES.email || '').split('@')[0]) || '管理者';
   let ME = ME0; // 最初の管理者は、招待メンバーの画面で直した表示名（master.ownerName）を使う
-  /** 編集できる人：管理者は全員分、リーダーは自分が主担当の新人だけ（閲覧は全員分できる）。主担当が未設定の新人は管理者だけ */
-  const canEd = (tid) => !!SES.owner || (!!tid && mainOf(DS.trainee(tid)) === ME);
+  /** ログイン中の人が、組織のその人か：表示名と氏名が同じ（空白は無視）。表示名が名字だけのときは、その名字の人が登録者に1人だけなら同じ人とみなす */
+  const sameNm = (v) => String(v || '').normalize('NFKC').replace(/\s+/g, '');
+  const personOf = (nm) => {
+    const me = sameNm(nm); if (!me) return null;
+    const all = DS.trainees(), eq = all.filter((t) => sameNm(t.name) === me); if (eq.length) return eq.length === 1 ? eq[0] : null;
+    const st = all.filter((t) => (/\s/.test(t.name.trim()) ? sameNm(t.name.trim().split(/\s+/)[0]) === me : sameNm(t.name).startsWith(me))); return st.length === 1 ? st[0] : null;
+  };
+  /** その人のグループと、その上の課のリーダー（本人は除く）。近い順 */
+  const leadsOf = (tid) => { const o = orgOf(), out = []; for (let n = Object.hasOwn(o.mem, tid) ? orgNode(o.mem[tid]) : null, i = 0; n && i < 9; n = orgNode(n.parent), i++) if (n.lead && n.lead !== tid && DS.trainee(n.lead) && !endOf(n.lead)) out.push(n.lead); return out; };
+  const isMine = (tid) => { const p = personOf(ME); return !!p && leadsOf(tid).includes(p.id); };
+  /** 編集できる人：管理者は全員分、リーダーは自分のグループ（課のリーダーは課の全員）だけ。閲覧は全員分できる */
+  const canEd = (tid) => !!SES.owner || (!!tid && isMine(tid));
   const p2 = (n) => String(n).padStart(2, '0');
   /** 編集日時（日付と時刻）。記入者の表示と編集履歴に使う */
   const nowTs = () => { const d = new Date(); return `${iso(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
@@ -66,7 +76,7 @@
     S = MV.initialState();
     if (old && old.v === 1) { migrate(old, S); migrated = true; }
   }
-  const uiDefault = () => ({ week: CUR, range: '8', cf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, sideGroup: 'dept', openGroups: {}, closedGroups: {} });
+  const uiDefault = () => ({ week: CUR, range: '8', cf: '', draft: {}, chg: {}, chgEv: {}, open: {}, end: {}, openGroups: {}, closedGroups: {} });
   /* ---------- 入力の上限と、共有データの点検 ---------- */
   const LIM = { name: 40, text: 2000, title: 100, memo: 1000, url: 2000, label: 100, mail: 254, num: 9999 };
   const okId = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !['__proto__', 'constructor', 'prototype'].includes(k);
@@ -392,7 +402,6 @@
   const LBC = { '': 'lb-none', 'インハウス（自社）': 'lb-g', 'インハウス（代理店）': 'lb-y', 'アウト（代理店）': 'lb-o', 'インハウス': 'lb-g', '協力店': 'lb-y', '協力会社': 'lb-b' };
   const lblCls = (v) => (Object.hasOwn(LBC, v) ? LBC[v] : 'lb-x' + ([...v].reduce((n, c) => n + c.codePointAt(0), 0) % 4));
   const lblTag = (t) => `<span class="lbl ${lblCls(labelOf(t))}" title="区分ラベル：${esc(labelOf(t) || '未設定')}">${esc(labelOf(t) || '未設定')}</span>`;
-  /* 管理者には新人を付けないので、主担当の候補と「担当ごと」の箱から管理者を外す。すでに主担当になっている管理者は、その新人が見えなくならないように残す */
   /** 管理者の表示名か。同じ表示名のリーダーがいるときはリーダーとして扱う。招待の一覧を読めるのは管理者だけなので、リーダーの画面で名前から分かるのは最初の管理者だけ */
   function isAdm(n) {
     n = String(n || '').trim(); if (!n) return false;
@@ -400,12 +409,6 @@
     if ((!SES.owner && n === ME) || has('leader')) return false;
     return n === MV.OWNER_NAME || n === ownerName() || (SES.owner && n === ME) || has('admin');
   }
-  /** 画面に出す選択肢：だれの主担当にもなっていない管理者は出さない */
-  const optsVis = (k) => optsOf(k).filter((v) => k !== 'main' || !isAdm(v) || useOf(k, v));
-  /** 新しく選べる選択肢：主担当はリーダーだけ */
-  const optsPick = (k, list) => (list || optsOf(k)).filter((v) => k !== 'main' || !isAdm(v));
-  const ADMNG = '管理者は主担当にできません。リーダーの名前を入れてください';
-  const admNg = (k, v) => k === 'main' && isAdm(v);
   /**
    * 追加した管理者の名前を、全員で共有する主担当の選択肢から外す（リーダーの画面では管理者と見分けられず、0名の箱が残るため）。
    * 管理者がほかの変更を保存するときに一緒に直す。だれかの主担当になっている名前と、担当者名の記録（master.people）は変えない
@@ -416,19 +419,18 @@
     if (l.length !== S.master.opts.main.length) S.master.opts.main = l;
   }
   /** 選択肢から選ぶ欄。選択肢から外した値をいま使っている人は、その値をそのまま残して見せる */
-  function optSel(k, cur, attrs, own) {
+  function optSel(k, cur, attrs) {
     cur = String(cur || '').trim();
-    const pick = optsPick(k), list = own && !pick.includes(own) ? pick.concat(own) : pick;
-    if (cur && !list.includes(cur) && optsOf(k).includes(cur)) list.push(cur); // すでに主担当になっている管理者
+    const list = optsOf(k);
     const keep = cur && !list.includes(cur);
     return `<select ${attrs}><option value="">未設定</option>${list.map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}${keep ? `<option value="${esc(cur)}" selected>${esc(cur)}（選択肢から削除済み）</option>` : ''}</select>`;
   }
   /** 選択肢を編集：一覧と削除、追加の欄 */
   /* 選択肢の削除：1件ずつの削除ボタンは置かず、チェックを入れて「選択したN件を削除」、確かめてから消す */
   const OSEL = { dept: [], label: [], main: [] }, OCF = {};
-  const oselOf = (k) => (OSEL[k] = (OSEL[k] || []).filter((v) => optsVis(k).includes(v)));
+  const oselOf = (k) => (OSEL[k] = (OSEL[k] || []).filter((v) => optsOf(k).includes(v)));
   function optEd(k) {
-    const list = optsVis(k), sel = oselOf(k);
+    const list = optsOf(k), sel = oselOf(k);
     const li = list.map((v) => { const n = useOf(k, v), on = sel.includes(v); return '<li' + (on ? ' class="on"' : '') + '><label class="opck"><input type="checkbox" data-a="opSel" data-k="' + k + '" data-v="' + esc(v) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(v) + 'を選ぶ"><span class="opv' + (k === 'label' ? ' lbl ' + lblCls(v) : '') + '">' + esc(v) + '</span></label>' + (n ? '<small class="mut">' + n + '名が使用中</small>' : '') + '</li>'; }).join('');
     const used = sel.filter((v) => useOf(k, v));
     const bar = sel.length && !OCF[k] ? '<div class="opbar" role="group" aria-label="選んだ選択肢"><span>' + sel.length + '件を選択中</span><button type="button" class="btn danger sm" data-a="opAsk" data-k="' + k + '">選択した' + sel.length + '件を削除</button><button type="button" class="lnk" data-a="opClr" data-k="' + k + '">選択を外す</button></div>' : '';
@@ -455,17 +457,14 @@
     v = String(v || '').trim().replace(/\s+/g, ' ');
     if (!v) return { err: `${OPTL[k]}の名前を入れてください` };
     if (v.length > 20) return { err: '20文字以内で入れてください' };
-    if (admNg(k, v)) return { err: ADMNG };
     const list = optsOf(k);
     if (list.includes(v)) return { err: `「${v}」はすでに選択肢にあります` };
     S.master.opts[k] = list.concat(v);
-    if (k === 'main' && !(S.master.people || []).includes(v)) S.master.people = (S.master.people || []).concat(v);
     save();
     return { msg: `${OPTL[k]}の選択肢に「${v}」を追加しました` };
   }
   function optDelV(k, v) {
     S.master.opts[k] = optsOf(k).filter((x) => x !== v);
-    if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); }
     save();
     const n = useOf(k, v);
     return { msg: `「${v}」を選択肢から削除しました${n ? `。いま設定している${n}名の登録はそのまま残ります` : ''}` };
@@ -477,16 +476,16 @@
   const activeAt = (w) => DS.trainees().filter((t) => !endOf(t.id) && !orgRole(t.id) && (!t.start || t.start <= add(w, 6)));
   const optsOf = (k) => ((S.master.opts || {})[k] || []);
   /** 左の一覧の並び：面談する人、順調の順。
-   * ログイン中の人が主担当の新人がいれば、その人たち（own）を先に、ほかの担当（rest）を後に並べる。いなければ全員が rest */
+   * ログイン中の人のグループのメンバーがいれば、その人たち（own）を先に、ほかの担当（rest）を後に並べる。いなければ全員が rest */
   function groups(w) {
     const list = activeAt(w).map((t) => ({ t, c: clsOf(t.id, w).c, gap: nums(t.id, w).gap }));
     const by = (a, b) => (a.gap == null ? 1 : b.gap == null ? -1 : a.gap - b.gap);
     const rank = (a, b) => (a.c === b.c ? by(a, b) : a.c === 'focus' ? -1 : b.c === 'focus' ? 1 : a.c === 'normal' ? 1 : b.c === 'normal' ? -1 : 0);
     const meet = list.filter((x) => x.c !== 'normal').sort(rank);
     const norm = list.filter((x) => x.c === 'normal').sort(by);
-    const all = meet.concat(norm), own = all.filter((x) => mainOf(x.t) === ME), rest = all.filter((x) => mainOf(x.t) !== ME);
-    // 課ごとのときは、箱の並び順にそろえる
-    if (sgOf() === 'dept') { const ns = [...new Set([...optsOf('dept'), ...all.map((x) => String(x.t.dept || '').trim())])], at = (x) => { const d = String(x.t.dept || '').trim(); return d ? ns.indexOf(d) : ns.length; }; own.sort((a, b) => at(a) - at(b)); }
+    const all = meet.concat(norm), own = all.filter((x) => isMine(x.t.id)), rest = all.filter((x) => !own.includes(x));
+    // 箱の並び順にそろえる
+    { const ns = [...new Set([...optsOf('dept'), ...all.map((x) => String(x.t.dept || '').trim())])], at = (x) => { const d = String(x.t.dept || '').trim(); return d ? ns.indexOf(d) : ns.length; }; [own, rest].forEach((l) => l.sort((a, b) => at(a) - at(b))); }
     return { meet, norm, own, rest, order: own.concat(rest) };
   }
 
@@ -584,7 +583,7 @@
   /** 以前のアクションプランに残る「誰が」の表示名（先週の振り返りと編集履歴で使う）。新しいアクションプランには持たせない */
   const whoLabel = (v, tid) => {
     if (v === 'self') return '本人';
-    if (v === 'main' || v === 'u2') { const m = mainOf(DS.trainee(tid)); return m ? `主担当 ${m}` : '主担当'; }
+    if (v === 'main' || v === 'u2') { const l = DS.trainee(leadsOf(tid)[0]); return l ? `リーダー ${l.name}` : 'リーダー'; }
     if (v === 'u1') return '片桐';
     return String(v || '').startsWith('n:') ? v.slice(2) : '';
   };
@@ -605,11 +604,11 @@
     return up ? '先週より上がっています' : dn ? '先週より下がっています' : '横ばいです';
   }
 
-  /* ---------- 閲覧専用：リーダーが、自分が主担当ではない新人を開いたとき ----------
+  /* ---------- 閲覧専用：リーダーが、自分のグループではない人を開いたとき ----------
    * 画面は共通のまま作り、最後に入力欄を読むだけの表示に変えて、編集のボタンを外す（lockView）。
    * 操作の側でも、ボタン（A の各操作）と入力（下の capture のイベント）の両方で止める。 */
-  const roText = (t) => { const m = mainOf(t); return m ? `閲覧専用（主担当：${m}さん、または管理者のみ編集できます）` : '閲覧専用（主担当が未設定のため、管理者のみ編集できます）'; };
-  const roNote = (t) => `<p class="rolock" id="rolock" role="status">${esc(roText(t))}</p>`;
+  const roText = () => '閲覧専用（グループのリーダーと管理者だけが編集できます）';
+  const roNote = (t) => `<p class="rolock" id="rolock" role="status">${esc(roText())}</p>`;
   const EDA = ['aiAsk', 'recUrl', 'recDel', 'res', 'chg', 'chgEv', 'ev', 'carryP', 'pSel', 'pDelSel', 'addProm', 'addCom', 'mbNote', 'mbEdit', 'setCls', 'reason', 'endIt', 'restore'];
   function lockView() {
     if (view !== 'box' || !vtid || canEd(vtid)) return;
@@ -627,7 +626,7 @@
     if (tab === 'info') all('.sec > p.mut', (x) => x.remove());
     all('.recs > .rnone', (x) => { x.textContent = '録音はまだありません'; });
     all('[data-b],[data-num],[data-sup],[data-rb]', (x) => { if (!x.matches('input,textarea,select')) return; x.disabled = true; x.classList.add('rotx'); if (x.placeholder) x.placeholder = '未記入'; });
-    if (tab === 'end') { if (endOf(vtid)) all('.er', (x) => x.remove()); else b.innerHTML = '<div class="pad"><p class="empty-note">管理の終了は、主担当か管理者が行います。</p></div>'; }
+    if (tab === 'end') { if (endOf(vtid)) all('.er', (x) => x.remove()); else b.innerHTML = '<div class="pad"><p class="empty-note">管理の終了は、グループのリーダーか管理者が行います。</p></div>'; }
   }
   /** 入力欄・ボタンが、だれの記録に書き込むものか。どの新人のものでもなければ空（月間目標の画面は、リーダーも全員分を変えられる） */
   function tidOf(el) {
@@ -646,7 +645,7 @@
     return '';
   }
   const roOnly = (tid) => !tid || !canEd(tid);
-  const roStop = (tid) => { if (!tid || canEd(tid)) return false; toast(roText(DS.trainee(tid))); return true; };
+  const roStop = (tid) => { if (!tid || canEd(tid)) return false; toast(roText()); return true; };
   // 入力・貼り付け・ファイルの選択とドロップは、ほかの処理より先に確かめて止める
   ['input', 'change', 'focusin', 'keydown', 'drop'].forEach((ev) => root.addEventListener(ev, (e) => {
     const el = ev === 'drop' ? e.target.closest && e.target.closest('[data-rdz]') : e.target; if (!el) return;
@@ -657,18 +656,18 @@
 
   /* ---------- 画面：外枠 ---------- */
   let view = 'box', vtid = null, tab = 'now';
-  /** 上の帯：アプリ名、週の切り替え（曜日つき）、氏名・主担当で探す、ログイン中の人 */
+  /** 上の帯：アプリ名、週の切り替え（曜日つき）、氏名で探す、ログイン中の人 */
   function appbar(w) {
     const i = WEEKS.indexOf(w);
     return `<header class="appbar"><button type="button" class="brand" data-a="home" aria-label="週次面談のトップへ戻る" title="トップへ戻る">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></button>
 <div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">面談日 ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>
-<label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名・主担当で探す" aria-label="氏名・主担当で探す" autocomplete="off"></label>
+<label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名で探す" aria-label="氏名で探す" autocomplete="off"></label>
 <span class="uchip" title="${esc(SES.email)}"><b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span></header>`;
   }
-  let SQ = ''; // 上の帯の検索（氏名・主担当）
+  let SQ = ''; // 上の帯の検索（氏名）
   let BOXT = {}, QON = false; // 箱ごとの全員、検索で箱の合計を絞っているか
   const qn = (x) => nfkc(x).toLowerCase().replace(/\s+/g, '');
-  const qHit = (t) => (!SQ.trim() || qn(t.name + mainOf(t)).includes(qn(SQ)));
+  const qHit = (t) => (!SQ.trim() || qn(t.name).includes(qn(SQ)));
   /** 左の一覧を検索の文字で絞る（描き直さずに表示だけ切り替える）。箱の人数と合計も、当てはまる人の分にする */
   function applyQ() {
     const q = SQ.trim(), pl = root.querySelector('.plist'); if (!pl) return;
@@ -807,7 +806,7 @@
     const ps = ws.flatMap((x) => promsOf(t.id, x)).filter((p) => !blankV(p.what)), jd2 = ps.filter(resOf), ok = jd2.filter((p) => !isX(resOf(p).v)).length, go = ps.filter((p) => contOf(p) > 1);
     const tx = (v, e = '未記入') => (blankV(v) ? `<i>${e}</i>` : esc(v));
     const row = (x) => { const r = rec(t.id, x), p = r.pre || {}, q = ps.filter((a) => a.wk === x); return `<tr><th scope="row">${md(x)}の週</th><td>${tx(blankV(p.gap) ? r.issue : p.gap)}</td><td>${tx(p.plan)}</td><td>${q.length ? `<ul>${q.map((a) => { const z = resOf(a), c = contOf(a); return `<li><b>${z ? (isX(z.v) ? '×' : '○') : '未判定'}</b> ${esc(a.what)}${c > 1 ? `（継続${c}週目）` : ''}${z && !blankV(z.note) ? `<small>結果：${esc(z.note)}</small>` : ''}${z && isX(z.v) && !blankV(z.why) ? `<small>理由：${esc(z.why)}</small>` : ''}</li>`; }).join('')}</ul>` : '<i>アクションプランなし</i>'}</td></tr>`; };
-    return `<header><h1>${esc(t.name)}　${+mo.slice(0, 4)}年${mLabel(mo)} 月次まとめ</h1><p>${esc(t.dept || '箱は未設定')}　主担当 ${esc(mainOf(t) || '未設定')}　${o.asOf ? `実績は${md(o.asOf)}まで` : 'MV日報 未連携'}　印刷日 ${ymd(DS.today())}</p></header>
+    return `<header><h1>${esc(t.name)}　${+mo.slice(0, 4)}年${mLabel(mo)} 月次まとめ</h1><p>${esc(t.dept || '箱は未設定')}　${o.asOf ? `実績は${md(o.asOf)}まで` : 'MV日報 未連携'}　印刷日 ${ymd(DS.today())}</p></header>
 <h2>今月の実績</h2><div class="prk">${K.map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div>
 <h2>アクションプランの達成状況</h2><div class="prk p5">${[['アクションプラン', ps.length + '件'], ['○ できた', ok + '件'], ['× できなかった', jd2.length - ok + '件'], ['未判定', ps.length - jd2.length + '件'], ['達成率', pc(ok, jd2.length)]].map(([l, v]) => `<div><span>${l}</span><b>${v}</b></div>`).join('')}</div><p class="prn">達成率は、判定済みのアクションプランに占める○の割合です。${go.length ? `継続中を含むアクションプランは${go.length}件あります。` : ''}</p>
 <h2>課題・打ち手・結果</h2><table><thead><tr><th scope="col">週</th><th scope="col">課題</th><th scope="col">変えた打ち手</th><th scope="col">アクションプランと結果</th></tr></thead><tbody>${ws.map(row).join('') || '<tr><td colspan="4">この月の記録はまだありません</td></tr>'}</tbody></table>`;
@@ -825,31 +824,32 @@
   function sidebar(w, cur) {
     const g = groups(w);
     // 1人ずつのカード：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）と、その週に記入がある人の「記入済」
-    const row = (x) => `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　主担当 ${mainOf(x.t) || '未設定'}　面談日 ${mdw(mtgOf(w))}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span></span>${alBadge(x.t, w)}<span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${sgOf() === 'dept' && isRookie(x.t) && orgNode(orgOf().mem[x.t.id]) && !/新人/.test(labelOf(x.t)) ? '<span class="lbl rk">新人</span>' : ''}${labelOf(x.t) ? lblTag(x.t) : ''}<span class="pdue ok"${filled(x.t.id, w) ? '' : ' hidden'}>記入済</span></span></a>`;
-    const opt = (x) => `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${filled(x.t.id, w) ? '記入済・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}${mainOf(x.t) ? '・' + esc(mainOf(x.t)) : ''}）</option>`;
+    const row = (x) => `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　面談日 ${mdw(mtgOf(w))}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span></span>${alBadge(x.t, w)}<span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span></span><span class="pl2">${sgOf() === 'dept' && isRookie(x.t) && orgNode(orgOf().mem[x.t.id]) && !/新人/.test(labelOf(x.t)) ? '<span class="lbl rk">新人</span>' : ''}${labelOf(x.t) ? lblTag(x.t) : ''}<span class="pdue ok"${filled(x.t.id, w) ? '' : ' hidden'}>記入済</span></span></a>`;
+    const opt = (x) => `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${filled(x.t.id, w) ? '記入済・' : ''}${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}）</option>`;
     const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
     const nEnd = DS.trainees().filter((t) => endOf(t.id)).length, act = activeAt(w).length > 0;
     // スマホの「人を選ぶ」も、自分の担当を一番上にまとめる
     const og = (l, xs) => (xs.length ? `<optgroup label="${l} ${xs.length}名">${xs.map(opt).join('')}</optgroup>` : ''), ot = (xs) => xs.filter((x) => g.rest.includes(x));
     // 人と箱の操作。箱の操作は、一覧が出るPCだけに出す（CSS）
     const ab = (a, l, c = '') => `<button type="button" class="addt${c}" data-a="${a}">${l}</button>`;
-    const tools = `<div class="addrow">${ab('addT', '人を追加')}${act ? ab('boxOrg', '箱を整理', ' boxorg') + ab('gAdd', '箱を追加', ' boxadd') : ''}${SES.owner ? ab('mvMap', '氏名紐付け') : ''}${SES.owner && DS.trainees().length ? ab('delPpl', '人を削除') : ''}</div>${act && GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}`;
+    const tools = `<div class="addrow">${ab('addT', '人を追加')}${act ? ab('boxOrg', '箱を整理', ' boxorg') + (orgHas() ? '' : ab('gAdd', '箱を追加', ' boxadd')) : ''}${SES.owner ? ab('mvMap', '氏名紐付け') : ''}${SES.owner && DS.trainees().length ? ab('delPpl', '人を削除') : ''}</div>${act && GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}`;
     return `<aside class="side">
-<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分の担当', g.own)}${og('面談する人', ot(g.meet))}${og('順調', ot(g.norm))}${orgLeads().length ? `<optgroup label="リーダー ${orgLeads().length}名">${orgLeads().map((t) => `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : ''}</select></label>
-${act ? `<div class="sgrp" role="group" aria-label="左の一覧のまとめ方">${[['dept', '課ごと'], ['main', '担当ごと']].map(([k, l]) => `<button type="button" data-a="sideGroup" data-v="${k}"${sgOf() === k ? ' class="on"' : ''} aria-pressed="${sgOf() === k}">${l}</button>`).join('')}</div>` : ''}
+<label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分のグループ', g.own)}${og('面談する人', ot(g.meet))}${og('順調', ot(g.norm))}${orgLeads().length ? `<optgroup label="リーダー ${orgLeads().length}名">${orgLeads().map((t) => `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : ''}</select></label>
 <div class="plist">${plistBody(w, g, cur, row)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav><nav class="snav bdnav" aria-label="チーム一覧"><a href="#board"${view === 'board' || view === 'team' ? ' class="on"' : ''}>チーム一覧</a></nav><nav class="snav orgnav" aria-label="組織と計画"><a href="#org"${view === 'org' ? ' class="on"' : ''}>組織と計画</a></nav>
 ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.rootOwner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}</div>
 <p class="savest" id="savest">${saveMsg()}</p>
-<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>
+${capMsg()}<div class="sfoot"><p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>
 <div class="acct"><p class="me" title="${esc(SES.email)}"><b>${esc(ME)}</b></p><button type="button" class="lnk lo" data-a="logout">ログアウト</button><span class="em" title="${esc(SES.email)}">${esc(SES.email)}</span></div></div>${sgrip()}
 </aside>`;
   }
 
-  /* ---------- 左の一覧：課ごと（または担当ごと）の開閉できる箱 ----------
+  /* ---------- 左の一覧：課ごとの開閉できる箱 ----------
    * 箱の見出しを押すと、その下に氏名が並ぶ。箱は開いて始まり、閉じた箱は各自のブラウザに覚える（S.ui.closedGroups）。管理終了の箱だけは閉じて始まる（S.ui.openGroups）。
-   * 管理終了は一番下。自分が主担当の新人がいるときは、その人たちの箱をさらに上に出す。検索のときは当てはまる箱を開いて見せる */
-  const sgOf = () => (S.ui.sideGroup === 'main' ? 'main' : 'dept');
+   * 管理終了は一番下。自分のグループのメンバーがいるときは、その人たちの箱をさらに上に出す。検索のときは当てはまる箱を開いて見せる */
+  /** 組織に人が入っていれば、左の一覧は課、グループ、人だけにする。以前の箱の登録はそのまま残る */
+  const orgHas = () => { const m = orgOf().mem; return Object.keys(m).some((id) => orgNode(m[id]) && DS.trainee(id)); };
+  const sgOf = () => 'dept';
   const CARET = '<svg class="car" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let GREN = null; // 左の一覧で名前を変えている箱 { key, md, name }
   let GADD = false; // 左の一覧で新しい箱の名前を入れている
@@ -860,7 +860,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
   }
   function gBox(key, label, n, inner, o = {}) {
     const open = gOpen(key);
-    const bx = o.box; // { md, name } 課・部署／主担当の箱（管理終了は含めない）
+    const bx = o.box; // { md, name } 課・部署の箱（管理終了は含めない）
     const ren = bx && GREN && GREN.key === key;
     const head = ren
       ? '<span class="gbt grinw">' + CARET + '<input class="grin" data-gren="' + esc(key) + '" value="' + esc(GREN.value != null ? GREN.value : label) + '" maxlength="20" aria-label="' + esc(label) + 'の新しい名前"></span>'
@@ -889,16 +889,15 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
   }
   /** 左の一覧に出す箱と、その並び。箱は [名前, 中の人] */
   function listBoxes(g) {
-    const md = sgOf(), rest = g.order, keyOf = (t) => (md === 'main' ? mainOf(t) : String(t.dept || '').trim());
-    const names = [...new Set([...optsVis(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
+    const md = sgOf(), rest = g.order, keyOf = (t) => String(t.dept || '').trim();
+    const names = [...new Set([...optsOf(md), ...rest.map((x) => keyOf(x.t))].filter(Boolean))];
     const bx = names.map((nm) => [nm, rest.filter((x) => keyOf(x.t) === nm)]);
     const none = rest.filter((x) => !keyOf(x.t));
     if (none.length) bx.push(['', none]);
     // 人がいない箱も、移し先として見えるように出す（検索のときは出さない）
-    // 試作データの選択肢（主担当）は、誰も入っていなければ左の一覧には出さない（「箱を整理」には残る）
+    // 試作データの選択肢は、誰も入っていなければ左の一覧には出さない（「箱を整理」には残る）
     const seedOpt = (MV.seedOptions || {})[md] || [];
-    // 管理者の箱は、担当の新人が一覧にいるときだけ出す
-    const shown = bx.filter(([nm, xs]) => xs.length || !(seedOpt.includes(nm) || admNg(md, nm)));
+    const shown = bx.filter(([nm, xs]) => xs.length || !seedOpt.includes(nm));
     const ownAt = (xs) => { const i = g.own.findIndex((x) => xs.includes(x)); return i < 0 ? g.own.length : i; }; // 自分の担当がいる箱を先に出す
     shown.sort((a, b2) => ownAt(a[1]) - ownAt(b2[1]) || (a[1].length ? 0 : 1) - (b2[1].length ? 0 : 1));
     return { md, rest, keyOf, shown, ownAt };
@@ -920,11 +919,10 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const has = (xs) => xs.some((x) => x.t.id === cur);
     BOXT = {};
     const { md, rest, keyOf, shown: all, ownAt } = listBoxes(g);
-    // 課ごとのときは、組織に入っている人を組織の箱へまとめる。中の人が全員移った箱と、組織と同じ名前の空の箱は出さない
-    const inOrg = (t) => md === 'dept' && !!orgNode(orgOf().mem[t.id]), names = new Set(Object.values(orgOf().nodes).map((n) => n.name));
-    const shown = md !== 'dept' || !names.size ? all : all.map(([nm, xs]) => [nm, xs.filter((x) => !inOrg(x.t))]).filter(([nm, xs]) => xs.length || !(names.has(nm) || DS.trainees().some((t) => inOrg(t) && String(t.dept || '').trim() === nm)));
-    shown.forEach(([nm]) => { BOXT[md + ':' + nm] = rest.map((x) => x.t).filter((t) => keyOf(t) === nm && !inOrg(t)); });
-    const tree = md === 'dept' && Object.keys(orgOf().mem).some((id) => orgNode(orgOf().mem[id])) ? orgTreeBoxes(w, g, cur, row) : '';
+    // 組織に人が入っていれば組織の箱だけを出す。まだ組織に入っていない人は、見えなくならないように一番下の1つの箱にまとめる
+    const org = orgHas(), shown = org ? [] : all, out0 = org ? rest.filter((x) => !orgNode(orgOf().mem[x.t.id])) : [];
+    shown.forEach(([nm]) => { BOXT[md + ':' + nm] = rest.map((x) => x.t).filter((t) => keyOf(t) === nm); });
+    const tree = org ? orgTreeBoxes(w, g, cur, row) + (out0.length ? gBox('noorg', '組織に未所属', out0.length, out0.map(row).join(''), { cur: has(out0) }) : '') : '';
     const box = ([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.length, xs.map(row).join(''), { cur: has(xs), box: { md, name: nm }, sum: boxSum(BOXT[md + ':' + nm], w) });
     const mine = shown.filter(([, xs]) => ownAt(xs) < g.own.length), them = shown.filter((x) => !mine.includes(x));
     let out = '<p class="dhint">ドラッグで移動可</p>' + tree + mine.map(box).join('') + them.map(box).join('');
@@ -932,21 +930,17 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     if (ended.length) out += gBox('ended', '管理終了', ended.length, ended.map((t) => '<a class="pe' + (t.id === cur ? ' on' : '') + '" href="' + hp(t.id, 'now') + '"><span class="pen">' + esc(t.name) + '</span><span class="mut sm">' + ymd(endOf(t.id).end) + '</span></a>').join(''), { cls: 'endg', cur: ended.some((t) => t.id === cur) });
     return out;
   }
-  /* ---------- 左の一覧の箱を整理（課・部署／主担当）：名前の変更・並び順・まとめる・人ごとに移す ---------- */
-  const BOXL = { dept: '課・部署', main: '主担当' };
+  /* ---------- 左の一覧の箱を整理（課・部署）：名前の変更・並び順・まとめる・人ごとに移す ---------- */
+  const BOXL = { dept: '課・部署' };
   let BX = null; // { k, sel: [], msg }
   const boxVal = (t, k) => (k === 'main' ? mainOf(t) : String(t[k] || '').trim());
-  const boxNames = (k) => [...new Set([...optsVis(k), ...DS.trainees().map((t) => boxVal(t, k))].filter(Boolean))];
+  const boxNames = (k) => [...new Set([...optsOf(k), ...DS.trainees().map((t) => boxVal(t, k))].filter(Boolean))];
   const boxCount = (k, v) => DS.trainees().filter((t) => !endOf(t.id) && !orgRole(t.id) && boxVal(t, k) === v).length;
-  /** 主担当を変えると編集できる人も変わる。リーダーは、自分が主担当の新人の分だけ変えられる */
-  const ROMAIN = '主担当を変えられるのは、今の主担当か管理者だけです';
-  const mainNg = (k, names) => k === 'main' && DS.trainees().some((t) => names.includes(mainOf(t)) && !canEd(t.id));
   function boxSetPerson(tid, k, v) {
     if (S.master.added && S.master.added[tid]) { S.master.added[tid][k] = v; return; }
     S.master.edits = S.master.edits || {};
     S.master.edits[tid] = Object.assign({}, S.master.edits[tid] || {});
     S.master.edits[tid][k] = v;
-    if (k === 'main') delete S.master.edits[tid].mainId;
   }
   /** 主担当の名前を、担当の新人・候補・担当者名の記録でまとめて変える。返り値は変えた新人の人数 */
   function renameMain(v, nm) {
@@ -954,7 +948,7 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     if (S.master.opts && Array.isArray(S.master.opts.main)) S.master.opts.main = swap(S.master.opts.main);
     S.master.people = swap(S.master.people);
     let n = 0;
-    DS.trainees().forEach((t) => { if (mainOf(t) === v) { boxSetPerson(t.id, 'main', nm); addLog(t.id, '主担当の表示名を' + v + 'から' + nm + 'に変更'); n++; } });
+    DS.trainees().forEach((t) => { if (mainOf(t) === v) { boxSetPerson(t.id, 'main', nm); n++; } });
     return n;
   }
   function boxSaveSide() { DS.useLocal(S.master); save(); clearTimeout(saveTimer); doSave(); if (Store.flush) Store.flush(); render(); }
@@ -964,12 +958,9 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     const g = GREN, inp = root.querySelector('.grin'), k = g.md, v = g.name;
     const nm = boxClean(inp && inp.value);
     if (cancel || !nm || nm === v) { if (!cancel && !nm) toast('箱の名前を入れてください'); GREN = null; render(); return; }
-    if (admNg(k, nm)) { toast(ADMNG); if (inp) { inp.focus(); inp.select(); } return; }
     if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です。1つにするときは「箱を整理」でまとめてください'); if (inp) { inp.focus(); inp.select(); } return; }
-    if (mainNg(k, [v])) { toast(ROMAIN); GREN = null; render(); return; }
     const list = optsOf(k);
     S.master.opts[k] = list.includes(v) ? list.map((x) => (x === v ? nm : x)) : list.concat(nm);
-    if (k === 'main') S.master.people = (S.master.people || []).map((x) => (x === v ? nm : x));
     let n = 0;
     DS.trainees().forEach((t) => { if (boxVal(t, k) === v) { boxSetPerson(t.id, k, nm); addLog(t.id, BOXL[k] + 'の箱の名前を' + v + 'から' + nm + 'に変更'); n++; } });
     if (!gOpen(k + ':' + v)) { gSet(k + ':' + v, true); gSet(k + ':' + nm, false); }
@@ -984,11 +975,8 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       const n = orgNode(v); if (!n || from === n || !ownerOnly()) return;
       orgPut(tid, v); gSet('org:' + v, true); boxSaveSide(); toast(`${t.name}さんを「${orgPath(n)}」へ移動しました`); return;
     }
-    if (k === 'dept' && from) { if (!ownerOnly()) return; orgPut(tid, ''); }
     const prev = boxVal(t, k);
-    if (prev === v) { if (k === 'dept' && from) boxSaveSide(); return; }
-    if (k === 'main' && !canEd(tid)) { toast(ROMAIN); return; }
-    if (admNg(k, v)) { toast('管理者は主担当にできません。リーダーの箱へ移してください'); return; }
+    if (prev === v) return;
     boxSetPerson(tid, k, v);
     addLog(tid, BOXL[k] + 'の箱を' + (prev || '未設定') + 'から' + (v || '未設定') + 'へ移動');
     gSet(k + ':' + v, true);
@@ -1136,14 +1124,13 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       + '<span class="bxc">' + boxCount(k, v) + '名</span>'
       + '<span class="bxmv"><button type="button" class="btn sec sm" data-bx="up" data-v="' + esc(v) + '"' + (i === 0 ? ' disabled' : '') + '>上へ</button><button type="button" class="btn sec sm" data-bx="dn" data-v="' + esc(v) + '"' + (i === names.length - 1 ? ' disabled' : '') + '>下へ</button><button type="button" class="btn sec sm" data-bx="del" data-v="' + esc(v) + '"' + (useOf(k, v) ? ' disabled title="人がいる箱は、全員を別の箱へ移すと削除できます"' : '') + '>削除</button></span></li>').join('');
     const ppl = DS.trainees().filter((t) => !endOf(t.id) && !orgRole(t.id));
-    const psel = (t) => { const cur = boxVal(t, k); return '<select class="ie boxed bxp" data-bxp="' + esc(t.id) + '"' + (k === 'main' && !canEd(t.id) ? ' disabled title="' + ROMAIN + '"' : '') + ' aria-label="' + esc(t.name) + 'の箱"><option value=""' + (cur ? '' : ' selected') + '>未設定</option>' + names.filter((v) => v === cur || !admNg(k, v)).map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + (cur && !names.includes(cur) ? '<option selected>' + esc(cur) + '</option>' : '') + '</select>'; };
+    const psel = (t) => { const cur = boxVal(t, k); return '<select class="ie boxed bxp" data-bxp="' + esc(t.id) + '"' + ' aria-label="' + esc(t.name) + 'の箱"><option value=""' + (cur ? '' : ' selected') + '>未設定</option>' + names.map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + (cur && !names.includes(cur) ? '<option selected>' + esc(cur) + '</option>' : '') + '</select>'; };
     return '<div class="mdl bxm" role="dialog" aria-modal="true" aria-labelledby="bxt"><div class="bxhd"><h2 id="bxt">箱を整理</h2><button type="button" class="lnk" data-bx="close">閉じる</button></div>'
-      + '<div class="sgrp bxtabs" role="tablist" aria-label="整理する箱の種類">' + [['dept', '課・部署'], ['main', '主担当']].map(([x, l]) => '<button type="button" role="tab" data-bx="tab" data-v="' + x + '"' + (k === x ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + '>' + l + '</button>').join('') + '</div>'
       + '<p class="mut sm bxlead">' + BOXL[k] + 'の箱を、名前の変更・並び替え・まとめ・人ごとの移動で自由に組み替えられます。変えた内容は左の一覧と基本情報にすぐ反映されます。' + (k === 'dept' ? '各人の区分ラベルは変わりません。' : '') + '</p>'
       + '<div class="bxadd"><label for="bxnew">新しい箱を作る</label><input class="ie boxed" id="bxnew" maxlength="20" placeholder="箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sm" data-bx="add">箱を追加</button></div>'
       + '<ul class="bxl" aria-label="' + BOXL[k] + 'の箱">' + (rows || '<li class="mut sm">まだ箱はありません</li>') + '</ul>'
       + '<div class="bxmerge"><p class="bxmt"><b>選択した箱を1つにまとめる</b><span class="mut sm">' + (sel.length ? sel.length + '件を選択中（' + sel.map(esc).join('、') + '）' : '上の一覧でまとめる箱にチェックを入れてください') + '</span></p>'
-      + '<div class="bxmr"><select class="ie boxed" id="bxto" aria-label="まとめ先の箱"><option value="">まとめ先の箱を選ぶ</option>' + optsPick(k, names).map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('') + '</select><span class="mut sm">または</span><input class="ie boxed" id="bxton" maxlength="20" placeholder="新しい箱の名前" aria-label="まとめ先の新しい箱の名前"><button type="button" class="btn sm" data-bx="merge"' + (sel.length >= 2 ? '' : ' disabled') + '>選択した箱をまとめる</button></div></div>'
+      + '<div class="bxmr"><select class="ie boxed" id="bxto" aria-label="まとめ先の箱"><option value="">まとめ先の箱を選ぶ</option>' + names.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('') + '</select><span class="mut sm">または</span><input class="ie boxed" id="bxton" maxlength="20" placeholder="新しい箱の名前" aria-label="まとめ先の新しい箱の名前"><button type="button" class="btn sm" data-bx="merge"' + (sel.length >= 2 ? '' : ' disabled') + '>選択した箱をまとめる</button></div></div>'
       + '<div class="bxppl"><p class="bxmt"><b>人ごとに箱を変える</b><span class="mut sm">まとめたあとも、いつでも別の箱や未設定へ移せます</span></p><ul>' + ppl.map((t) => '<li><span class="bxpn">' + esc(t.name) + '</span>' + psel(t) + '</li>').join('') + '</ul></div>'
       + '<p class="bxmsg" role="status">' + esc(BX.msg || '') + '</p></div>';
   }
@@ -1153,9 +1140,9 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
     m.innerHTML = boxHtml();
     if (id) { const e = document.getElementById(id); if (e) e.focus(); }
   }
-  function openBoxOrg(kind) {
+  function openBoxOrg() {
     if (document.querySelector('.modal')) return;
-    BX = { k: kind || sgOf(), sel: [], msg: '' };
+    BX = { k: 'dept', sel: [], msg: '' };
     const m = document.createElement('div');
     m.className = 'modal'; m.id = 'boxorgm';
     m.innerHTML = boxHtml();
@@ -1169,7 +1156,6 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       if (el.dataset.bxp) {
         const k = BX.k, tid = el.dataset.bxp, t = DS.trainee(tid), v = el.value, prev = boxVal(t, k);
         if (v === prev) return;
-        if (k === 'main' && !canEd(tid)) { BX.msg = ROMAIN; boxDraw(); return; }
         boxSetPerson(tid, k, v);
         addLog(tid, BOXL[k] + 'の箱を' + (prev || '未設定') + 'から' + (v || '未設定') + 'へ移動');
         BX.msg = t.name + 'さんを' + (v ? '「' + v + '」' : '未設定') + 'へ移しました';
@@ -1181,15 +1167,12 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       const b = e.target.closest('[data-bx]'); if (!b || b.tagName !== 'BUTTON') return;
       const a = b.dataset.bx, k = BX.k, v = b.dataset.v;
       if (a === 'close') return close();
-      if (a === 'tab') { BX.k = v === 'main' ? 'main' : 'dept'; BX.sel = []; BX.msg = ''; boxDraw(); return; }
       if (a === 'add') {
         const inp = m.querySelector('#bxnew'), nm = boxClean(inp.value);
         if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
         if (nm.length > 20) { BX.msg = '20文字以内で入れてください'; boxDraw(); return; }
-        if (admNg(k, nm)) { BX.msg = ADMNG; boxDraw(); return; }
         if (boxNames(k).includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です'; boxDraw(); return; }
         S.master.opts[k] = optsOf(k).concat(nm);
-        if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
         BX.msg = '「' + nm + '」の箱を追加しました';
         boxDone(); return;
       }
@@ -1198,12 +1181,9 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         if (!nm) { BX.msg = '箱の名前を入れてください'; boxDraw(); return; }
         if (nm === v) { BX.msg = '名前は変わっていません'; boxDraw(); return; }
         const names = boxNames(k);
-        if (admNg(k, nm)) { BX.msg = ADMNG; boxDraw(); return; }
         if (names.includes(nm)) { BX.msg = '「' + nm + '」はすでにある箱です。1つにするときはチェックを入れてまとめてください'; boxDraw(); return; }
-        if (mainNg(k, [v])) { BX.msg = ROMAIN; boxDraw(); return; }
         const list = optsOf(k);
         S.master.opts[k] = list.includes(v) ? list.map((x) => (x === v ? nm : x)) : list.concat(nm);
-        if (k === 'main') S.master.people = (S.master.people || []).map((x) => (x === v ? nm : x));
         let n = 0;
         DS.trainees().forEach((t) => { if (boxVal(t, k) === v) { boxSetPerson(t.id, k, nm); addLog(t.id, BOXL[k] + 'の箱の名前を' + v + 'から' + nm + 'に変更'); n++; } });
         BX.sel = BX.sel.map((x) => (x === v ? nm : x));
@@ -1213,7 +1193,6 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
       if (a === 'del') {
         if (useOf(k, v)) return;
         S.master.opts[k] = optsOf(k).filter((x) => x !== v);
-        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => x !== v); }
         BX.msg = '「' + v + '」の箱を削除しました';
         boxDone(); return;
       }
@@ -1230,8 +1209,6 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         if (sel.length < 2) { BX.msg = 'まとめる箱を2つ以上選んでください'; boxDraw(); return; }
         const typed = boxClean(m.querySelector('#bxton').value), to = typed || m.querySelector('#bxto').value;
         if (!to) { BX.msg = 'まとめ先の箱を選ぶか、新しい箱の名前を入れてください'; boxDraw(); return; }
-        if (mainNg(k, sel.filter((x) => x !== to))) { BX.msg = ROMAIN; boxDraw(); return; }
-        if (admNg(k, to)) { BX.msg = ADMNG; boxDraw(); return; }
         let list = [...new Set([...boxNames(k), ...optsOf(k)])];
         if (!list.includes(to)) list = list.concat(to);
         let n = 0;
@@ -1241,7 +1218,6 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
         list = list.filter((x) => !gone.includes(x));
         if (!list.includes(to)) list.splice(Math.max(0, at), 0, to);
         S.master.opts[k] = list;
-        if (k === 'main') { S.master.people = (S.master.people || []).filter((x) => !gone.includes(x)); if (!S.master.people.includes(to)) S.master.people.push(to); }
         BX.sel = [];
         BX.msg = sel.map((x) => '「' + x + '」').join('') + 'を「' + to + '」にまとめました（' + n + '名を移動）';
         boxDone(); return;
@@ -1288,10 +1264,10 @@ ${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid
 
   /** 月次まとめの印刷は管理者だけに出す（押されたときも printMonth で止める） */
   const PRB = (tid) => (SES.owner ? `<button type="button" class="btn sec sm prb" data-a="prMonth" data-tid="${tid}">月次まとめを印刷</button>` : '');
-  const TABS = [['now', '今週の面談'], ['past', '月間レビュー'], ['trend', '推移'], ['info', '基本情報'], ['end', '管理終了']];
+  const TABS = [['now', '今週の面談'], ['past', '月間レビュー'], ['trend', '推移'], ['recs', '録音<span class="tbx">の一覧</span>'], ['info', '基本情報'], ['end', '管理終了']];
   function boxHead(t, w) {
     const e = endOf(t.id), c = e ? 'ended' : clsOf(t.id, w).c;
-    return `<header class="bh"><div class="bt1"><div class="bti"><div class="nml"><h1>${esc(t.name)}${badge(c)}</h1>${alTags(t, w)}${PRB(t.id)}</div></div>${e ? '' : mvPill(t, w)}</div><div class="bt2"><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}　主担当 ${esc(mainOf(t) || '未設定')}</p><p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></div></header>
+    return `<header class="bh"><div class="bt1"><div class="bti"><div class="nml"><h1>${esc(t.name)}${badge(c)}</h1>${alTags(t, w)}${PRB(t.id)}</div></div>${e ? '' : mvPill(t, w)}</div><div class="bt2"><p class="meta">${lblTag(t)}${esc(t.dept || '箱は未設定')}　入社 ${esc(jd(t.join)) || '未設定'}</p><p class="why">${e ? `${ymd(e.end)}に管理終了（${esc(REASON[e.reason] || 'その他')}）` : esc(whyText(t.id, w))}</p></div></header>
 <nav class="tabs" role="tablist">${TABS.map(([k, l]) => `<a role="tab" href="${hp(t.id, k)}" data-tab="${k}"${tab === k ? ' class="on" aria-selected="true"' : ''}>${l}</a>`).join('')}</nav>`;
   }
 
@@ -1639,11 +1615,21 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
   /** メモの対象の欄。以前の「教育担当者の振り返り」へのメモは、課題・解決策のメモとして見せる */
   const blkOf = (c) => (c.block === 'refl' ? 'ana' : c.block || '');
   const cblkName = (k) => (CBLK.find((x) => x[0] === (k || '')) || CBLK[0])[1];
+  /** メモ欄の開閉。端末ごとに覚え、はじめは閉じている。閉じている間は、画面の右端に「メモ」のボタンだけを残す */
+  const MEMOK = 'mv_memo_v1';
+  let MEMOO = false; try { MEMOO = localStorage.getItem(MEMOK) === '1'; } catch (e) { /* 覚えられないときは、開いている間だけ */ }
+  const memoSet = (on) => { MEMOO = on; try { localStorage.setItem(MEMOK, on ? '1' : '0'); } catch (e) { /* 画面の切り替えは続ける */ } render(); };
+  const memoTab = () => {
+    if (MEMOO || view !== 'box' || tab !== 'now' || !vtid || orgRole(vtid) || !DS.trainee(vtid)) return '';
+    const n = comsOf(vtid, S.ui.week).length;
+    return `<button type="button" class="mtab" data-a="memoOpen" aria-label="メモを開く${n ? `（${n}件）` : ''}">メモ${n ? `<b>${n}</b>` : ''}</button>`;
+  };
   function comAside(t, w) {
+    if (!MEMOO) return '';
     const all = comsOf(t.id, w), cf = S.ui.comF == null || S.ui.comF === 'refl' ? 'all' : S.ui.comF;
     const cs = cf === 'all' ? all : all.filter((c) => blkOf(c) === cf);
     const fsel = '<select class="ie boxed cmf" data-a2="comF" aria-label="メモを欄で絞り込む"><option value="all">すべて（' + all.length + '件）</option>' + CBLK.map(([k, l]) => { const n = all.filter((c) => blkOf(c) === k).length; return '<option value="' + k + '"' + (cf === k ? ' selected' : '') + '>' + l + '（' + n + '件）</option>'; }).join('') + '</select>';
-    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
+    return `<aside class="cm" id="memo"><div class="msplit" data-msplit role="separator" aria-orientation="vertical" aria-label="メモの幅を変える" title="左右にドラッグして幅を変える"></div><div class="cmh"><h3>メモ<span>面談中のメモ（自由記載）</span></h3><button type="button" class="lnk cmw" data-a="memoW">${(S.ui.memoW || 0) >= 400 ? '戻す' : '広げる'}</button><button type="button" class="lnk" data-a="memoClose">閉じる</button></div><div class="cmfr">${fsel}</div><div class="cml">${cs.map(comItem).join('') || (all.length ? '<p class="mut sm">この欄のメモはまだありません。</p>' : '<p class="mut sm">この週のメモはまだありません。</p>')}</div>${comForm(t)}</aside>`;
   }
   const byName = (c) => c.name || (c.by === 'memo' ? '以前のメモ' : uname(c.by));
   const comItem = (c) => { const blk = blkOf(c), lbl = cblkName(blk), tag = blk ? `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="${esc(blk)}" title="押すと「${esc(lbl)}」へ移動">${lbl}</button>` : `<button type="button" class="cbk cbkl" data-a="memoJump" data-k="" title="押すとページの先頭へ移動">${lbl}</button>`; return `<div class="ci" data-cid="${esc(c.id)}">${av(byName(c))}<div><p class="cn"><b>${esc(byName(c))}</b><span class="mut">${c.ts ? fmtTs(c.ts) : md(c.at)}</span>${tag}</p><p class="ct">${esc(c.text)}</p></div></div>`; };
@@ -1687,30 +1673,50 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
       + `<div class="rin"><span class="rn">${esc(!r ? '録音は入っていません' : file ? r.fileName || '録音' : (r.fileName && r.fileName !== ti ? r.fileName + '　' : '') + (r.url || ''))}</span>${file ? `<span class="rs">${mb1(r.sizeBytes || 0)} MB</span>` : ''}<span class="rby">${esc(x.createdBy || '')} ${fmtTs(x.createdAt)}</span></div>`
       + (memo ? `<textarea class="ie boxed rme"${at} data-f="memo" maxlength="${LIM.memo}" rows="2" placeholder="メモ" aria-label="録音のメモ">${esc(b.memo || '')}</textarea>` : '') + (PLAY[id] ? `<audio class="rau" controls src="${PLAY[id]}"></audio>` : '') + '</li>';
   }
+  const recInit = () => { if (!recOn) { recOn = true; REC.onChange(() => { capSync(); refreshRec(); }); REC.start(); } };
+  /** 録音の保存容量：使っている量の目安と、8割に達したときに管理者だけへ出す知らせ（録音データの欄と左下） */
+  const RCAP = 1024 * 1048576, recUsed = () => REC.list().reduce((n, r) => n + Math.ceil((r.sizeBytes || 0) / 3) * 4, 0);
+  const capTx = () => { const u = SES.owner && REC ? recUsed() : 0; return u >= RCAP * 0.8 ? `録音の容量が残りわずかです（${Math.round(u / 1048576).toLocaleString('en-US')}MB / 1,024MB）` : ''; };
+  const capMsg = () => (SES.owner && REC ? `<p class="capw" role="status">${capTx()}</p>` : '');
+  const capSync = () => root.querySelectorAll('.capw').forEach((x) => { const v = capTx(); if (x.textContent !== v) x.textContent = v; });
+  /** 録音の一覧：その人の録音を週をまたいで新しい順に。最初は10件で、「もっと見る」で10件ずつ増やす。週は登録した日の週。音声は「再生」を押したときだけ読み込む */
+  const RMAX = 10, RSHOW = {};
+  function recAll(t) {
+    if (!REC) return '';
+    recInit();
+    const rows = recRows(t.id).filter((x) => x.r), n = RSHOW[t.id] || RMAX, tid = esc(t.id), del = !roOnly(t.id) && REC.ready();
+    const li = rows.slice(0, n).map(({ r, b }) => {
+      const file = r.kind === 'file', u = file ? '' : MV.recOkUrl(r.url), id = esc(r.id), d = String(r.createdAt || '').slice(0, 10), wk = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${mdw(add(d, -pd(d).getDay()))}の週` : '-';
+      const bt = (a, l) => `<button type="button" class="btn sec sm" data-a="${a}" data-id="${id}" data-bid="${esc(b ? b.id : r.boxId)}" data-tid="${tid}">${l}</button>`;
+      return `<li class="rci" data-rid="${id}"><div class="rai"><span class="raw">${wk}</span><span class="rk ${file ? 'f' : 'u'}">${file ? '音声' : 'URL'}</span><b class="rat">${esc(recTitle(b, r) || r.fileName || r.url || 'タイトルなし')}</b><span class="rby">${fmtTs(r.createdAt)}　${esc(r.createdBy || '')}</span><span class="ra">${file ? (PLAY[r.id] ? '' : bt('recPlay', '再生')) : u ? `<a class="btn sec sm" href="${esc(u)}" target="_blank" rel="noopener noreferrer">リンクを開く</a>` : ''}${del ? bt('recDel', '削除') : ''}</span></div>${PLAY[r.id] ? `<audio class="rau" controls src="${PLAY[r.id]}"></audio>` : ''}</li>`;
+    }).join('');
+    return `<section class="sec recs" id="recall"><div class="sh"><h3>録音の一覧${rows.length ? `<span>${rows.length}件</span>` : ''}</h3></div>${REC.error() ? `<p class="rerr" role="alert">${esc(REC.error())}</p>` : ''}`
+      + (li ? `<ul class="rcl">${li}</ul>${rows.length > n ? `<p class="ram"><button type="button" class="btn sec sm" data-a="recMore" data-tid="${tid}">もっと見る</button></p>` : ''}` : `<p class="mut sm rnone">${REC.ready() || REC.error() ? 'まだ録音はありません' : '読み込んでいます'}</p>`) + '</section>';
+  }
   function recSec(t) {
     if (!REC) return '';
-    if (!recOn) { recOn = true; REC.onChange(() => refreshRec()); REC.start(); }
-    const used = REC.list().reduce((n, r) => n + Math.ceil((r.sizeBytes || 0) / 3) * 4, 0), cap = 1024 * 1048576, id = esc(t.id), nw = rnewOf(t.id), rows = recRows(t.id), seen = new Set();
+    recInit();
+    const used = recUsed(), cap = RCAP, id = esc(t.id), nw = rnewOf(t.id), rows = recRows(t.id), seen = new Set();
     const err = REC.error() ? '<p class="rerr" role="alert">' + esc(REC.error()) + '</p>' : '';
     // 以前の箱に書いたメモは、その箱の最初の行に1度だけ出す
     const li = rows.map((x) => { const m = !!(x.b && String(x.b.memo || '').trim() && !seen.has(x.b.id)); if (m) seen.add(x.b.id); return recRow(x, t.id, m); }).join('');
     return '<section class="sec recs" id="recsec"><div class="sh"><h3>録音データ</h3><span class="mut sm">音声ファイルやURLにタイトルを付けて、そのまま保管できます</span></div>'
-      + '<div class="rcap"><span>保存容量の目安：' + mb1(used) + ' MB / 1,024 MB</span><span class="rbar" aria-hidden="true"><i style="width:' + Math.max(used ? 1 : 0, Math.min(100, (used / cap) * 100)).toFixed(1) + '%"></i></span></div>' + err
+      + '<div class="rcap"><span>保存容量の目安：' + mb1(used) + ' MB / 1,024 MB</span><span class="rbar" aria-hidden="true"><i style="width:' + Math.max(used ? 1 : 0, Math.min(100, (used / cap) * 100)).toFixed(1) + '%"></i></span></div>' + capMsg() + err
       + `<div class="radd" data-rdz="${id}" data-tid="${id}" tabindex="0" role="group" aria-label="録音データの追加"><input class="ie boxed" data-rnew="title" data-tid="${id}" maxlength="${LIM.title}" value="${esc(nw.title)}" placeholder="タイトル（あとで見分けられる短い名前）" aria-label="追加する録音のタイトル">`
       + `<div class="rar"><label class="btn sm rpick">音声ファイルを選ぶ<input type="file" class="rfile" accept="${MV.REC_ACCEPT}" data-recf="${id}" data-tid="${id}" multiple></label><span class="mut sm">この枠へのドラッグや貼り付けでも保存できます（1ファイル25MBまで）</span>${PROG[t.id] ? `<b class="rprog" role="status">保存中 ${PROG[t.id]}</b>` : ''}</div>`
       + `<div class="rar"><input class="ie boxed" type="url" data-rnew="url" data-tid="${id}" maxlength="${LIM.url}" value="${esc(nw.url)}" placeholder="GoogleドライブなどのURLを貼る" aria-label="GoogleドライブなどのURLを貼る"><button type="button" class="btn sec sm" data-a="recUrl" data-tid="${id}">URLを追加</button></div></div>`
       + (li ? `<ul class="rcl">${li}</ul>` : `<p class="mut sm rnone">${REC.ready() || err ? 'まだ録音はありません' : '読み込んでいます'}</p>`) + '</section>';
   }
   function refreshRec() {
-    const el = document.getElementById('recsec');
-    if (!el || !vtid || view !== 'box' || tab !== 'now') return;
+    const all = tab === 'recs', el = document.getElementById(all ? 'recall' : 'recsec');
+    if (!el || !vtid || view !== 'box' || !(all || tab === 'now')) return;
     const a = document.activeElement;
     // 一覧の欄を直している間と、日本語の変換中は待つ。追加の枠の欄は書きかけを RNEW に持っているので、描き直して同じ位置から続けられる
     const inNew = !!(a && a.dataset && a.dataset.rnew);
     if (RCOMP || (a && el.contains(a) && a.matches('input:not([type=file]),textarea') && !inNew)) { clearTimeout(RWAIT); RWAIT = setTimeout(refreshRec, 400); return; }
     const at = inNew ? [a.dataset.rnew, a.selectionStart] : null;
     const t = DS.trainee(vtid); if (!t) return;
-    const d = document.createElement('div'); d.innerHTML = recSec(t);
+    const d = document.createElement('div'); d.innerHTML = all ? recAll(t) : recSec(t);
     // 再生中のバーは、描き直しても止めずにそのまま移す
     el.querySelectorAll('audio.rau').forEach((x) => { const n = d.querySelector('[data-rid="' + x.closest('.rci').dataset.rid + '"] audio'); if (n && x.src === n.src && !x.paused) { n.addEventListener('loadedmetadata', () => { n.currentTime = x.currentTime; n.play().catch(() => {}); }, { once: true }); } });
     el.replaceWith(d.firstElementChild);
@@ -1751,7 +1757,7 @@ ${selBar(ps, 'prom')}<div class="pl">${ps.length ? ps.map((p) => promRow(p)).joi
   function tabNow(t, w) {
     const lt = light(t.id, w);
     const o = { cmp: 1, opt: lt ? '<em class="opt">任意</em>' : '' };
-    return `<div class="now"${mwStyle()}><div class="nm">${mvSec(t, w)}${lastSec(t, w, o)}${anaSec(t, w, o)}${promSec(t, w, o)}${aiSec(t, w)}${shareSec(t, w, o)}${recSec(t)}<p class="foot mut sm" id="savedat">${savedText(t, w)}</p>${SES.owner ? `<p class="foot wkw"><button type="button" class="lnk" data-a="wkWipe" data-tid="${t.id}" data-w="${w}">この週の壁打ち履歴と編集履歴を消す</button></p>` : ''}</div>${comAside(t, w)}</div>`;
+    return `<div class="now${MEMOO ? '' : ' mc'}"${MEMOO ? mwStyle() : ''}><div class="nm">${mvSec(t, w)}${lastSec(t, w, o)}${anaSec(t, w, o)}${promSec(t, w, o)}${aiSec(t, w)}${shareSec(t, w, o)}${recSec(t)}<p class="foot mut sm" id="savedat">${savedText(t, w)}</p>${SES.owner ? `<p class="foot wkw"><button type="button" class="lnk" data-a="wkWipe" data-tid="${t.id}" data-w="${w}">この週の壁打ち履歴と編集履歴を消す</button></p>` : ''}</div>${comAside(t, w)}</div>`;
   }
 
   /* ---------- 月間カレンダー（出勤・契約）：各週のカレンダーで選んだ日を、その月のひと月分にまとめて見せる ---------- */
@@ -2017,8 +2023,6 @@ ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
     const ed = (f) => (S.master.added[t.id] ? `master.added.${t.id}.${f}` : `master.edits.${t.id}.${f}`);
     if (!S.master.added[t.id] && S.master.edits[t.id] == null) S.master.edits[t.id] = {};
     ['name', 'dept', 'label', 'join', 'start', 'subId'].forEach((f) => { if (getP(ed(f)) === undefined) setP(ed(f), t[f] ?? ''); });
-    if (getP(ed('main')) === undefined) setP(ed('main'), mainOf(t));
-    if (INV && IV.st === 'idle') loadInvites(); // 招待メンバーの表示名も主担当の候補に出す（管理者だけ読める）
     const osel = (k, path) => `<div class="osel">${optSel(k, getP(path), `class="ps oselx" id="${pidOf(path)}" data-b="${esc(path)}" data-log="${OPTL[k]}" data-r="1" aria-label="${OPTL[k]}"`)}${k === 'dept' ? '<button type="button" class="lnk opbtn" data-a="boxOrg" data-k="dept">箱を管理</button></div>' : `<button type="button" class="lnk opbtn" data-a="optOpen" data-k="${k}" aria-expanded="${(S.ui.opo || {})[k] ? 'true' : 'false'}">${(S.ui.opo || {})[k] ? '選択肢の編集を閉じる' : '選択肢を編集'}</button></div>${(S.ui.opo || {})[k] ? optEd(k) : ''}`}`;
     const kv = (l, v, h) => `<div class="kv"><span class="k">${l}</span><div class="v">${v}${h ? `<small class="mut">${h}</small>` : ''}<em class="ing">入力中</em></div></div>`;
     const tk = `master.targets.${t.id}|${mo}`;
@@ -2031,7 +2035,7 @@ ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
     return `<div class="info"><div class="il">
 <section class="sec"><div class="sh"><h3>本人のこと</h3></div>
 ${kv('名前', ie(ed('name'), { label: '名前', log: '名前', r: 1 }))}${kv(OPTL.dept, osel('dept', ed('dept')), '左の一覧でまとめる箱です')}${kv(OPTL.label, osel('label', ed('label')), '箱とは別に、1人に1つ付けます')}${kv('入社日', ie(ed('join'), { type: 'date', label: '入社日', log: '入社日', r: 1 }), '年・月・日を選べます')}${kv('稼働開始日', ie(ed('start'), { type: 'date', label: '稼働開始日', log: '稼働開始日' }))}
-${kv('主担当', osel('main', ed('main')))}${kv('サブ担当', ie(ed('subId'), { label: 'サブ担当', log: 'サブ担当' }))}</section>
+${kv('サブ担当', ie(ed('subId'), { label: 'サブ担当', log: 'サブ担当' }))}</section>
 <section class="sec"><div class="sh"><h3>目標と基準</h3></div><p class="mut sm">空いている値や欄を押すと、その場で書き換えられます。</p>
 ${kv(`${mLabel(mo)}の月間目標`, `${ie(tk, { int: 1, label: '月間目標', cls: 'n', ph: cmn != null ? `共通 ${int(cmn)}` : '-', log: `${mLabel(mo)}の月間目標`, r: 1 })}<span class="unit">件</span>`)}
 ${kv('月間目標の設定元', `<span>${num(getP(tk)) ? ((S.master.targetManual || {})[`${t.id}|${mo}`] ? '画面で入れた月間目標を使っています。空にすると、次の自動集計でMV日報の計画に戻ります' : ((S.master.mvSync || {}).targets || {})[`${t.id}|${mo}`] === getP(tk) ? 'MV日報の計画を使っています。書き換えると、入れた値を優先します' : 'この人の月間目標を使っています。空にすると全員共通の値を使います') : cmn != null ? `全員共通の月間目標（${int(cmn)}件）を使っています` : '未入力です。MV日報の計画から自動で入ります。ここか月間目標の画面でも入れられます'}</span>`)}
@@ -2168,7 +2172,7 @@ ${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>'
 <div class="pad"><div class="kv wide"><span class="k">${mLabel(mo)}の月間目標（全員共通）</span><div class="v">${ie(`master.tgdef.${mo}`, { int: 1, label: '月間目標（全員共通）', cls: 'n boxed', ph: '-', r: 1 })}<span class="unit">件</span><small class="mut">この人の月間目標が空の人は、この値を使います</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>予定稼働日数<br>（月間）</span><span>基準値<br>（自動）</span><span>この人だけの<br>基準値</span><span>着地予測</span><span>今の区分</span></div>
 ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, w), as = autoStd(t.id, w), np = x.planned == null; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-t="int" value="${np ? '' : x.planned}" placeholder="-" aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="基準値（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの基準値">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの基準値`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（基準値・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
-<div class="opsec"><h2 class="oph">所属の箱・区分ラベル・主担当の選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}${optEd('main')}</div></div></div></section>`;
+<div class="opsec"><h2 class="oph">所属の箱・区分ラベルの選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}</div></div></div></section>`;
   }
 
   /* ---------- 組織と計画：本社、課、グループ、氏名の階層 ----------
@@ -2403,7 +2407,7 @@ ${rest.length ? `<div class="opr otm oth" aria-hidden="true"><span>名前</span>
       if (!have.size && !fresh.length) return '氏名を入れるか、登録済みの人を選んでください';
       const dept = (n.kind === 'dept' ? n : orgNode(n.parent) || n).name;
       if (fresh.length && !optsOf('dept').includes(dept)) S.master.opts.dept = optsOf('dept').concat(dept);
-      fresh.forEach((name) => have.add(regPerson({ name, dept, label, join: '', main: '' })));
+      fresh.forEach((name) => have.add(regPerson({ name, dept, label, join: '' })));
       DS.useLocal(S.master);
       have.forEach((x) => { orgPut(x, id); if (role) orgSetRole(x, role); });
       orgShow(id);
@@ -2450,16 +2454,7 @@ ${rest.length ? `<div class="opr otm oth" aria-hidden="true"><span>名前</span>
     };
     INV.list().then((l) => { IV.list = l; IV.st = 'ok'; again(); }).catch(() => { IV.st = 'err'; again(); });
   }
-  /** 主担当の候補：招待メンバーの表示名、共有している担当者名、今の主担当、ログイン中の自分 */
-  function people() {
-    const out = [];
-    const put = (n) => { n = String(n || '').trim(); if (n && !out.includes(n)) out.push(n); };
-    (S.master.people || []).forEach(put);
-    IV.list.forEach((x) => put(x.name));
-    DS.trainees().forEach((t) => put(mainOf(t)));
-    put(ME);
-    return out;
-  }
+  const isLeadNm = (nm) => { const p = personOf(nm); return !!p && !!orgRole(p.id); };
   const ownNm = () => ownerName() || (SES.rootOwner ? ME : (IV.list.find((x) => x.email === OWNER) || {}).name || MV.OWNER_NAME || '');
   function viewInvites() {
     if (IV.st === 'idle') loadInvites();
@@ -2467,16 +2462,16 @@ ${rest.length ? `<div class="opr otm oth" aria-hidden="true"><span>名前</span>
     /** 最初の管理者と自分には、権限を変えるボタンも外すボタンも出さない */
     const row = (x, fix) => {
       const adm = x.role === 'admin', em = esc(x.email);
-      return `<div class="ivr" data-em="${em}"><span class="ivn"><input class="ie boxed" data-ivn="${em}" data-was="${esc(x.name || '')}" maxlength="${LIM.name}" value="${esc(IV.ed[x.email] ?? x.name ?? '')}" placeholder="Googleアカウント名を使用" aria-label="${em}の表示名" autocomplete="off"><button type="button" class="btn sm" data-a="invName" data-em="${em}"${(IV.ed[x.email] ?? x.name ?? '') === (x.name || '') ? ' disabled' : ''}>保存</button></span><span class="ive">${em}</span><span class="ivk"><span class="tag${adm ? ' own' : ''}">${ROLE[x.role]}</span></span><span class="iva">${fix ? `<span class="mut sm">${fix}</span>` : `<button type="button" class="btn sec sm" data-a="invRole" data-em="${em}" data-v="${adm ? 'leader' : 'admin'}">${adm ? 'リーダーに変更' : '管理者に変更'}</button><button type="button" class="btn sec sm" data-a="invDel" data-em="${em}">招待を外す</button>`}</span></div>`;
+      return `<div class="ivr" data-em="${em}"><span class="ivn"><input class="ie boxed" data-ivn="${em}" data-was="${esc(x.name || '')}" maxlength="${LIM.name}" value="${esc(IV.ed[x.email] ?? x.name ?? '')}" placeholder="Googleアカウント名を使用" aria-label="${em}の表示名" autocomplete="off"><button type="button" class="btn sm" data-a="invName" data-em="${em}"${(IV.ed[x.email] ?? x.name ?? '') === (x.name || '') ? ' disabled' : ''}>保存</button></span><span class="ive">${em}</span><span class="ivk"><span class="tag${adm ? ' own' : ''}">${ROLE[x.role]}</span>${adm || !x.name || !orgHas() || isLeadNm(x.name) ? '' : '<span class="red sm">組織に一致するリーダーなし</span>'}</span><span class="iva">${fix ? `<span class="mut sm">${fix}</span>` : `<button type="button" class="btn sec sm" data-a="invRole" data-em="${em}" data-v="${adm ? 'leader' : 'admin'}">${adm ? 'リーダーに変更' : '管理者に変更'}</button><button type="button" class="btn sec sm" data-a="invDel" data-em="${em}">招待を外す</button>`}</span></div>`;
     };
     const ownRow = row({ email: OWNER, role: 'admin', name: ownNm() }, '外せません');
     const list = IV.st === 'loading' || IV.st === 'idle' ? '<p class="empty-note">読み込んでいます</p>' : IV.st === 'err' ? '<p class="empty-note">招待メンバーを読み込めませんでした。<button type="button" class="lnk" data-a="invReload">もう一度読み込む</button></p>' : ownRow + (others.map((x) => row(x, x.email === SES.email ? '自分の権限は変えられません' : '')).join('') || '<p class="empty-note">まだ誰も招待していません。下の欄から追加してください。</p>');
     return `<section class="box page" id="invites"><header class="ph2"><h1>招待メンバー</h1><p class="mut sm">ここに登録したGoogleアカウントだけが、ログインしてこのアプリを使えます。登録していないアカウントでは、ログインしても中身は表示されません。</p></header>
 <div class="pad">
-<section class="ivs" id="roleinfo"><h3>権限は2種類です</h3><ul class="rlx"><li><b>リーダー</b>全員の記録を見られます。面談の記録やAI壁打ちなどの編集は、自分が主担当の新人だけです。人や箱の追加もできます。</li><li><b>管理者</b>全員の記録を編集できます。メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べもできます。</li></ul><p class="mut sm">主担当の氏名と、ここの表示名が同じ人を、その新人の主担当として扱います。データの全消去と初期化は、最初の管理者だけができます。</p></section>
+<section class="ivs" id="roleinfo"><h3>権限は2種類です</h3><ul class="rlx"><li><b>リーダー</b>全員の記録を見られます。面談の記録やAI壁打ちなどの編集は、自分のグループのメンバーだけです。人の追加もできます。</li><li><b>管理者</b>全員の記録を編集できます。メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べもできます。</li></ul><p class="mut sm">「組織と計画」のリーダーの氏名と、ここの表示名が同じ人を、そのグループのリーダーとして扱います。データの全消去と初期化は、最初の管理者だけができます。</p></section>
 <section class="ivs"><h3>共有するURL</h3><p class="mut sm">招待した人には、このURLを伝えてください。登録したメールアドレスのGoogleアカウントでログインすると使えます。</p>
 <div class="urlrow"><code id="appurl">${esc(MV.APP_URL || '')}</code><button type="button" class="btn sec sm" data-a="copyUrl">URLをコピー</button></div></section>
-<section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモ・記入者・主担当の名前として画面に出ます。欄を直して「保存」を押すと変わり、主担当の名前も一緒に変わります。これまでの記録に残る名前は変わりません。</p><div class="ivl">${list}</div></section>
+<section class="ivs"><h3>メンバー${IV.st === 'ok' ? `<span class="mut sm">${others.length + 1}名</span>` : ''}</h3><p class="mut sm">表示名は、メモや記入者の名前として画面に出ます。欄を直して「保存」を押すと変わります。これまでの記録に残る名前は変わりません。</p><div class="ivl">${list}</div></section>
 <section class="ivs"><h3>招待を追加</h3><p class="mut sm">Googleアカウントのメールアドレスと、画面に出す氏名を入れてください。表示名を空けたときは、その人がログインしたときのGoogleアカウント名を使います。</p>
 <div class="ivf"><label><span>メールアドレス</span><input class="ie boxed" type="email" inputmode="email" autocomplete="off" maxlength="${LIM.mail}" data-iv="email" value="${esc(IV.email)}" placeholder="例：name@example.com" aria-label="招待するメールアドレス"></label>
 <label><span>表示名</span><input class="ie boxed" maxlength="${LIM.name}" data-iv="name" value="${esc(IV.name)}" placeholder="例：山田 太郎（フルネーム）" aria-label="表示名"></label>
@@ -2577,34 +2572,29 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
 
   /* ---------- 人を追加（1人ずつ） ---------- */
   /** 1人を登録し、番号を返す（保存と描き直しは呼び出し側で行う）。人を追加と、組織と計画のメンバー追加で使う */
-  function regPerson({ name, dept, label, join, main }) {
+  function regPerson({ name, dept, label, join }) {
     let id; do { id = 'n' + ++S.seq; } while (DS.trainee(id) || S.master.added[id]);
     const ts = nowTs();
-    S.master.added[id] = { id, code: '', name, dept, label, join, start: '', main, subId: '', by: ME, ts };
+    S.master.added[id] = { id, code: '', name, dept, label, join, start: '', main: '', subId: '', by: ME, ts };
     // 月間目標は空のまま登録し、MV日報の計画から入れる。追加した人の分だけ、すぐに取り込むよう依頼する
     S.master.mvQueue = (S.master.mvQueue || []).filter((x) => x.tid !== id).concat({ tid: id, at: ts });
-    if (main && !(S.master.people || []).includes(main)) S.master.people = (S.master.people || []).concat(main);
-    if (main && !optsOf('main').includes(main)) S.master.opts.main = optsOf('main').concat(main);
-    addLog(id, `新人として登録（主担当 ${main || '未設定'}）`);
+    // リーダーが追加した人は、そのまま編集できるように自分のグループへ入れる
+    const p = SES.owner ? null : personOf(ME); if (p && orgRole(p.id)) orgW().mem[id] = orgOf().mem[p.id];
+    addLog(id, '新人として登録');
     return id;
   }
   function openAdd() {
     if (document.querySelector('.modal')) return;
-    if (INV && IV.st === 'idle') loadInvites();
-    // リーダーが追加するときは自分を主担当にしておく（追加したあと、そのまま編集できる）
-    const main0 = SES.owner ? '' : ME;
-    const mine = (k) => (k === 'main' && !SES.owner ? ME : '');
     const m = document.createElement('div');
     m.className = 'modal';
     const OPED = (k) => (k === 'dept' ? ['箱を管理', '箱の管理を閉じる'] : ['選択肢を編集', '選択肢の編集を閉じる']);
-    const selA = (k, name, cur) => optSel(k, cur, `class="ie boxed afsel" name="${name}" aria-label="${OPTL[k]}"`, mine(k));
+    const selA = (k, name, cur) => optSel(k, cur, `class="ie boxed afsel" name="${name}" aria-label="${OPTL[k]}"`);
     const row = (k, name, cur) => `<span class="afo">${selA(k, name, cur)}<button type="button" class="lnk opbtn" data-m="opt" data-k="${k}" aria-expanded="false">${OPED(k)[0]}</button></span><span class="afed" data-k="${k}" hidden></span>`;
     m.innerHTML = `<form class="mdl af" role="dialog" aria-modal="true" aria-labelledby="mdlt" novalidate><h2 id="mdlt">人を追加</h2><p class="mut sm">1人ずつ登録します。氏名のほかは空けておき、あとから基本情報で直せます。</p>
 <label><span>氏名<em class="req">必須</em></span><input class="ie boxed" name="name" maxlength="${LIM.name}" autocomplete="off" placeholder="氏名を入れる" aria-label="氏名"></label>
 <div class="afl"><span class="afk">${OPTL.dept}</span>${row('dept', 'dept', '')}</div>
 <div class="afl"><span class="afk">${OPTL.label}</span>${row('label', 'label', '')}</div>
 <label><span>入社日</span><input class="ie boxed" name="join" type="date" autocomplete="off" aria-label="入社日"></label>
-<div class="afl"><span class="afk">主担当</span>${row('main', 'main', main0)}</div>
 <p class="aftg mut sm">月間目標はMV日報の計画から自動で入ります（登録後に「月間目標と基準」や基本情報から変更できます）</p>
 <p class="merr" role="alert"></p>
 <div class="mda"><button type="button" class="btn sec" data-m="no">やめる</button><button type="submit" class="btn">追加する</button></div></form>`;
@@ -2615,7 +2605,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     /** 選択肢を編集したあと、選ぶ欄と編集の欄を描き直す（選んでいた値は残す） */
     const redraw = (k, focusIn) => {
       const sel = fm.elements[k], cur = sel.value;
-      sel.outerHTML = selA(k, k, optsOf(k).includes(cur) || (cur && cur === mine(k)) ? cur : '');
+      sel.outerHTML = selA(k, k, optsOf(k).includes(cur) ? cur : '');
       const ed = m.querySelector(`.afed[data-k="${k}"]`);
       if (!ed.hidden) ed.innerHTML = optEd(k);
       if (focusIn) { const i = ed.querySelector('.opin'); if (i) i.focus(); }
@@ -2649,8 +2639,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (name.length > LIM.name) return bad(F.name, `氏名は${LIM.name}文字以内で入れてください`);
       const join = parse({ dataset: { t: 'date' } }, F.join.value);
       if (join === undefined) return bad(F.join, '入社日をカレンダーから選んでください');
-      const main = F.main.value.trim(), dept = F.dept.value.trim(), label = F.label.value.trim();
-      const id = regPerson({ name, dept, label, join: join || '', main });
+      const dept = F.dept.value.trim(), label = F.label.value.trim();
+      const id = regPerson({ name, dept, label, join: join || '' });
       save(); m.remove();
       nav('box', id, 'now'); render();
       toast(`${name}さんを追加しました。MV日報の数字は自動で取り込みます`);
@@ -2739,11 +2729,12 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     else if (vtid && orgRole(vtid)) main = viewTeam(DS.trainee(vtid));
     else if (vtid) {
       const t = DS.trainee(vtid);
-      const body = { now: tabNow, past: tabPast, trend: tabTrend, info: tabInfo, end: tabEnd }[tab](t, w);
+      const body = { now: tabNow, past: tabPast, trend: tabTrend, recs: recAll, info: tabInfo, end: tabEnd }[tab](t, w);
       main = `${canEd(t.id) ? '' : roNote(t)}<section class="box">${boxHead(t, w)}<div class="bb t-${tab}">${body}</div></section>`;
     } else if (!DS.trainees().some((t) => !endOf(t.id) && !orgRole(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ今週の面談を書けます。</p><button type="button" class="btn" data-a="addT">人を追加</button></div></section>';
     else main = '<section class="box page"><p class="empty-note">この週に面談する人はいません。</p></section>';
-    root.innerHTML = `<div class="layout">${appbar(w)}${sidebar(w, vtid)}<main class="mainc">${main}</main></div>`;
+    root.innerHTML = `<div class="layout">${appbar(w)}${sidebar(w, vtid)}<main class="mainc">${main}</main></div>${memoTab()}`;
+    if (SES.owner && REC) recInit(); // 左下の容量の知らせのため、どの画面でも録音の一覧（音声は含まない）を読む
     lockView(); autosize(); applyQ(); if (['targets', 'org', 'box'].includes(view)) tlFocus();
     const ton = root.querySelector('.tabs a.on'); if (ton && ton.parentElement.scrollWidth > ton.parentElement.clientWidth) ton.parentElement.scrollLeft = Math.max(0, ton.offsetLeft - 40);
     if (key === lastKey) window.scrollTo(0, sy); else window.scrollTo(0, 0);
@@ -2797,31 +2788,32 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     },
     aiAsk() { const t = DS.trainee(vtid); if (t) aiRun(t, S.ui.week); },
     prMonth(el) { const t = DS.trainee(el.dataset.tid); if (t) printMonth(t, S.ui.week); },
-    /** 左上のロゴ：どの画面からでも、今週・担当ごと・一覧の先頭の人（自分の担当がいればその先頭）の「今週の面談」へ戻る */
+    /** 左上のロゴ：どの画面からでも、今週・一覧の先頭の人（自分のグループのメンバーがいればその先頭）の「今週の面談」へ戻る */
     home() {
       clock();
       SQ = ''; MORE = false; GADD = false; GREN = null;
-      S.ui.sideGroup = 'main'; S.ui.week = CUR;
-      const [nm, xs] = listBoxes(groups(CUR)).shown[0] || ['', []], top = xs[0];
-      if (top) gSet('main:' + nm, true); // 閉じてある箱でも、選んだ人が一覧に見えるように開く
+      S.ui.week = CUR;
+      const org = orgHas(), g = groups(CUR), [nm, xs] = org ? ['', g.order] : listBoxes(g).shown[0] || ['', []], top = xs[0];
+      if (top && org) for (let n = orgNode(orgOf().mem[top.t.id]) || { id: '' }; n; n = orgNode(n.parent)) gSet(n.id ? 'org:' + n.id : 'noorg', true);
+      else if (top) gSet('dept:' + nm, true); // 閉じてある箱でも、選んだ人が一覧に見えるように開く
       nav('box', top ? top.t.id : null, 'now'); save();
       lastKey = ''; render(); // 同じ人を開いていても、先頭から見せる
       const b = root.querySelector('.brand'); if (b) b.focus({ preventScroll: true });
     },
+    memoOpen() { memoSet(true); const m = document.getElementById('memo'); if (m) { if (matchMedia('(max-width:820px)').matches) m.scrollIntoView({ block: 'nearest' }); // スマホでは中身の下に出る
+      m.querySelector('[data-a="memoClose"]').focus({ preventScroll: true }); } },
+    memoClose() { memoSet(false); const b = root.querySelector('.mtab'); if (b) b.focus({ preventScroll: true }); },
     memoW() { if ((S.ui.memoW || 0) >= 400) delete S.ui.memoW; else S.ui.memoW = 440; save(); render(); },
-    boxOrg(el) { openBoxOrg(el.dataset.k); },
+    boxOrg() { openBoxOrg(); },
     delPpl() { openDelPpl(); },
-    sideGroup(el) { S.ui.sideGroup = el.dataset.v === 'main' ? 'main' : 'dept'; save(); render(); },
     gRen(el) { const key = el.dataset.g, md = sgOf(), name = key.slice(md.length + 1); GREN = { key, md, name }; GADD = false; render(); const i = root.querySelector('.grin'); if (i) { i.focus(); i.select(); } },
     gAdd() { GADD = !GADD; GREN = null; render(); const i = document.getElementById('gaddn'); if (i) i.focus(); },
     gAddNo() { GADD = false; render(); },
     gAddOk() {
       const i = document.getElementById('gaddn'), k = sgOf(), nm = boxClean(i && i.value);
       if (!nm) { toast('箱の名前を入れてください'); if (i) i.focus(); return; }
-      if (admNg(k, nm)) { toast(ADMNG); if (i) i.focus(); return; }
       if (boxNames(k).includes(nm)) { toast('「' + nm + '」はすでにある箱です'); if (i) i.focus(); return; }
       S.master.opts[k] = optsOf(k).concat(nm);
-      if (k === 'main' && !(S.master.people || []).includes(nm)) S.master.people = (S.master.people || []).concat(nm);
       GADD = false;
       gSet(k + ':' + nm, true);
       boxSaveSide(); const nb = root.querySelector('.plist .pgx[data-drop="' + CSS.escape(nm) + '"]'); if (nb && nb.scrollIntoView) nb.scrollIntoView({ block: 'nearest' }); toast('「' + nm + '」の箱を追加しました');
@@ -2852,6 +2844,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       el.disabled = true; el.textContent = '読み込み中';
       REC.load(r).then((bl) => { PLAY[id] = URL.createObjectURL(bl); refreshRec(); const au = document.querySelector('[data-rid="' + id + '"] audio'); if (au) au.play().catch(() => {}); }, (e) => { toast((e && e.message) || '再生できませんでした'); refreshRec(); });
     },
+    recMore(el) { const id = el.dataset.tid, n = RSHOW[id] || RMAX; RSHOW[id] = n + RMAX; refreshRec(); const f = document.querySelectorAll('#recall .rci')[n], b = f && f.querySelector('button, a'); if (b) b.focus({ preventScroll: true }); },
     recSave(el) {
       const id = el.dataset.id, r = REC && REC.list().find((x) => x.id === id); if (!r) return;
       REC.load(r).then((bl) => { const u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = r.fileName || '録音'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }, (e) => toast((e && e.message) || '保存できませんでした'));
@@ -3059,24 +3052,24 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       if (nm === old) { delete IV.ed[em]; render(); return; }
       if (!nm) { toast('表示名を入れてください'); return; }
       const others = IV.list.filter((i) => i.email !== em && i.email !== OWNER).map((i) => i.name).concat(own ? [] : ownNm()).map((n) => String(n || '').trim());
-      if (others.includes(nm)) { toast('同じ表示名の人がいます。主担当を名前で見分けるため、別の名前にしてください'); return; }
+      if (others.includes(nm)) { toast('同じ表示名の人がいます。リーダーを名前で見分けるため、別の名前にしてください'); return; }
       const save1 = own ? Promise.resolve() : INV.setName(em, nm, x.role);
       IV.st = 'saving';
       save1.then(() => {
         IV.st = 'ok'; if (own) S.master.ownerName = nm; else x.name = nm;
         delete IV.ed[em];
-        const n = old && !others.includes(old) ? renameMain(old, nm) : 0;
+        if (old && !others.includes(old)) renameMain(old, nm);
         if (old) S.master.oldNames = [...new Set((S.master.oldNames || []).concat(old))]; // 前の名前も、AIに送る前に伏せる
         if (em === SES.email) ME = nm;
         DS.useLocal(S.master); clearTimeout(saveTimer); doSave(); render();
-        toast(`表示名を「${nm}」に変えました${n ? `。主担当の名前も${n}名分そろえました` : ''}${old ? '' : '。これまでGoogleアカウント名で主担当になっている新人がいれば、基本情報の主担当もこの名前に直してください'}${em === SES.email ? '' : '。本人の画面は、開き直すと切り替わります'}`);
+        toast(`表示名を「${nm}」に変えました${em === SES.email ? '' : '。本人の画面は、開き直すと切り替わります'}`);
       }, (e) => { IV.st = 'ok'; toast(invNg(e, '表示名を変更')); });
     },
     invRole(el) {
       if (!INV || !ownerOnly()) return;
       const em = el.dataset.em, to = el.dataset.v === 'admin' ? 'admin' : 'leader', x = IV.list.find((i) => i.email === em);
       if (!x || em === OWNER || em === SES.email) return;
-      const who = x.name || em, can = to === 'admin' ? '全員の記録の編集、メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べができるようになります。' : '全員の記録を見られますが、編集できるのは自分が主担当の新人だけになります。メンバーの管理、人の削除、壁打ち前の入力の見比べはできなくなります。';
+      const who = x.name || em, can = to === 'admin' ? '全員の記録の編集、メンバーの招待と権限の変更、人の削除、壁打ち前の入力の見比べができるようになります。' : '全員の記録を見られますが、編集できるのは自分のグループのメンバーだけになります。メンバーの管理、人の削除、壁打ち前の入力の見比べはできなくなります。';
       modal(`${who}を${ROLE[to]}に変更しますか`, `${can}本人の画面は、開き直すと切り替わります。`, `${ROLE[to]}に変更する`, () => {
         INV.setRole(em, to).then(() => {
           // 主担当の候補も権限に合わせる：リーダーにした人は加え、管理者にした人は保存のときに外れる
@@ -3301,7 +3294,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
 
   MV.app = { reset: A.reset, state: () => S, applyRemote };
   startNav();
-  if (INV) loadInvites(); // 管理者の表示名を確かめて、「担当ごと」の箱と主担当の候補から外す
+  if (INV) loadInvites(); // 管理者の表示名を確かめて、以前の選択肢から外す
   render();
   if (migrated) { doSave(); toast('以前の保存内容を新しい形式に移しました'); }
   else if (!Store.memoryOnly && !Store.load()) doSave();
