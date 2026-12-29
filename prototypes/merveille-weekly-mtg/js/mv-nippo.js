@@ -112,7 +112,7 @@
     const f = B.wins > 0 && o.rest > 0 && num(o.left) ? o.left / o.rest / B.wins : null, up = (v) => (f != null && num(v) ? Math.ceil(v * f - 1e-9).toLocaleString('ja-JP') : null);
     const goal = [['訪問', B.visits, '回'], ['総対面', B.face, '回'], ['主権対面', B.main, '回'], ['商談', B.talk, '件'], ['契約', B.wins, '件']].filter((x) => up(x[1]) != null).map((x) => `${x[0]} ${up(x[1])}${x[2]}`).join(' / ');
     return `<table class="mvt"><thead><tr><th scope="col">項目</th>${K.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead><tbody>${tr('合計（全体）', (k) => n0(o[k]))}${tr('1日平均', (k) => (num(o[k]) && o.work > 0 ? n0(o[k] / o.work) : '-'))}${tr('転換率', (k) => (FROM[k] ? `<b>${pct(o[k], o[FROM[k]])}</b>` : '-'))}${tr('1件あたり目安', per)}</tbody></table>
-<div class="mvgoal"><p>${[['月販計画', o.plan, '件'], ['現状実績', o.wins, '件'], ['残獲得', o.left, '件'], ['合算予実', o.fc, '件'], ['曜日別予実', o.fcWd, '件'], ['残営業日', o.rest, '日']].map(([l, v, u]) => `<span>${l} <b>${n0(v, u)}</b></span>`).join('')}</p><p class="mvg2">達成に向けた1日目標目安：${o.left === 0 ? '月販計画に届いています' : goal || '未算出（計画・残営業日・獲得がそろうと出ます）'}${note ? `<small class="pnote">1件あたり目安は${note}</small>` : ''}</p></div>`;
+<div class="mvgoal"><p>${[['月販計画', o.plan, '件'], ['現状実績', o.wins, '件'], ['残獲得', o.left, '件'], ['合算予実', o.fc, '件'], ['曜日別予実', o.fcWd, '件'], ['残営業日', o.rest, '日']].map(([l, v, u]) => `<span>${l} <b>${n0(v, u)}</b></span>`).join('')}</p><p class="mvg2">達成に向けた1日目標目安：${o.left === 0 ? '月販計画に届いています' : (per0 && per0.goal) || goal || '未算出（計画・残営業日・獲得がそろうと出ます）'}${note ? `<small class="pnote">1件あたり目安は${note}</small>` : ''}</p></div>`;
   }
   function weekTable(o) {
     if (!o.days.length && !o.w0.n && !o.w1.n) return none('日別の記録がまだありません。毎朝の自動集計で入ります。');

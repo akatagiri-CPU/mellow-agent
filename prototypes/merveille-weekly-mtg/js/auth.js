@@ -54,7 +54,7 @@
   function splash(text) {
     if (!sp) {
       const el = document.createElement('div'); el.id = 'splash';
-      el.innerHTML = `<div class="ldg-c"><div class="ldg-r"><img src="assets/icon-192.png" width="72" height="72" alt=""><p class="ldg-t">読み込み中<span class="ldg-d" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p><b class="ldg-n">0%</b></div><div class="ldg-b" role="progressbar" aria-label="読み込みの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><p class="ldg-q">${TIPS[0]}</p><p class="ldg-s" role="status"></p></div>`;
+      el.innerHTML = `<div class="ldg-c"><div class="ldg-r"><img src="assets/loading-illust.png" width="54" height="80" alt=""><p class="ldg-t">読み込み中<span class="ldg-d" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p><b class="ldg-n">0%</b></div><div class="ldg-b" role="progressbar" aria-label="読み込みの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><p class="ldg-q">${TIPS[0]}</p><p class="ldg-s" role="status"></p></div>`;
       document.body.appendChild(el);
       let k = 0; const q = el.querySelector('.ldg-q');
       sp = { el, v: 0, to: 0, ts: [
