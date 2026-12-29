@@ -3443,7 +3443,10 @@ async function barNames(b, width) {
   const line = (bs) => bs.every((o) => o.bg === 'rgb(255, 255, 255)' && o.xs.every((x, i) => !i || (x.l - o.xs[i - 1].r >= 1 && x.l - o.xs[i - 1].r <= 3 && x.bg !== o.xs[i - 1].bg || (x.lead && o.xs[i - 1].lead))));
   const b0 = await look(), all = b0.flatMap((o) => o.xs);
   ok(`区間の中に「氏名 件数」が出て、入りきらない区間には出ない（表示${all.filter((x) => x.see).length}、省略${all.filter((x) => !x.see).length}）`, good(b0) && (touch || all.some((x) => x.see)) && all.some((x) => !x.see));
-  ok('隣り合う区間の間に細い白い線があり、色も違う。リーダーは別の色に白い文字、メンバーは濃い文字', line(b0) && all.filter((x) => x.lead).every((x) => x.bg === 'rgb(100, 116, 139)' && x.c === 'rgb(255, 255, 255)') && all.filter((x) => !x.lead).every((x) => x.c !== 'rgb(255, 255, 255)'));
+  ok('隣り合う区間の間に細い白い線があり、色も違う。リーダーは別の色に白い文字', line(b0) && all.filter((x) => x.lead).every((x) => x.bg === 'rgb(100, 116, 139)' && x.c === 'rgb(255, 255, 255)'));
+  // 区間の色ごとに、文字と背景の明るさの比を測る（4.5以上なら読める）
+  const cr = await pg.evaluate(() => { const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), L = (c) => { g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); }, o = {}; document.querySelectorAll('.obs i').forEach((e) => { const c = getComputedStyle(e), a = L(c.backgroundColor), t = L(c.color); o[e.className || 'c0'] = [Math.round((Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05) * 100) / 100, c.color]; }); return o; });
+  ok(`文字の色は区間の濃さに合わせて白と濃い色を使い分け、どの区間でも読める（${JSON.stringify(cr)}）`, Object.keys(cr).length >= 4 && Object.values(cr).every((x) => x[0] >= 4.5) && new Set(Object.values(cr).map((x) => x[1])).size === 2);
   const tip = pg.locator('#kptip'), on = async (l) => { if (touch) await l.tap(); else await l.hover(); await pg.waitForTimeout(80); }, T = [];
   const segs = pg.locator('.bdc[data-node="d1"] .obs i'); for (let i = 0; i < await segs.count(); i++) { await on(segs.nth(i)); T.push((await tip.innerText()) === (await segs.nth(i).getAttribute('data-tip')) && await tip.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })); }
   ok(`${touch ? 'タップ' : 'マウスを乗せる'}と「氏名 件数 割合」が画面の中に出る。省略した区間でも出て、課の箱は開かない`, T.length >= 4 && T.every(Boolean) && (await pg.locator('.bds').count()) === 0);
@@ -3460,6 +3463,17 @@ async function barNames(b, width) {
 }
 
 /* リーダーの画面の「先週の未達」：前の週の×だけを内容のまま赤字で、無い人と判定前は空欄 */
+async function longNames(b, width) {
+  const H = await open(b, width, `長い氏名${width}`), { pg, ok } = H; await H.reset();
+  const NM = { t22: 'ミホンロングネーム', t04: 'ミホンノトテモナガイナマエサンプル' };
+  await pg.evaluate((nm) => { const M = window.MV.app.state().master; Object.entries(nm).forEach(([k, name]) => { M.edits[k] = Object.assign({}, M.edits[k], { name }); }); window.MV.DataSource.useLocal(M); }, NM); await H.go('#p/t22/now');
+  for (const sw of [272, 232]) {
+    await pg.evaluate((x) => { document.documentElement.style.setProperty('--sw', x + 'px'); document.querySelector('.side').style.width = x + 'px'; }, sw); await H.w(150);
+    const r = await pg.evaluate(() => [...document.querySelectorAll('.plist .pp')].map((p) => { const R = (q) => { const e = p.querySelector(q); return e && e.getBoundingClientRect(); }, b = p.getBoundingClientRect(), n = p.querySelector('.nm'), a = p.querySelector('.wal'), g = R('.gp'), l = R('.pl2'), nr = R('.nm'), ar = R('.wal'), hit = (x, y) => x && y && x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 1 && y.top < x.bottom - 1; return { id: p.dataset.tid, under: !!ar && ar.top >= nr.bottom - 1, ok: n.scrollWidth <= n.clientWidth + 1 && (!a || a.scrollWidth <= a.clientWidth + 1) && [nr, ar, g].every((x) => !x || (x.left >= b.left && x.right <= b.right && x.bottom <= b.bottom)) && !hit(nr, ar) && !hit(nr, g) && !hit(ar, g) && !hit(ar, l) && !hit(nr, l) }; }));
+    ok(`左の一覧${sw}px：長い氏名は折り返し、「目標未達ペース」は切れずに氏名の下へ回る。だれの行も重ならない`, r.length === 8 && r.every((x) => x.ok) && ['t22', 't04'].every((k) => r.find((x) => x.id === k).under) && (sw === 232 || r.some((x) => !x.under))); if (r.some((x) => !x.ok)) console.log(JSON.stringify(r));
+  }
+  await H.ctx.close();
+}
 async function teamMissed(b, width) {
   const H = await open(b, width, `先週の未達${width}`), { pg, ok } = H; await H.reset();
   await pg.evaluate(() => {
@@ -3542,6 +3556,10 @@ async function memoPane(b, width) {
   await pg.click('[data-a="memoClose"]'); await w(); const c1 = (await n('#memo')) === 0 && await full(); await pg.locator('.mtab').click(); await w();
   ok('閉じても書きかけは残り、広げた幅のあとでも横いっぱいに戻る', c1 && (await pg.inputValue('#memo textarea')) === '見本の書きかけ');
   await pg.click('#memo [data-a="addCom"]'); await w(900); await pg.reload(); await w(500); ok('開いたままなら、次に開いたときも開いている', (await n('#memo')) === 1 && (await pg.evaluate(() => localStorage.getItem('mv_memo_v1'))) === '1');
+  // 平日・土日と先週比の2つの表：メモ欄を開いたままでも重ならず、どちらも切れない
+  const W0 = pg.viewportSize(), bad = [], dir = []; await pg.locator('#mvt_week').click();
+  for (const x of mobile ? [390] : [1600, 1440, 1366, 1280, 1180, 1100, 1024, 900]) { await pg.setViewportSize({ width: x, height: W0.height }); await w(120); const m = await pg.evaluate(() => { const [a, z] = [...document.querySelectorAll('#mvp_week .mv2>div')].map((e) => ({ r: e.getBoundingClientRect(), t: e.querySelector('table').getBoundingClientRect(), cut: e.scrollWidth > e.clientWidth + 1 })), p = document.querySelector('#mvp_week'); const side = z.r.top < a.r.bottom - 1; return { side, ok: !a.cut && !z.cut && (side ? a.t.right <= z.t.left : a.t.bottom <= z.t.top) && z.t.right <= p.getBoundingClientRect().right && p.scrollHeight <= p.clientHeight + 1 }; }); dir.push(m.side); if (!m.ok) bad.push(x); }
+  await pg.setViewportSize(W0); await w(150); ok(`メモ欄を開いても、2つの表は重ならず切れない。狭いときは縦に並ぶ（${bad.join()}）`, !bad.length && (mobile ? !dir[0] : dir[0] && !dir[dir.length - 1]));
   await pg.click('[data-a="memoClose"]'); await w(); const t2 = await pg.locator('.mtab').innerText(); await pg.reload(); await w(500);
   ok('閉じたら、次に開いたときも閉じている。件数は書いた分だけ増える', (await n('#memo')) === 0 && t2.replace(/\s/g, '') === `メモ${cnt + 1}` && (await n('.mtab')) === 1);
   ok('開閉は共有のデータに入れない', !(await pg.evaluate(() => JSON.stringify(window.MV.app.state()))).includes('mv_memo'));
@@ -3922,6 +3940,7 @@ async function noAdmin(b, width) {
   for (const w of [1440, 1280, 390]) await kpTips(b, w);
   for (const w of [1440, 1280, 390]) await orgView(b, w);
   for (const w of [1440, 390]) await barNames(b, w);
+  await longNames(b, 1440);
   for (const w of [1440, 1280, 390]) await teamMissed(b, w);
   for (const w of [1440, 390]) await recList(b, w);
   for (const w of [1440, 1280, 390]) await memoPane(b, w);
