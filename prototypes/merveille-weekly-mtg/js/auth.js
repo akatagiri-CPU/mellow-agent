@@ -23,10 +23,12 @@
   const sessionOf = (email, owner, name) => ({ email, owner, role: owner ? 'admin' : 'leader', rootOwner: email === OWNER, name });
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /** 画面の部品を順に読む。1つ読むごとに、読み込み中の画面の進み具合を進める */
   function loadScripts(list) {
+    let n = 0; const done = () => splashTo(50 + (++n / list.length) * 20);
     return list.reduce((p, src) => p.then(() => new Promise((ok, ng) => {
       const s = document.createElement('script');
-      s.src = src; s.onload = ok; s.onerror = () => ng(new Error('load ' + src));
+      s.src = src; s.onload = () => { done(); ok(); }; s.onerror = () => ng(new Error('load ' + src));
       document.head.appendChild(s);
     })), Promise.resolve());
   }
@@ -42,8 +44,36 @@
     e.target.outerHTML = LOGO_TXT;
   }, true);
 
+  /* ---------- 読み込み中の画面 ----------
+   * 進み具合は実際の段階で決める：ログインの部品 25、ログインの確認 40、招待の確認 50、画面の部品 70、共有データとMV日報の数字 85、描画 100。
+   * 段階の間は、次の段階の手前まで少しずつ進める（追い越さない）。100 になったら、ふわっと消す。 */
+  const TIPS = ['数字を見てから課題を話そう', '次の一手は本人に言ってもらおう', '小さく試して、すぐ測ろう', '今週の一件が来月の数字になる', 'やったかどうかを○×で振り返ろう'];
+  const STAGES = [25, 40, 50, 70, 85, 100];
+  let sp = null; // { el, v：表示中の値, to：終わった段階, ts：止める時計 }
+  function splashDraw() { const n = Math.floor(sp.v); sp.el.querySelector('.ldg-n').textContent = n + '%'; sp.el.querySelector('.ldg-b i').style.width = n + '%'; sp.el.querySelector('.ldg-b').setAttribute('aria-valuenow', n); }
+  function splash(text) {
+    if (!sp) {
+      const el = document.createElement('div'); el.id = 'splash';
+      el.innerHTML = `<div class="ldg-c"><div class="ldg-r"><img src="assets/icon-192.png" width="72" height="72" alt=""><p class="ldg-t">読み込み中<span class="ldg-d" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p><b class="ldg-n">0%</b></div><div class="ldg-b" role="progressbar" aria-label="読み込みの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><p class="ldg-q">${TIPS[0]}</p><p class="ldg-s" role="status"></p></div>`;
+      document.body.appendChild(el);
+      let k = 0; const q = el.querySelector('.ldg-q');
+      sp = { el, v: 0, to: 0, ts: [
+        setInterval(() => { const cap = (STAGES.find((x) => x > sp.to) || 100) - 1; sp.v = Math.max(sp.v, sp.to, Math.min(cap, sp.v + Math.max(0.06, (cap - sp.v) * 0.03))); splashDraw(); }, 100),
+        setInterval(() => { q.classList.add('off'); setTimeout(() => { q.textContent = TIPS[++k % TIPS.length]; q.classList.remove('off'); }, 350); }, 3000),
+        setTimeout(() => el.classList.add('slow'), 3000)] };
+    }
+    if (text) sp.el.querySelector('.ldg-s').textContent = text;
+  }
+  function splashTo(n) { if (sp) { sp.to = Math.max(sp.to, n); sp.v = Math.max(sp.v, sp.to); splashDraw(); } }
+  function splashStop() { const x = sp; sp = null; x.ts.forEach((t) => { clearInterval(t); clearTimeout(t); }); return x.el; }
+  /** すぐに消す（ログイン画面や案内を出すとき） */
+  function splashOff() { if (sp) splashStop().remove(); }
+  /** 本画面ができたあと：100% を見せてから、ふわっと消す */
+  function splashEnd() { if (!sp) return; splashTo(100); const el = splashStop(); setTimeout(() => el.classList.add('out'), 200); setTimeout(() => el.remove(), 650); }
+
   /* ---------- ログイン前後のカード ---------- */
   function card(inner) {
+    splashOff();
     document.body.className = 'auth';
     root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab">${MV.logo()}<span class="bsep" aria-hidden="true"></span>週次面談</div>${inner}</div></div>`;
   }
@@ -98,7 +128,7 @@
     a.textContent = going ? 'Googleの画面へ移動しています' : ready ? 'Googleアカウントでログイン' : '準備しています';
   }
   const setReady = () => { if (!ready) { ready = true; gate(); } };
-  function showWait(text) { card(`<p class="lead wait">${esc(text)}</p>`); }
+  function showWait(text) { document.body.className = ''; root.innerHTML = ''; splash(text); }
   function showNotInvited(email) {
     card(`<h1>利用できません</h1><p class="lead">このアカウントは招待されていません。管理者にメールアドレスの登録を依頼してください。</p>
 <p class="aem">ログイン中：${esc(email)}</p>
@@ -127,20 +157,27 @@
     };
     const q = new URLSearchParams(location.search), role = q.get('role'), owner = role !== 'leader', nm = (q.get('name') || '').trim().slice(0, 40);
     const session = !owner ? sessionOf('leader@example.com', false, nm || 'リーダー') : role === 'admin' ? sessionOf('admin@example.com', true, nm || '追加した管理者') : sessionOf(OWNER, true, MV.OWNER_NAME || '管理者');
-    loadScripts(APP_SCRIPTS).then(() => {
+    // &splash=1：読み込み中の画面の確認用（&hold=ミリ秒 だけ、途中で待つ）
+    if (q.get('splash') === '1') splash('');
+    splashTo(50);
+    loadScripts(APP_SCRIPTS).then(() => new Promise((r) => { if (sp) setTimeout(r, Math.min(60000, Number(q.get('hold')) || 0)); else r(); })).then(() => {
       document.body.className = '';
       MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), signOut: () => { location.href = location.pathname; } });
+      splashEnd();
     });
   }
 
   /* ---------- 公開URL：Google ログイン＋招待の確認＋共有データ ---------- */
   // ready：Googleログインのボタンを押せるか。Firebaseの準備が終わったときと、読み込めずに理由を伝えるときに true
-  let fb = null, sdk = null, ready = false, started = false, linking = false, linkNg = '';
+  let fb = null, sdk = null, asked = false, ready = false, started = false, linking = false, linkNg = '';
   function startCloud() {
     // back：Googleの画面から戻ってきたところ。確認が終わるまではログインのボタンを出さない
     const byMail = location.search.includes('oobCode='), back = !byMail && !!keep('sessionStorage', GOK);
     keep('sessionStorage', GOK, '');
-    if (byMail || back) showWait('ログインを確認しています'); else showLogin('');
+    // 前に使ったアカウントがあるときも、ログインの確認が終わるまでは読み込み中の画面にする（確認が進まなければログイン画面を出す）
+    const known = !!keep('localStorage', LASTK) && !keep('sessionStorage', PICKK);
+    if (byMail || back || known) showWait('ログインを確認しています'); else showLogin('');
+    if (known && !byMail && !back) setTimeout(() => { if (!asked && sp) { ready = !!fb; showLogin(fb ? '' : SDKNG); } }, 15000);
     // 「戻る」で前の画面のまま表示されたときに、ボタンを押せる状態へ戻す
     window.addEventListener('pageshow', (e) => { if (e.persisted) { keep('sessionStorage', GOK, ''); gate(); } });
     // 戻ってきたあとに確認が進まないときは、待たせ続けずログイン画面を出す
@@ -153,6 +190,7 @@
       return fb;
     });
     sdk.then(() => {
+      splashTo(25);
       fb.auth.languageCode = 'ja';
       linking = fb.au.isSignInWithEmailLink(fb.auth, location.href);
       if (linking) openMailLink(location.href);
@@ -164,7 +202,7 @@
       // 最初の知らせは、ログインの窓を開くための部品まで読み終えたあとに届く。届かないときも、少し待って押せるようにする
       setTimeout(setReady, 5000);
       fb.au.onAuthStateChanged(fb.auth, (u) => {
-        setReady();
+        setReady(); asked = true; splashTo(40);
         user = u;
         if (linking) return; // メールのリンクの確認が終わるまで、前のログインや未ログインの画面を出さない
         if (u) onUser(u);
@@ -274,7 +312,7 @@
     // 本人のものと確かめられていないメールアドレスでは入れない（他人のアドレスを名乗る登録への対策。ルールでも止める）
     if (u.emailVerified !== true) return showError('利用できません', 'メールアドレスの確認ができていません。Googleアカウントか、ログイン用のメールで入り直してください。', email);
     const isRoot = !!email && email === OWNER;
-    showWait('招待を確認しています');
+    showWait('招待を確認しています'); splashTo(40);
     let ok = isRoot, owner = isRoot, invName = '';
     if (email) {
       try {
@@ -291,17 +329,19 @@
     if (!ok) return showNotInvited(email);
     keep('localStorage', LASTK, email); keep('sessionStorage', PICKK, '');
     const name = displayName(isRoot, invName, u, email);
-    showWait('読み込んでいます');
+    showWait('読み込んでいます'); splashTo(50);
     let store;
     try {
       await loadScripts(APP_SCRIPTS);
-      store = await cloudStore(email);
+      store = await cloudStore(email); splashTo(85);
     } catch (e) {
       return showError('読み込めませんでした', e && e.code === 'permission-denied' ? '共有データを読む権限がありません。管理者に連絡してください。' : '共有データを読み込めませんでした。通信状況を確認して、もう一度お試しください。', email);
     }
     started = true;
+    await new Promise((r) => setTimeout(r, 30)); // 描画の前に、進み具合を画面に出す
     document.body.className = '';
     MV.startApp({ store, session: sessionOf(email, owner, name), invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), signOut: logout });
+    splashEnd();
   }
 
   /* ---------- 共有データ：appState/main ----------
