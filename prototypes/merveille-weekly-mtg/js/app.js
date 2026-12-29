@@ -2017,26 +2017,33 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
     return { hit: ok.length > 0, os: (ok.length ? ok : top ? [top] : []).map((x) => x.o) };
   }
   /**
-   * 契約1件に必要な数のもと：直前2か月の本人の実績の合計。訪問、総対面、主権対面、商談、契約（獲得）のどこかが0か記録なしなら、
-   * 同じ課の達成者（いなければ課の達成率トップ）の、その月の実績で代用する。b は合計、note は画面に出す根拠
+   * 契約1件に必要な数のもと：直前2か月のうち、記録がある月だけの本人の実績の合計。無ければ、見ている月の本人の実績。
+   * 獲得か訪問が0で本人の率が出せないときだけ、同じ課の達成者（いなければ課の達成率トップ）の、その月の実績で代用する。
+   * 途中の段（対面、主権対面、商談）が0や空欄でも、本人の率を使う。b は合計、note は画面に出す根拠（<wbr> は折り返してよい所）
    */
   function perOf(t, mo) {
-    const K = ['visits', 'face', 'main', 'inTalk', 'outTalk', 'talk', 'inDeal', 'outDeal', 'deal', 'wins'], full = (x) => ['visits', 'face', 'main', 'talk', 'wins'].every((k) => x[k] > 0);
-    const sum = (os) => Object.fromEntries(K.map((k) => { const v = os.map((x) => x[k]).filter(num); return [k, v.length ? v.reduce((a, b) => a + b, 0) : null]; }));
-    const m1 = add(mo + '-01', -1).slice(0, 7), ms = [add(m1 + '-01', -1).slice(0, 7), m1].filter((m) => mvOf(t.id, m)), own = sum(ms.map((m) => moTot(t, m)));
-    if (full(own)) return { b: own, note: `${ms.map((m) => +m.slice(5)).join('・')}月の実績から算出` };
-    const pe = stagePeers(t, mo), os = pe.os.filter(full);
-    return os.length ? { b: sum(os), note: pe.hit ? '同じ課の達成者の率から算出' : '課の達成率トップの率から算出' } : { b: null, note: '比べられる人がいません' };
+    const K = ['visits', 'face', 'main', 'inTalk', 'outTalk', 'talk', 'inDeal', 'outDeal', 'deal', 'wins'], can = (x) => x.visits > 0 && x.wins > 0;
+    const sum = (os) => Object.fromEntries(K.map((k) => { const v = os.map((x) => x[k]).filter(num); return [k, v.length && v.length === os.length ? v.reduce((a, b) => a + b, 0) : null]; }));
+    const m1 = add(mo + '-01', -1).slice(0, 7), own = (l) => { const p = l.filter((m) => mvOf(t.id, m)).map((m) => [m, moTot(t, m)]).filter(([, x]) => x.visits > 0), b = sum(p.map((x) => x[1])); return can(b) ? { b, note: `${p.map(([m]) => +m.slice(5)).join('・')}月の<wbr>実績から<wbr>算出` } : null; };
+    const me = own([add(m1 + '-01', -1).slice(0, 7), m1]) || own([mo]); if (me) return me;
+    const pe = stagePeers(t, mo), os = pe.os.filter(can);
+    return os.length ? { b: sum(os), note: pe.hit ? '同じ課の<wbr>達成者の<wbr>率から<wbr>算出' : '課の<wbr>達成率トップの<wbr>率から<wbr>算出' } : { b: null, note: '比べられる<wbr>人が<wbr>いません' };
   }
-  /** 目標の達成に必要な1日の訪問数：残り件数を、各段の率で訪問数に割り戻し、残り稼働日数で割って切り上げる。出せないときは理由 t */
+  const NEEDX = 3; // 今月の1日平均の何倍を超えたら「届かない見込み」とするか
+  /** 目標の達成に必要な1日の訪問数：残り件数を1件あたりの訪問数で割り戻し、残り稼働日数で割って切り上げる。数を出さないときは文 t。c は色、ng は1日目標目安も出さない印 */
   function needVisit(t, mo, o) {
-    if (!(o.plan > 0)) return { t: '目標が未入力です' };
-    const left = int(o.plan) - (num(o.wins) ? int(o.wins) : 0); if (left <= 0) return { ok: true, t: '達成済み' };
-    const wm = WEEKS.filter((x) => monthOf(x) === mo).pop(), rest = num(o.rest) ? o.rest : !num(o.work) && wm ? planOf(metP(t.id, wm)) : null; // 月初でまだ実績が無いときは、予定稼働日数の全部
-    if (!num(rest)) return { t: '残り日数が未算出です' };
-    if (rest <= 0) return { t: '残り稼働日がありません' };
-    const p = perOf(t, mo); return p.b ? { n: Math.ceil((left * p.b.visits) / p.b.wins / rest - 1e-9), note: p.note } : { t: p.note };
+    if (!(o.plan > 0)) return { t: '目標が<wbr>未入力です' };
+    const left = int(o.plan) - (num(o.wins) ? int(o.wins) : 0), past = moEnd(mo) < TODAY, lack = `<wbr><span class="mstk">（あと${left.toLocaleString('ja-JP')}件不足）</span>`;
+    const wm = WEEKS.filter((x) => monthOf(x) === mo).pop(), rest = past ? 0 : num(o.rest) ? o.rest : !num(o.work) && wm ? planOf(metP(t.id, wm)) : null; // 月初でまだ実績が無いときは、予定稼働日数の全部
+    if (num(rest) && rest <= 0) { const m = past ? `${+mo.slice(5)}月は` : '今月は'; return left <= 0 ? { ok: true, t: `${m}<wbr>達成` } : { ng: true, t: `${m}<wbr>終了${lack}` }; }
+    if (left <= 0) return { ok: true, t: '達成済み' };
+    if (!num(rest)) return { t: '残り日数が<wbr>未算出です' };
+    const p = perOf(t, mo); if (!p.b) return { t: p.note };
+    const n = Math.ceil((left * p.b.visits) / p.b.wins / rest - 1e-9), av = rt(o.visits, o.work);
+    return av > 0 && n > av * NEEDX ? { ng: true, t: `今月の<wbr>残りでは<wbr>届かない<wbr>見込み${lack}`, note: p.note } : { n, note: p.note };
   }
+  /** 週報の「1件あたり目安」と「1日目標目安」に渡す。届かない見込みと月の終了は、訪問数のカードと同じ文にする */
+  const perGoal = (t, w) => { const mo = monthOf(w), nd = needVisit(t, mo, mvCalc(t, w)); return Object.assign(perOf(t, mo), nd.ng || nd.ok ? { goal: nd.t } : {}); };
   function stages(t, mo, o) {
     const pe = stagePeers(t, mo), nd = needVisit(t, mo, o);
     return STG.map(([a, b, name, , min], i) => {
@@ -2113,11 +2120,11 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
     AILOG.watchMonth(t.id, list.map((x) => x.w));
     const due = list.filter((x) => x.due), nOk = due.filter((x) => !x.blank).length, nNo = due.length - nOk, st = stages(t, mo, o), can = canEd(t.id) && !endOf(t.id);
     const pills = ms.filter((m) => m.startsWith(y)).map((m) => `<button type="button" data-a="mbMo" data-v="${m}"${m === mo ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${mLabel(m)}</button>`).join('');
-    const card0 = (s) => `<div class="mst ${s.c}"><p>1. ${s.name}</p>${num(s.nd.n) ? `<span class="mstl">達成に必要</span><b><small>1日</small>${s.nd.n.toLocaleString('ja-JP')}<small>件</small></b>${s.c ? `<em>${s.c === 'g' ? '足りている' : `1日あと${(s.nd.n - int(s.v)).toLocaleString('ja-JP')}件`}</em>` : ''}` : `<b class="mstx${s.nd.ok ? ' ok' : ''}">${s.nd.t}</b>`}<small><span>現状</span> <span>${stTxt(0, s.v)}</span></small>${s.nd.note ? `<small class="pnote">${s.nd.note}</small>` : ''}</div>`;
+    const card0 = (s) => `<div class="mst ${s.c}"><p>1. ${s.name}</p>${num(s.nd.n) ? `<span class="mstl">達成に必要</span><b><small>1日</small>${s.nd.n.toLocaleString('ja-JP')}<small>件</small></b>${s.c ? `<em>${s.c === 'g' ? '足りている' : `1日あと${(s.nd.n - int(s.v)).toLocaleString('ja-JP')}件`}</em>` : ''}` : `<b class="mstx${s.nd.ok ? ' ok' : s.nd.ng ? ' ng' : ''}">${s.nd.t}</b>`}<small><span>現状</span> <span>${stTxt(0, s.v)}</span></small>${s.nd.note ? `<small class="pnote">${s.nd.note}</small>` : ''}</div>`;
     const cards = st.map((s) => !s.i ? card0(s) : `<div class="mst ${s.c}"><p>${s.i + 1}. ${s.name}</p><b>${!num(s.v) ? '-' : (s.v * 100).toFixed(2) + '<small>%</small>'}</b><em>${s.few ? '件数が少ない' : stName(s.c)}</em><small>${num(s.base) ? `${s.by.replace(/同じ課の|達成者平均|（.*）|課の|達成率トップ/g, '<span>$&</span>')} <span>${stTxt(s.i, s.base)}</span>` : '<span>比べられる人が</span><span>いません</span>'}</small></div>`).join('');
     return `<div class="mb" id="mboard"><header class="mbh"><h2>管理者向け 月間レビューボード</h2><div class="mbm" role="group" aria-label="月を選ぶ">${pills}</div><p class="mbs"><span>記入済み <b class="${due.length && nOk === due.length ? 'c-g' : ''}">${nOk}/${due.length}週</b></span><span>未記入 <b class="${nNo ? 'c-r' : ''}">${nNo}週</b></span><label>年 <select data-a2="mbYear" aria-label="年を選ぶ">${ys.map((v) => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></label></p></header>
 <section class="mbsum"><div class="mbt"><h3>管理者向け 10秒サマリー（自動集計）</h3>${can ? `<button type="button" class="btn sm" data-a="mbNote" aria-expanded="${!!MB.note}" aria-controls="mbnote">リーダーへフィードバック</button>${MB.note ? mbNoteBox(t, w) : ''}` : ''}</div><div class="mbxs">${mbSummary(t, o, st, list, mo)}</div></section>
-<div class="mbmid"><section class="mbst"><div class="mbt"><h3>営業4工程の現在地（月間累計）</h3></div><div class="msts">${cards}</div><p class="mut sm">率は比べる相手の1.1倍以上が定着、0.9倍未満が詰まりです。${o.asOf && o.has ? `${md(o.asOf)}までの実績` : 'MV日報の実績がまだありません'}</p></section>
+<div class="mbmid"><section class="mbst"><div class="mbt"><h3>営業4工程の現在地（月間累計）</h3></div><div class="msts">${cards}</div><p class="mut sm mstn">率は<wbr>比べる<wbr>相手の<wbr>1.1倍以上が<wbr>定着、<wbr>0.9倍未満が<wbr>詰まりです。<wbr>${o.asOf && o.has ? `${md(o.asOf)}までの<wbr>実績` : 'MV日報の実績がまだありません'}</p></section>
 <section class="mbch"><div class="mbt"><h3>週ごとの生産性推移</h3></div>${list.length ? mbChart(list, o.std) : '<p class="empty-note">この月の週はまだありません。</p>'}<p class="mut sm">その週の獲得 ÷ その週の稼働日数。赤は基準の80%未満です</p></section></div>
 <section class="mbtb"><div class="mbt"><h3>週ごとの施策と結果のつながり（${mLabel(mo)}・全${list.length}週）</h3><span class="mut sm">新しい週が上です。月をまたぐ週は、日曜がある月に出します</span></div>${list.length ? `<table><thead><tr>${['週と実績', '課題と打った施策', '翌週の実行結果と事実', '数字への効き目', '詳細・メモ'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${list.map((x) => mbRow(t, x)).join('')}</tbody></table>` : '<p class="empty-note">この月の記録はまだありません。</p>'}</section></div>`;
   }
@@ -2712,7 +2719,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   }
   /** 新人かどうか：箱（課・部署）の名前か区分ラベルに「新人」を含む人。サポートありの手入力は、この人たちにだけ出す */
   const isRookie = (t) => /新人/.test(`${t.dept || ''} ${labelOf(t)}`);
-  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), per: perOf(t, monthOf(w)), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, w)), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w)) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(monthOf(w)) });
+  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), per: perGoal(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, w)), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w)) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(monthOf(w)) });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);
