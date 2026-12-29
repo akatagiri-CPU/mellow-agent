@@ -101,16 +101,18 @@
   }
   const LEGEND = '<p class="mvleg" aria-label="表の見方"><i class="att w">稼働</i><i class="att t">研修</i><i class="att h">休み</i><span><b class="z0">0</b> 記録があって0件</span><span>- 入力なし・休み・研修</span></p>';
   const none = (t) => `<p class="mvnone">${t}</p>`;
-  function actTable(o) {
+  /** 1件あたりの目安のもとになる実績 per = { b：合計, note：根拠 }。渡されなければ、見ている月の実績から出す */
+  function actTable(o, per0) {
+    const B = per0 ? per0.b || {} : o, note = per0 ? per0.note : '';
     const K = [['visits', '訪問'], ['face', '対面'], ['main', '主権対面'], ['inTalk', '宅内商談'], ['outTalk', '宅外商談'], ['inDeal', '宅内契約'], ['outDeal', '宅外契約']];
     const FROM = { face: 'visits', main: 'face', inTalk: 'face', outTalk: 'face', inDeal: 'inTalk', outDeal: 'outTalk' };
     const tr = (l, f) => `<tr><th scope="row">${l}</th>${K.map(([k]) => `<td>${f(k)}</td>`).join('')}</tr>`;
-    const per = (k) => (!(o.wins > 0) || !num(o[k]) ? '-' : /Deal$/.test(k) ? (o[k] > 0 ? '1' : '-') : n0(o[k] / o.wins));
+    const per = (k) => (!(B.wins > 0) || !num(B[k]) ? '-' : /Deal$/.test(k) ? (B[k] > 0 ? '1' : '-') : n0(B[k] / B.wins));
     // 1日目標目安：1件あたりの行動量に、残獲得を残営業日で割った数を掛ける（足りなくならないよう切り上げ）
-    const f = o.wins > 0 && o.rest > 0 && num(o.left) ? o.left / o.rest / o.wins : null, up = (v) => (f != null && num(v) ? Math.ceil(v * f - 1e-9).toLocaleString('ja-JP') : null);
-    const goal = [['訪問', o.visits, '回'], ['総対面', o.face, '回'], ['主権対面', o.main, '回'], ['商談', o.talk, '件'], ['契約', o.wins, '件']].filter((x) => up(x[1]) != null).map((x) => `${x[0]} ${up(x[1])}${x[2]}`).join(' / ');
+    const f = B.wins > 0 && o.rest > 0 && num(o.left) ? o.left / o.rest / B.wins : null, up = (v) => (f != null && num(v) ? Math.ceil(v * f - 1e-9).toLocaleString('ja-JP') : null);
+    const goal = [['訪問', B.visits, '回'], ['総対面', B.face, '回'], ['主権対面', B.main, '回'], ['商談', B.talk, '件'], ['契約', B.wins, '件']].filter((x) => up(x[1]) != null).map((x) => `${x[0]} ${up(x[1])}${x[2]}`).join(' / ');
     return `<table class="mvt"><thead><tr><th scope="col">項目</th>${K.map(([, l]) => `<th scope="col">${l}</th>`).join('')}</tr></thead><tbody>${tr('合計（全体）', (k) => n0(o[k]))}${tr('1日平均', (k) => (num(o[k]) && o.work > 0 ? n0(o[k] / o.work) : '-'))}${tr('転換率', (k) => (FROM[k] ? `<b>${pct(o[k], o[FROM[k]])}</b>` : '-'))}${tr('1件あたり目安', per)}</tbody></table>
-<div class="mvgoal"><p>${[['月販計画', o.plan, '件'], ['現状実績', o.wins, '件'], ['残獲得', o.left, '件'], ['合算予実', o.fc, '件'], ['曜日別予実', o.fcWd, '件'], ['残営業日', o.rest, '日']].map(([l, v, u]) => `<span>${l} <b>${n0(v, u)}</b></span>`).join('')}</p><p class="mvg2">達成に向けた1日目標目安：${o.left === 0 ? '月販計画に届いています' : goal || '未算出（計画・残営業日・獲得がそろうと出ます）'}</p></div>`;
+<div class="mvgoal"><p>${[['月販計画', o.plan, '件'], ['現状実績', o.wins, '件'], ['残獲得', o.left, '件'], ['合算予実', o.fc, '件'], ['曜日別予実', o.fcWd, '件'], ['残営業日', o.rest, '日']].map(([l, v, u]) => `<span>${l} <b>${n0(v, u)}</b></span>`).join('')}</p><p class="mvg2">達成に向けた1日目標目安：${o.left === 0 ? '月販計画に届いています' : goal || '未算出（計画・残営業日・獲得がそろうと出ます）'}${note ? `<small class="pnote">1件あたり目安は${note}</small>` : ''}</p></div>`;
   }
   function weekTable(o) {
     if (!o.days.length && !o.w0.n && !o.w1.n) return none('日別の記録がまだありません。毎朝の自動集計で入ります。');
@@ -172,10 +174,10 @@
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
     return { bar: `<div class="mvbar">${plan}${std}</div>`, sup: `${x.rookie ? `<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>` : ''}`, tabs: `<div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
-${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}` };
+${pane('act', o.has || num(o.wins) ? actTable(o, x.per) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}` };
   }
   /** 契約1件に必要な数（訪問・対面・主権対面） */
-  const perCards = (o) => `<div class="mper1">${[['訪問', 'visits'], ['対面', 'face'], ['主権対面', 'main']].map(([l, k]) => `<div><span>${l}</span><p>${o.wins > 0 && num(o[k]) ? `<b>${Math.round(o[k] / o.wins).toLocaleString('ja-JP')}</b>件` : '<b>-</b>'}</p></div>`).join('')}</div>`;
+  const perCards = (o, per) => { const B = per ? per.b || {} : o; return `<div class="mper1">${[['訪問', 'visits'], ['対面', 'face'], ['主権対面', 'main']].map(([l, k]) => `<div><span>${l}</span><p>${B.wins > 0 && num(B[k]) ? `<b>${Math.round(B[k] / B.wins).toLocaleString('ja-JP')}</b>件` : '<b>-</b>'}</p></div>`).join('')}</div>${per && per.note ? `<p class="pnote">${per.note}</p>` : ''}`; };
   /** スマホの実績：表の代わりに枠で見せる。手で入れる欄と詳しい表は下に置く */
   function mobSection(x) {
     const { o } = x, P = parts(x), T = TIPS(o), na = o.has ? BLANK : NOLINK, v = (n, u = '件') => (num(n) ? `${Math.round(n).toLocaleString('ja-JP')}<i>${u}</i>` : na), t = (n, u) => (num(n) ? Math.round(n).toLocaleString('ja-JP') + u : '-');
@@ -187,7 +189,7 @@ ${pane('act', o.has || num(o.wins) ? actTable(o) : none('MV日報の実績がま
       k('商談', pair(o.inTalk, o.outTalk), `合計 <em>${t(o.talk, '件')}</em>`, '内は宅内商談、外は宅外商談'), k('契約', pair(o.inDeal, o.outDeal), `合計 <em>${t(o.deal, '件')}</em>`, '内は宅内契約、外は宅外契約'), k('合算予実', v(o.fc), x.fcn, T[2].split('\n')[1], ' sb')];
     return `<section class="sec mv" id="mvsec"><div class="kpis">${a.join('')}</div>
 <h3 class="mh3">行動量・転換率<span>${x.mon}の合計</span></h3><div class="kpis">${b.join('')}</div>
-<h3 class="mh3">1件あたりの目安<span>契約1件に必要な数</span></h3>${perCards(o)}
+<h3 class="mh3">1件あたりの目安<span>契約1件に必要な数</span></h3>${perCards(o, x.per)}
 <div class="mcard min">${P.bar}${P.sup}</div>
 <details class="mdet" data-k="mvmore"${x.open ? ' open' : ''}><summary>くわしい表を見る</summary>${P.tabs}</details></section>`;
   }
