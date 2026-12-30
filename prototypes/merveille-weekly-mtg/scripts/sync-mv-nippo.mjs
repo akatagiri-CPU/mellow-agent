@@ -843,6 +843,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (quiet) log(`取得成功：${results.length}名／取得失敗：${failed}名`);
   const done = (wrote) => ({ code: failed ? EXIT.partial : EXIT.ok, wrote, results, skipped, failed });
   if (!doc) return done(false);
+  if (dry && !queue) (await import('./count-check.mjs')).diagnose(doc.state, results, past.length ? past : period.months, log);
 
   for (let i = 0; i < 4; i++) {
     if (i) { await wait(1000 * i); doc = await db.read(); }
