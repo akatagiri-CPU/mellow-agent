@@ -1479,7 +1479,7 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
   ];
   const NUML = Object.fromEntries(NUMF.flatMap(([, , fs]) => fs.map(([k, l, u, t, s]) => [k, [s || l, u, t, l]])));
   /** 契約できた日の日別の件数。hitCounts が無い以前の記録は、選んだ日を各1件として扱う */
-  const hitCnt = (m) => { const o = {}, hc = (m && m.hitCounts) || {}; ((m && Array.isArray(m.hitDays)) ? m.hitDays : []).forEach((d) => { const n = int(hc[d]); o[d] = n >= 1 ? n : 1; }); return o; };
+  const hitCnt = (m) => MV.nippo.hitCnt(m);
   const hitSum = (c) => Object.values(c).reduce((a, n) => a + n, 0);
   // 月間目標と目標達成基準の一覧と、実績の見出し：保存で描き直したあとも、次に選んだ欄へ移る
   let TLN = null;
@@ -1942,36 +1942,8 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
   }
 
   /* ---------- 月間カレンダー（出勤・契約）：各週のカレンダーで選んだ日を、その月のひと月分にまとめて見せる ---------- */
-  /**
-   * その月の、日ごとの出勤と契約件数。カレンダーの日の値、見出しの合計、週のグラフのもとは、どれもこれ1つ。
-   * MV日報の日別の記録がある週はその値だけを使い、無い週だけ、週の記録で選んだ日を使う（同じ週で両方を混ぜない）
-   */
-  const mvWeek = (tid, x) => [...new Set([moOf(x), moOf(add(x, 6))])].flatMap((mo) => mvRows(tid, mo)).some((r) => r.date >= x && r.date <= add(x, 6) && (num(r.work) || num(r.wins)));
-  function monthCalData(tid, mo) {
-    const work = new Set(), hit = {};
-    let nodate = 0;
-    mvRows(tid, mo).forEach((r) => { if (r.work > 0) work.add(r.date); if (r.wins > 0) hit[r.date] = int(r.wins); });
-    WEEKS.forEach((wk) => {
-      const m = met(tid, wk); if (!m || mvWeek(tid, wk)) return;
-      const wd = Array.isArray(m.workDays) ? m.workDays : null, hd = Array.isArray(m.hitDays) ? m.hitDays : null, hc = hitCnt(m), here = (d) => String(d).slice(0, 7) === mo && d >= wk && d <= add(wk, 6);
-      (wd || []).forEach((d) => { if (here(d)) work.add(d); });
-      (hd || []).forEach((d) => { if (here(d)) hit[d] = hc[d]; });
-      if (monthOf(wk) !== mo) return;
-      const missW = !wd && num(m.wkWorked) && int(m.wkWorked) > 0;
-      const missH = !hd && ((num(m.winDays) && int(m.winDays) > 0) || (num(m.wins) && int(m.wins) > 0));
-      if (missW || missH) nodate++;
-    });
-    return { work, hit, nodate };
-  }
-  /** その週の獲得件数。カレンダーと同じ日ごとの値の合計。日ごとの記録が無い週だけ、週の数値を使う */
-  function weekWins(tid, x) {
-    const m = met(tid, x) || {}, end = add(x, 6);
-    if (!mvWeek(tid, x) && !(Array.isArray(m.hitDays) && m.hitDays.length)) return num(m.wins) ? int(m.wins) : null;
-    const ds = [...new Set([moOf(x), moOf(end)])].flatMap((mo) => Object.entries(monthCalData(tid, mo).hit)).filter(([d]) => d >= x && d <= end);
-    if (!ds.length && !mvRowsIn(tid, x).some((r) => num(r.wins))) return null; // 件数がどの日も空の週は、0件とは出さない
-    return ds.reduce((a, [, n]) => a + n, 0);
-  }
-  const mvRowsIn = (tid, x) => [...new Set([moOf(x), moOf(add(x, 6))])].flatMap((mo) => mvRows(tid, mo)).filter((r) => r.date >= x && r.date <= add(x, 6));
+  /** 日ごとの出勤と契約件数。カレンダーの日の値、見出しの合計、週のグラフのもとは、どれもこれ1つ（計算は mv-nippo.js の counter。本番データの照合でも同じものを使う） */
+  const cntOf = (tid) => MV.nippo.counter({ entry: (mo) => mvOf(tid, mo), met: (x) => met(tid, x), weeks: WEEKS, monthOf });
   /** カレンダーで見ている月。人か週を変えたら、その週の月に戻る。さかのぼれるのは今月を入れて3か月分 */
   let CALM = {};
   function calMonths(t, w) {
@@ -1980,11 +1952,11 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
     return { mo, prev: mo > min ? orgStep(mo, -1) : '', next: mo < max ? orgStep(mo, 1) : '' };
   }
   function monthCal(t, w) {
-    const { mo, prev, next } = calMonths(t, w), { work, hit, nodate } = monthCalData(t.id, mo);
+    const { mo, prev, next } = calMonths(t, w), { work, hit, days: hsum, nodate, lost, all } = cntOf(t.id).month(mo);
     const [yy, mm] = mo.split('-').map(Number);
     const first = new Date(yy, mm - 1, 1), nd = new Date(yy, mm, 0).getDate(), lead = first.getDay();
     const iso = (d) => mo + '-' + String(d).padStart(2, '0');
-    const hdays = Object.keys(hit), hsum = hdays.reduce((a, d) => a + hit[d], 0);
+    const hdays = Object.keys(hit);
     let cells = ['日', '月', '火', '水', '木', '金', '土'].map((x) => '<span class="mch">' + x + '</span>').join('');
     for (let i = 0; i < lead; i++) cells += '<span class="mcc emp" aria-hidden="true"></span>';
     for (let d = 1; d <= nd; d++) {
@@ -1993,8 +1965,8 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
     }
     const b = (d, to, l) => `<button type="button" class="ib" data-a="calMo" data-tid="${t.id}" data-d="${d}"${to ? '' : ' disabled'} aria-label="${l}">${CHEV(d)}</button>`;
     return `<div class="card mcalw" id="mcal"><div class="mchd"><h3>月間カレンダー（出勤・契約）</h3><span class="calleg"><span><i class="cdot work" aria-hidden="true"></i>出勤</span><span><i class="cdot hit" aria-hidden="true"></i>契約</span></span><div class="wsw omo cmo">${b(-1, prev, '前の月')}<b title="${yy}年${mm}月">${mm}月</b>${b(1, next, '次の月')}</div></div>
-<div class="mcsum"><span class="mcs work">出勤 <b>${work.size}</b>日</span><span class="mcs hit">契約できた日 <b>${hdays.length}</b>日</span><span class="mcs tot">契約合計 <b>${hsum}</b>件</span></div>${nodate ? `<p class="mcnote mut sm">日付未選択の週：${nodate}週分（契約合計には入っていません）</p>` : ''}
-<div class="mcg" role="img" aria-label="${yy}年${mm}月の出勤と契約">${cells}</div></div>`;
+<div class="mcsum"><span class="mcs work">出勤 <b>${work.size}</b>日</span><span class="mcs hit">契約できた日 <b>${hdays.length}</b>日</span><span class="mcs tot">契約合計 <b>${all}</b>件</span></div>${nodate ? `<p class="mcnote mut sm">日付未選択の週：${nodate}週分（契約合計には入っていません）</p>` : ''}
+<div class="mcg" role="img" aria-label="${yy}年${mm}月の出勤と契約">${cells}</div>${lost ? `<p class="mcnote mut sm" id="mclost">日付不明 ${lost}件（MV日報の月間累計 ${all}件のうち、日別に出ているのは${hsum}件）</p>` : ''}</div>`;
   }
 
   /* ---------- 月間レビューボード（管理者向け） ----------
@@ -2246,7 +2218,7 @@ ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
     const dip = v.length - 1 - up;
     cap += up >= 2 && dip > 0 ? `${md(last[dip][3])}の週で一度下がり、その後は上がり続けています` : trendText(v, last.map((p) => stds[p[4]]));
     // 週ごとの獲得件数
-    const wv = ws.map((x) => weekWins(t.id, x));
+    const cnt = cntOf(t.id), wv = ws.map((x) => cnt.week(x));
     const paceOf = (x) => { const g = tgOf(t.id, x); return num(g) ? int(int(g) / 4) : null; };
     // 週の目安は月ごとの月間目標から出す。目標が無い月には線を引かない
     const pc = ws.map(paceOf), runs = pc.reduce((a, p, i) => { const g = a[a.length - 1]; if (g && g.p === p) g.to = i; else a.push({ p, from: i, to: i }); return a; }, []).filter((g) => g.p != null);

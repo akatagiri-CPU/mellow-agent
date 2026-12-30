@@ -3966,6 +3966,31 @@ async function pillFix(b) {
   }
 }
 
+/* 契約件数：本番と同じ形（15日分で24件。20日の週は4件）が、マス・見出し・週グラフでそろう。日別に無い分は「日付不明」で出す */
+async function calLive(b, width) {
+  const H = await open(b, width, `契約件数${width}`), { pg, ok } = H;
+  await H.reset();
+  const live = [[3, 1], [7, 3], [8, 1], [10, 1], [11, 2], [12, 1], [13, 2], [14, 3], [16, 2], [18, 1], [20, 1], [21, 1], [25, 1], [26, 1], [28, 3]].map(([d, n]) => [d, 1, null, n]);
+  await pg.evaluate(() => { const X = window.MV.seedExternal; X.today = '2026-12-30'; X.weeks.push('2026-12-20', '2026-12-27'); document.querySelector('[data-a="home"]').click(); }); await H.w(300);
+  const put = async (cum) => {
+    await pg.evaluate(([days, wins]) => { const M = window.MV.app.state().master; M.mv = M.mv || {}; M.metrics = M.metrics || {}; M.mv['t22|2026-12'] = { asOf: '2026-12-29', days, sum: { wins } }; M.metrics['t22|2026-12-20'] = { wins: 2, prod: 1, wkWorked: 4, hitDays: ['2026-12-21'], hitCounts: { '2026-12-21': 2 }, month: '2026-12' }; window.MV.DataSource.useLocal(M); location.hash = '#p/t22/info'; }, [live, cum]);
+    await H.w(200); await H.go('#p/t22/trend'); await H.click('.trend .rseg button', '入社から'); await H.w(200);
+    return pg.evaluate(() => {
+      const q = (x) => document.querySelector(x), n = (e) => +e.textContent.replace(/\D/g, ''), ms = [...document.querySelectorAll('#mcal .mcp')];
+      const fit = ms.every((e) => { const r = e.getBoundingClientRect(), c = e.parentElement.getBoundingClientRect(); return r.width > 8 && r.height > 8 && r.left >= c.left && r.right <= c.right && r.bottom <= c.bottom; });
+      return { days: Object.fromEntries(ms.map((e) => [+e.parentElement.dataset.day.slice(8), n(e)])), sum: n(q('#mcal .tot b')), hit: n(q('#mcal .hit b')), fit, lost: (q('#mclost') || {}).textContent || '', bar: Object.fromEntries([...document.querySelectorAll('svg.bc .bar')].map((g) => [g.querySelector('title').textContent.match(/^\d+\/\d+/)[0], g.querySelector('text').textContent])) };
+    });
+  };
+  const add = (o, a = 1, z = 31) => Object.entries(o).filter(([d]) => +d >= a && +d <= z).reduce((x, [, n]) => x + n, 0);
+  let r = await put(24);
+  ok(`本番と同じ15日分が、マス・見出し・月間累計とも24件でそろう（${JSON.stringify(r.days)}）`, add(r.days) === 24 && r.sum === 24 && r.hit === 15 && r.days[20] === 1 && r.fit && !r.lost);
+  ok(`20日の週は、グラフもマスの合計も4件で、食い違う週の記録（2件）は使わない（${JSON.stringify(r.bar)}）`, r.bar['12/20'] === '4' && add(r.days, 20, 26) === 4);
+  r = await put(25);
+  ok(`日別に無い1件は「日付不明」と出し、見出しは月間累計に合わせる（${r.lost}）`, add(r.days) === 24 && r.sum === 25 && r.lost.startsWith('日付不明 1件') && await H.noHScroll());
+  ok('追加した表示にも禁止記号が無い', !(await pg.evaluate(BADSCAN)));
+  await H.ctx.close();
+}
+
 /* スマホの画面：上の帯、3本線の引き出し、下のタブ、面談の3ステップ、実績の枠、スワイプ、メモ、入力欄。PCの幅では、どの部品も出ない */
 async function mobUi(b, width) {
   const mob = width <= 820, H = await open(b, width, `スマホ表示${width}`), { pg, ok } = H, n = (q) => pg.evaluate((s) => document.querySelectorAll(s).length, q); await H.reset();
@@ -4112,7 +4137,7 @@ async function calPre(b, width) {
   const winCol = [11, 22, 33, 44, 55].indexOf(at && at[1]) + 2, row = (l) => l.map(([d, n]) => { const a = [d, 1]; for (let i = 2; i < winCol; i++) a.push(null); a.push(n); return a; });
   await pg.evaluate(([o, D0]) => {
     const M = window.MV.app.state().master; M.mv = M.mv || {}; M.metrics = M.metrics || {}; M.targets = M.targets || {};
-    Object.entries(o).forEach(([m, days]) => { M.mv['t22|2026-' + m] = { asOf: '2026-' + m + '-' + (m === '12' ? '17' : '28'), days, sum: m === '12' ? { work: 11, wins: 24, rest: 6 } : {} }; });
+    Object.entries(o).forEach(([m, days]) => { M.mv['t22|2026-' + m] = { asOf: '2026-' + m + '-' + (m === '12' ? '17' : '28'), days, sum: m === '12' ? { work: 11, wins: 6, rest: 6 } : {} }; });
     ['2026-10-11', '2026-10-18', '2026-11-08', '2026-11-15', '2026-12-06', '2026-12-13'].forEach((w) => { M.metrics['t22|' + w] = { wins: 4, prod: 0.6, wkWorked: 5, hitDays: [w], hitCounts: { [w]: 4 }, workDays: [w], month: w.slice(0, 7), planned: w < '2026-11' ? 20 : w < '2026-12' ? 0 : 16, worked: w < '2026-11' ? 18 : 0 }; });
     M.targets['t22|2026-10'] = 12; M.targets['t22|2026-11'] = 5; M.targets['t22|2026-12'] = 20; window.MV.DataSource.useLocal(M); location.hash = '#p/t22/trend';
   }, [{ 10: row([[12, 1], [13, 0], [20, 2]]), 11: row([[9, 1], [10, 1], [11, 0], [17, 2], [18, 0]]), 12: row([[1, 1], [7, 1], [8, 2], [9, 0], [14, 2], [15, 0]]) }]);
@@ -4416,7 +4441,7 @@ async function noAdmin(b, width) {
   for (const w of [390, 1280]) await noNext(b, w);
   for (const w of [390, 1280]) await peerCmp(b, w);
   for (const w of [390, 1280]) await splashUi(b, w);
-  for (const w of [390, 1280]) await calPre(b, w);
+  for (const w of [390, 1280]) { await calPre(b, w); await calLive(b, w); }
   await b.close();
   sv.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);

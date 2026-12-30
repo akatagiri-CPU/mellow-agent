@@ -32,6 +32,43 @@
       return o;
     }).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
+  const nextDay = (s, n) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  /** 週の記録で選んだ日ごとの契約件数。件数の無い日は1件 */
+  const hitCnt = (m) => { const o = {}, hc = (m && m.hitCounts) || {}; (m && Array.isArray(m.hitDays) ? m.hitDays : []).forEach((d) => { const n = Math.round(hc[d]); o[d] = n >= 1 ? n : 1; }); return o; };
+  /**
+   * 契約件数の数え方。カレンダー、見出しの合計、週のグラフ、本番データの照合が、どれもこれを使う。
+   * c = { entry(月)：MV日報の1か月分, met(週)：週の記録, weeks：週の一覧, monthOf(週)：週を数える月 }
+   * MV日報の日別の記録がある週はその値だけを使い、無い週だけ、週の記録で選んだ日を使う（同じ週で両方を混ぜない）
+   */
+  function counter(c) {
+    const cache = {}, rows = (mo) => (cache[mo] = cache[mo] || rowsOf(c.entry(mo), mo));
+    const inWeek = (x) => { const end = nextDay(x, 6); return [...new Set([x.slice(0, 7), end.slice(0, 7)])].flatMap(rows).filter((r) => r.date >= x && r.date <= end); };
+    const linked = (x) => inWeek(x).some((r) => num(r.work) || num(r.wins)), cnt = (v) => num(v) && Math.round(v) > 0;
+    /** work：出勤した日、hit：日ごとの件数、days：日別の合計、lost：月間累計のうち日別に出ていない件数、all：見出しの契約合計、nodate：日付未選択の週の数 */
+    function month(mo) {
+      const work = new Set(), hit = {}, e = c.entry(mo);
+      let nodate = 0;
+      rows(mo).forEach((r) => { if (r.work > 0) work.add(r.date); if (r.wins > 0) hit[r.date] = Math.round(r.wins); });
+      c.weeks.forEach((wk) => {
+        const m = c.met(wk); if (!m || linked(wk)) return;
+        const wd = Array.isArray(m.workDays) ? m.workDays : null, hd = Array.isArray(m.hitDays) ? m.hitDays : null, hc = hitCnt(m), here = (d) => String(d).slice(0, 7) === mo && d >= wk && d <= nextDay(wk, 6);
+        (wd || []).forEach((d) => { if (here(d)) work.add(d); });
+        (hd || []).forEach((d) => { if (here(d)) hit[d] = hc[d]; });
+        if (c.monthOf(wk) === mo && ((!wd && cnt(m.wkWorked)) || (!hd && (cnt(m.winDays) || cnt(m.wins))))) nodate++;
+      });
+      const days = Object.values(hit).reduce((a, n) => a + n, 0), cum = val(((e && e.sum) || {}).wins), lost = cum == null ? 0 : Math.max(0, Math.round(cum) - days);
+      return { work, hit, days, cum, lost, all: days + lost, nodate };
+    }
+    /** その週の獲得件数。日ごとの記録が無い週だけ、週の数値を使う */
+    function week(x) {
+      const m = c.met(x) || {}, end = nextDay(x, 6);
+      if (!linked(x) && !(Array.isArray(m.hitDays) && m.hitDays.length)) return num(m.wins) ? Math.round(m.wins) : null;
+      const ds = [...new Set([x.slice(0, 7), end.slice(0, 7)])].flatMap((mo) => Object.entries(month(mo).hit)).filter(([d]) => d >= x && d <= end);
+      if (!ds.length && !inWeek(x).some((r) => num(r.wins))) return null; // 件数がどの日も空の週は、0件とは出さない
+      return ds.reduce((a, [, n]) => a + n, 0);
+    }
+    return { month, week };
+  }
   const workDays = (rows) => rows.filter((r) => r.work > 0).length;
   const SUMK = ['wins', 'visits', 'face', 'main', 'inTalk', 'outTalk', 'inDeal', 'outDeal'];
 
@@ -225,5 +262,5 @@ ${P.tabs}</section>`;
     m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-m="no"]')) close(); });
     m.querySelector('[data-m="no"]').focus();
   }
-  MV.nippo = { perCards, NOLINK, BLANK, COL, rowsOf, calc, support, coachKpi, coachComparison, supportHtml, section, openBig };
+  MV.nippo = { perCards, NOLINK, BLANK, COL, rowsOf, hitCnt, counter, calc, support, coachKpi, coachComparison, supportHtml, section, openBig };
 })();

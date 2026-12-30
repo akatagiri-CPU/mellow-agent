@@ -803,3 +803,14 @@ test('月締め：締めた月の残営業日は0。翌朝の集計でも戻ら�
 test('月締め：その月の週の記録が1つも無い人には、記録を作らず印も付けない', () => {
   const s = state(); assert.deepEqual(closeMonth(s, 'a1', '2026-12', 18, jan(1)), { closed: false, changed: false }); assert.ok(!s.master.metrics && !s.master.mvSync);
 });
+
+test('契約件数の照合：日別・見出し・週グラフ・月間累計を比べ、氏名は出さない', async () => {
+  const { checkCounts } = await import('./count-check.mjs');
+  const days = [[18, 1, null, 1], [20, 1, null, 1], [21, 1, null, 1], [25, 1, null, 1], [26, 1, null, 1]], st = (wins) => ({ master: { added: { a: { name: '見本 太郎' } }, mv: { 'a|2026-12': { asOf: '2026-12-29', days, sum: { wins } } }, metrics: { 'a|2026-12-20': { wins: 3 } } } });
+  const go2 = (wins, live) => checkCounts(st(wins), [{ tid: 'a', appName: '見本 太郎', detail: { '2026-12': { days, sum: { wins: live } } } }], ['2026-12'], (w) => w.slice(0, 7));
+  const a = go2(5, 5), b = go2(6, 6), c = go2(5, 7);
+  assert.ok(a.includes('1番 12月：日別5／見出し5／月間累計5／MV日報の最新5') && a.includes('月ごと：1件中 一致1・不一致0（日付不明 合計0件）') && a.includes('週グラフとカレンダー：1週中 一致1・不一致0'));
+  assert.ok(a.includes('週の記録（週報の数値）が日別と違う週：1週')); // グラフは日別の4件、週の記録は3件
+  assert.ok(b.includes('1番 12月：日別5／見出し6／月間累計6／MV日報の最新6／日付不明1　不一致') && c.some((l) => l.endsWith('不一致')));
+  assert.ok(![...a, ...b, ...c].some((l) => l.includes('見本')));
+});
