@@ -76,7 +76,7 @@ const promptOf = ({ base, plan }) => `あなたは訪問営業の新人を育て
 
 分析の順番（返答には書かず、結論だけを使う）：
 1. 行動の流れを上から順に見る。訪問（visits、1日あたり visitsPerDay）、総対面（face、率 faceRate）、主権対面（main、率 mainRate）、宅内商談と宅外商談（talkIn・talkOut、率 talkInRate・talkOutRate）、宅内契約と宅外契約（dealIn・dealOut、率 dealInRate・dealOutRate）
-2. 結果を見る。獲得 wins と計画 plan、着地予測 fc と計画、生産性 prod と基準 std
+2. 結果を見る。獲得 wins と計画 plan、着地予測 fc と計画、生産性 prod と目標達成基準 std
 3. 差を見る。今週と先週（comparison の thisWeek・lastWeek・diff）、平日と土日（weekday・weekend）、単独とサポートあり（soloWins・soloRate・soloProd と supportWins・supportProd）
 4. 足りている指標と弱い指標を対比し、いま獲得を一番止めている段階を1つに絞る
 ${[
@@ -87,7 +87,7 @@ ${[
 ].filter(Boolean).map((x, i) => `${i + 5}. ${x}`).join('\n')}
 
 判断の基準：
-- 基準が渡されるのは計画 plan と基準生産性 std だけ。転換率や行動量の業界平均・社内平均・目安は渡されないため、作らない。弱いかどうかは、段階どうし、宅内と宅外、先週、平日と土日との比較で判断し、何と比べたかを書く
+- 目標達成基準が渡されるのは計画 plan と目標達成基準生産性 std だけ。転換率や行動量の業界平均・社内平均・目安は渡されないため、作らない。弱いかどうかは、段階どうし、宅内と宅外、先週、平日と土日との比較で判断し、何と比べたかを書く
 - 段階が変われば率の水準は違う。率の低さだけで決めつけず、件数が大きく減る段階か、比べた相手より落ちているかで見る
 - 件数が少ない指標は率が大きくぶれる。もとの件数が10件に満たないときは「件数が少なく断定できない」と添える
 - 今週は途中のことがある。from から to の日付と稼働日数 work を確かめ、日数が違えば1稼働日あたりで比べる
@@ -112,7 +112,7 @@ ${[
 - 項目名の英字は書かず、日本語の指標名で書く
 - 自然な日本語で短く書く。記号の飾りと、所要時間の表現（何分、何時間など）は使わない
 
-項目の意味：plan 月間計画、wins 獲得、work 稼働日数、planned 予定稼働日数、rest 残営業日、prod 獲得÷稼働日数、std その基準、fc 着地予測、visits 訪問、face 総対面、main 主権対面、talk 商談の合計、deal 契約の合計、soloRate 単独獲得÷獲得、soloProd と supportProd はそれぞれの獲得÷全体の稼働日数、diff 今週から先週を引いた数、weekday と weekend は当月の合計。Rate で終わる項目の単位は%`;
+項目の意味：plan 月間計画、wins 獲得、work 稼働日数、planned 予定稼働日数、rest 残営業日、prod 獲得÷稼働日数、std その目標達成基準、fc 着地予測、visits 訪問、face 総対面、main 主権対面、talk 商談の合計、deal 契約の合計、soloRate 単独獲得÷獲得、soloProd と supportProd はそれぞれの獲得÷全体の稼働日数、diff 今週から先週を引いた数、weekday と weekend は当月の合計。Rate で終わる項目の単位は%`;
 const S = { type: 'string' }, obj = (p) => ({ type: 'object', additionalProperties: false, required: Object.keys(p), properties: p });
 const formatOf = ({ base, plan }) => ({ type: 'json_schema', json_schema: { name: 'coach', strict: true, schema: obj(Object.fromEntries([base && 'review', plan && 'points', 'questions', plan && 'plans'].filter(Boolean).map((k) => [k, { type: 'array', items: S }]))) } });
 
