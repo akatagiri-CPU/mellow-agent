@@ -169,7 +169,7 @@
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
     const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '-' : `<strong>${x.planned}</strong>日`}</p>`
       : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
-    const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
+    const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">${x.of || ""}目標達成基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
@@ -183,7 +183,7 @@ ${pane('act', o.has || num(o.wins) ? actTable(o, x.per) : none('MV日報の実�
     const { o } = x, P = parts(x), T = TIPS(o), na = o.has ? BLANK : NOLINK, v = (n, u = '件') => (num(n) ? `${Math.round(n).toLocaleString('ja-JP')}<i>${u}</i>` : na), t = (n, u) => (num(n) ? Math.round(n).toLocaleString('ja-JP') + u : '-');
     const k = (l, b, s, tip, c = '') => `<div class="kp${c}" tabindex="0" data-tip="${esc(tip)}"><span>${l}</span><b>${b}</b><small>${s}</small></div>`, pair = (a, b) => (num(a) || num(b) ? `<i>内</i>${num(a) ? a : '-'}<i class="sl">/</i><i>外</i>${num(b) ? b : '-'}` : na);
     const left = num(o.plan) && num(o.wins) ? o.plan - o.wins : null;
-    const a = [k('現状', v(o.wins), `目標 ${t(o.plan, '件')}`, T[1], ' hi'), k('月間生産性', num(o.prod) ? o.prod.toFixed(2) : na, `基準 ${num(x.std) ? x.std.toFixed(2) : '未算出'}　合算予実 ${t(o.fc, '件')}`, T[2], ' hi'),
+    const a = [k('現状', v(o.wins), `目標 ${t(o.plan, '件')}`, T[1], ' hi'), k('月間生産性', num(o.prod) ? o.prod.toFixed(2) : na, `${x.of || ""}目標達成基準 ${num(x.std) ? x.std.toFixed(2) : '未算出'}`, T[2], ' hi'),
       k('稼働日数', v(o.work, '日'), `残り ${t(o.rest, '日')}`, T[0]), k(left < 0 ? '上振れ' : '目標まで', left == null ? '-' : v(Math.abs(left)), `<em class="${x.needc}">${x.need}</em>`, '目標までの件数を、残り日数で割って切り上げた数', left > 0 ? ' lk' : left == null ? '' : ' ov')];
     const b = [k('訪問', v(o.visits), `1日平均 <em>${num(o.visits) && o.work > 0 ? t(o.visits / o.work, '件') : '-'}</em>`, T[3]), k('総対面', v(o.face), `対面率 <em>${pct(o.face, o.visits)}</em>`, T[4]), k('主権対面', v(o.main), `主権率 <em>${pct(o.main, o.face)}</em>`, T[5]),
       k('商談', pair(o.inTalk, o.outTalk), `合計 <em>${t(o.talk, '件')}</em>`, '内は宅内商談、外は宅外商談'), k('契約', pair(o.inDeal, o.outDeal), `合計 <em>${t(o.deal, '件')}</em>`, '内は宅内契約、外は宅外契約'), k('合算予実', v(o.fc), x.fcn, T[2].split('\n')[1], ' sb')];
@@ -193,7 +193,7 @@ ${pane('act', o.has || num(o.wins) ? actTable(o, x.per) : none('MV日報の実�
 <div class="mcard min">${P.bar}${P.sup}</div>
 <details class="mdet" data-k="mvmore"${x.open ? ' open' : ''}><summary>くわしい表を見る</summary>${P.tabs}</details></section>`;
   }
-  /** 週報ページの一番上の欄。x = { o, sup, tid, tab, rookie（新人だけサポートありを出す）, ro, planned（予定稼働日数）, std（基準値） } */
+  /** 週報ページの一番上の欄。x = { o, sup, tid, tab, rookie（新人だけサポートありを出す）, ro, planned（予定稼働日数）, std（目標達成基準） } */
   function section(x) {
     if (x.mob) return mobSection(x);
     const { o } = x, tips = TIPS(o); let ki = 0;
