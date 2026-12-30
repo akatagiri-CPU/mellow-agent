@@ -2261,7 +2261,7 @@ ${String(r.share || '').trim() ? shareSec(t, sel, { ro: 1 }) : ''}
     return `<div class="pad trend"><div class="sh"><h2>推移<span>${md(ws[0])}の週から${ws.length}週</span></h2><div class="rseg sm" role="group" aria-label="期間">${rng}</div></div>
 <div class="card"><h3>生産性</h3><p class="mut sm">${cap}</p>${svg1}${stdLeg}${why}</div>
 <div class="two"><div class="card"><h3>週ごとの獲得件数</h3><p class="mut sm">${mos.length ? `週の目安（月間目標 ÷ 4）：${mos.map(([m, g]) => `${mLabel(m)} ${int(int(g) / 4)}件（目標${int(g)}件）`).join('、')}` : '月間目標が未入力のため、目安は出せません'}</p>${svg2}</div>
-<div class="card"><h3>アクションプランの達成</h3>${MOB && !ach ? '' : '<p class="mut sm">黄緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>'}${ach || '<p class="empty-note">この期間のアクションプランはありません。</p>'}</div></div>${monthCal(t, w)}</div>`;
+<div class="card"><h3>アクションプランの達成</h3>${MOB && !ach ? '' : '<p class="mut sm">黄緑は実行済、黄は一部実行、赤は未着手、灰色は未入力</p>'}${ach || '<p class="empty-note">この期間のアクションプランはありません。</p>'}</div></div><div class="two">${monthCal(t, w)}</div></div>`;
   }
 
   /* ---------- 基本情報 ---------- */
