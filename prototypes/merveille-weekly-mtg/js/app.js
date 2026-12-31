@@ -12,7 +12,7 @@
   const SES = opts.session || { email: '', owner: false };
   const INV = opts.invites || null;
   const ROLE = { admin: '管理者', leader: 'リーダー' };
-  const REC = opts.recordings || null, AILOG = opts.aiLogs;
+  const REC = opts.recordings || null, AILOG = opts.aiLogs, LDS = (SES.owner && opts.leaderAnalysis) || null;
   const root = document.getElementById('app');
 
   /* ---------- 基本 ---------- */
@@ -932,10 +932,14 @@ ${userChip()}</header>`;
     const on = aiReady(t, w); b.disabled = !on || !!(AIST[aiKey(t, w)] || {}).busy; document.getElementById('aihint').hidden = on;
     const c = document.getElementById('aicmp'); if (c) c.innerHTML = MV.coach.compare(aiHist(t, w));
   }
-  function aiCtx(t, w) {
-    const all = DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), i = all.findIndex((x) => x.id === t.id);
+  /** 仮IDの番号の並びと、氏名と仮IDの対応 */
+  const aiAll = () => DS.trainees().slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const aiAlias = (all) => {
     const staff = [...new Set([...DS.users().map((u) => u.name), ...optsOf('main'), ...(S.master.people || []), ...(S.master.oldNames || []), MV.OWNER_NAME, ownerName(), ...all.map(mainOf), ...Object.values(S.com).map((c) => c.name), ME].map((x) => String(x || '').trim()).filter(Boolean))];
-    const al = MV.coach.alias(all.map((x) => x.name), staff), o = mvCalc(t, w);
+    return MV.coach.alias(all.map((x) => x.name), staff);
+  };
+  function aiCtx(t, w) {
+    const all = aiAll(), i = all.findIndex((x) => x.id === t.id), al = aiAlias(all), o = mvCalc(t, w);
     const kind = (r) => (r.training ? '研修' : r.work > 0 ? '稼働' : r.work === 0 ? '休み' : '未入力');
     const recent = [-7, -14, -21].map((n) => add(w, n)).map((x) => { const r = rec(t.id, x), p = r.pre || {}; return { week: md(x), issue: p.gap || r.issue || '', plan: p.plan || '', results: promsOf(t.id, x).filter((q) => !blankV(q.what)).map((q) => { const z = resOf(q); return { what: lineOf(q), judge: !z ? '未判定' : isX(z.v) ? '×' : '○', note: (z && z.note) || '', why: (z && z.why) || '' }; }) }; }).filter((r) => r.issue || r.plan || r.results.length);
     // 先週×だったアクションプランと、できなかった理由。同じ原因で止まらないかを確かめてもらう
@@ -958,7 +962,7 @@ ${userChip()}</header>`;
     aiDraw();
   }
   /** 初期データに戻すときだけ、壁打ちの履歴も消す。消し残しがあっても gen が違うので画面には出ない */
-  const aiWipe = () => AILOG.clear().catch(() => toast('AI壁打ちの履歴に消せなかったものがあります。画面には出ませんが、Firebaseの画面で aiCoachLogs と aiBeforeLogs を確認してください'));
+  const aiWipe = () => { if (LDS) LDS.clear().catch(() => toast('リーダー教育分析の記録に消せなかったものがあります。画面には出ませんが、Firebaseの画面で leaderAnalysis を確認してください')); return AILOG.clear().catch(() => toast('AI壁打ちの履歴に消せなかったものがあります。画面には出ませんが、Firebaseの画面で aiCoachLogs と aiBeforeLogs を確認してください')); };
 
   /* ---------- 月次まとめ（A4縦の印刷） ---------- */
   function monthReport(t, w) {
@@ -1001,7 +1005,7 @@ ${userChip()}</header>`;
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分のグループ', g.own)}${og('面談する人', ot(g.meet))}${og('順調', ot(g.norm))}${og('稼働前', ot(g.pre))}${orgLeads().length ? `<optgroup label="リーダー ${orgLeads().length}名">${orgLeads().map((t) => `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : ''}</select></label>
 <div class="plist">${plistBody(w, g, cur, row)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と目標達成基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と目標達成基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav><nav class="snav bdnav" aria-label="チーム一覧"><a href="#board"${view === 'board' || view === 'team' ? ' class="on"' : ''}>チーム一覧</a></nav><nav class="snav orgnav" aria-label="組織と計画"><a href="#org"${view === 'org' ? ' class="on"' : ''}>組織と計画</a></nav>
-${MOB ? mobPer(w) : ''}${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.rootOwner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}</div>
+${MOB ? mobPer(w) : ''}${moreBox(`${tools}<nav class="snav"><a href="#ended"${view === 'ended' || (vtid && endOf(vtid)) ? ' class="on"' : ''}>管理終了<span>${nEnd}名</span></a>${SES.owner ? `<a href="#invites"${view === 'invites' ? ' class="on"' : ''}>招待メンバー</a>` : ''}</nav>${S.master.blank || !SES.rootOwner ? '' : '<button type="button" class="lnk rst" data-a="reset">試作データに戻す</button>'}`, ['ended', 'invites'].includes(view))}${LDS ? `<nav class="snav ldnav" aria-label="リーダー教育分析"><a href="#leaders"${view === 'leaders' || view === 'leader' ? ' class="on"' : ''}>リーダー教育分析<span class="adm">管理者のみ</span></a></nav>` : ''}</div>
 ${MOB ? '' : `<p class="savest" id="savest">${saveMsg()}</p>
 ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" id="syncst" role="status">${syncMsg()}</p>
 <div class="acct"><p class="me" title="${esc(SES.email)}"><b>${esc(ME)}</b></p><button type="button" class="lnk lo" data-a="logout">ログアウト</button><span class="em" title="${esc(SES.email)}">${esc(SES.email)}</span></div></div>${sgrip()}
@@ -2522,6 +2526,24 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     return `<section class="box page" id="orgp"><header class="ph2 oph2"><h1>組織と計画</h1>${orgMoSw()}${orgNote()}${own ? b('orgAdd', '本社を追加', ' data-kind="hq"', 'btn sec sm') : ''}</header>
 <div class="pad tl">${rs.length ? `<div class="opr oh" aria-hidden="true"><span>名前</span><span>計画件数</span><span>計画比率</span><span>人数</span><span>実績</span><span>達成率</span><span>着地見込み</span></div><ul class="orgt">${rs.map(node).join('')}</ul>` : '<p class="empty-note">まだ組織が登録されていません。</p>'}</div></section>`;
   }
+  /* ---------- リーダー教育分析（管理者だけ。集計と表示、保管は js/leader-analysis.js） ---------- */
+  /** 部下：リーダーのいる箱の人と、リーダーのいない下の箱の人 */
+  const leadHas = (n) => !!(n.lead && DS.trainee(n.lead) && !endOf(n.lead) && orgOf().mem[n.lead] === n.id);
+  function leadMems(n) {
+    const out = [], go = (x) => { DS.trainees().forEach((t) => { if (orgOf().mem[t.id] === x.id && !orgRole(t.id) && !endOf(t.id)) out.push(t); }); orgKids(x.id).forEach((k) => { if (!leadHas(k)) go(k); }); };
+    go(n); return out;
+  }
+  const leadNodes = () => { const out = [], go = (n) => { if (leadHas(n)) out.push(n); orgKids(n.id).forEach(go); }; orgRoots().forEach(go); return out; };
+  let LDV = null;
+  const leadDraw = () => { if (view !== 'leaders' && view !== 'leader') return; const a = document.activeElement; if (a && a.id === 'ldmemo') { const b = a.selectionStart; render(); const e = document.getElementById('ldmemo'); if (e) { e.focus(); e.setSelectionRange(b, b); } } else render(); };
+  const leadView = () => LDV || (LDV = MV.leaders.view({
+    esc, md, add, mLabel, pc2, sg2, fmtTs, preTag, toast, today: () => TODAY, cur: () => CUR, mob: () => MOB, now: nowTs, me: () => ME, gen: () => S.master.gen || '', draw: leadDraw,
+    leads: leadNodes, members: leadMems, pre: preOf, role: orgRole, path: orgPath, trainee: (id) => DS.trainee(id), target: (id, mo) => DS.target(id, mo), month: moTot, hasMonth: (mo) => DS.trainees().some((t) => mvOf(t.id, mo)), week: wkAct, filled,
+    issue: (tid, w) => { const r = rec(tid, w), p = r.pre || {}; return String((blankV(p.gap) ? r.issue : p.gap) || '').trim(); },
+    plans: (tid, w) => promsOf(tid, w).filter((p) => !blankV(p.what)).map((p) => { const r = resOf(p), m = Object.values(p.meta || {}).find((v) => v && v.name); return { what: lineOf(p), judge: !r ? '未判定' : isX(r.v) ? '×' : '○', why: String((r && r.why) || ''), who: whoLabel(p.who, tid) || (m ? `記入 ${m.name}` : '') }; }),
+    alias: () => { const all = aiAll(); return { al: aiAlias(all), id: (tid) => `M-${String(all.findIndex((t) => t.id === tid) + 1).padStart(2, '0')}` }; },
+  }, LDS));
+  if (LDS) { LDS.onChange(leadDraw); root.addEventListener('input', (e) => { if (e.target.id === 'ldmemo') leadView().draft(e.target); }); }
   /** チーム一覧に出す、選んでいる週のアクションプラン。期限の早い1件と残りの件数。面談の対象でない人には出さない */
   function teamPlan(x) {
     if (x.role || endOf(x.t.id)) return '<span class="tpl">-</span>';
@@ -2883,8 +2905,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   let navNow = '';
   const cleanUrl = () => location.pathname + location.search;
   function setNav(n) {
-    view = ['targets', 'org', 'board', 'team', 'ended', 'invites'].includes(n.view) ? n.view : 'box';
-    vtid = (view === 'box' || view === 'team') && typeof n.vtid === 'string' ? n.vtid : null;
+    view = ['targets', 'org', 'board', 'team', 'ended', 'invites', 'leaders', 'leader'].includes(n.view) ? n.view : 'box';
+    vtid = ['box', 'team', 'leader'].includes(view) && typeof n.vtid === 'string' ? n.vtid : null;
     MB = {};
     if (TABS.some((x) => x[0] === n.tab)) tab = n.tab; else if (view === 'box') tab = 'now';
   }
@@ -2904,8 +2926,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     try { h = decodeURIComponent(h); } catch (e) { return null; }
     if (/^id=/.test(h)) { const q = new URLSearchParams(h); return { view: 'box', vtid: q.get('id'), tab: q.get('tab') }; }
     const [a, b, c] = h.split('/');
-    if (['targets', 'org', 'board', 'ended', 'invites'].includes(a)) return { view: a };
-    if (a === 'team') return { view: a, vtid: b };
+    if (['targets', 'org', 'board', 'ended', 'invites', 'leaders'].includes(a)) return { view: a };
+    if (a === 'team' || a === 'leader') return { view: a, vtid: b };
     return a === 'p' || a === 'me' ? { view: 'box', vtid: b, tab: a === 'p' ? c : 'now' } : null;
   }
   const savedNav = () => {
@@ -2936,6 +2958,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   /** 開けない画面（管理者以外の招待メンバー、いなくなった新人）は、今週の面談の先頭に戻す */
   function route() {
     if (view === 'invites' && !(SES.owner && INV)) setNav({});
+    // リーダー教育分析は管理者だけ。リーダーが直接開いたら、チーム一覧に戻す
+    if (view === 'leaders' || view === 'leader') { if (!LDS) setNav({ view: 'board' }); else if (view === 'leader' && !leadView().has(vtid)) setNav({ view: 'leaders' }); return; }
     if (view === 'team') { if (!orgNode(vtid) || orgNode(vtid).kind === 'hq') setNav({ view: 'board' }); return; }
     if (vtid && !DS.trainee(vtid)) setNav({});
     if (vtid && orgRole(vtid) && !(MOB && tab === 'trend')) tab = 'now';
@@ -2961,6 +2985,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     else if (view === 'team') main = viewTeam(null, orgNode(vtid));
     else if (view === 'ended') main = viewEnded();
     else if (view === 'invites') main = viewInvites();
+    else if (view === 'leaders') main = leadView().list();
+    else if (view === 'leader') main = leadView().detail(vtid);
     else if (vtid && orgRole(vtid)) main = (MOB && mobLead(DS.trainee(vtid), w)) || viewTeam(DS.trainee(vtid));
     else if (vtid) {
       const t = DS.trainee(vtid);
@@ -2970,7 +2996,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     } else if (!DS.trainees().some((t) => !endOf(t.id) && !orgRole(t.id))) main = '<section class="box page"><div class="pad first"><h2>まだ新人が登録されていません</h2><p class="mut">「人を追加」から、1人ずつ登録してください。登録した人は左の一覧に出て、すぐ' + (MOB ? '週報' : '今週の面談') + 'を書けます。</p><button type="button" class="btn" data-a="addT">人を追加</button></div></section>';
     else main = '<section class="box page"><p class="empty-note">' + (MOB ? 'この週の週報の対象者はいません。' : 'この週に面談する人はいません。') + '</p></section>';
     const st = SHEET && root.querySelector('.side') ? root.querySelector('.side').scrollTop : 0;
-    root.innerHTML = `<div class="layout">${appbar(w)}${MOB ? '<div class="mback" data-a="shClose"></div>' : ''}${sidebar(w, vtid)}<main class="mainc">${main}</main>${MOB && view === 'box' && tab === 'now' && vtid && !orgRole(vtid) && DS.trainee(vtid) ? comAside(DS.trainee(vtid), w) : ''}${mobFoot()}</div>${MOB ? '' : memoTab()}`;
+    root.innerHTML = `<div class="layout">${appbar(w)}${MOB ? '<div class="mback" data-a="shClose"></div>' : ''}${sidebar(w, view === 'leader' ? null : vtid)}<main class="mainc">${main}</main>${MOB && view === 'box' && tab === 'now' && vtid && !orgRole(vtid) && DS.trainee(vtid) ? comAside(DS.trainee(vtid), w) : ''}${mobFoot()}</div>${MOB ? '' : memoTab()}`;
     if (MOB) { mobDots(); const f = root.querySelector('.mfoot'); root.querySelector('.layout').style.setProperty('--mft', (f ? f.offsetHeight : 0) + 'px'); } // 下に固定した部分の高さ。本文の下の余白に足す
     shApply(); if (SHEET) root.querySelector('.side').scrollTop = st;
     if (SES.owner && REC) recInit(); // 左下の容量の知らせのため、どの画面でも録音の一覧（音声は含まない）を読む
@@ -3014,6 +3040,10 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   const rootOnly = () => { if (SES.rootOwner) return true; toast('この操作は最初の管理者だけが使えます'); return false; };
   const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
   const A = {
+    ldMo(el) { if (!LDS) return; leadView().setPeriod(el.dataset.v); render(); },
+    ldAi(el) { if (LDS && ownerOnly()) leadView().run(el.dataset.id); },
+    ldRetry(el) { if (LDS && ownerOnly()) leadView().retry(el.dataset.k, el.dataset.id); },
+    ldMemo(el) { if (LDS && ownerOnly()) leadView().saveMemo(el.dataset.id); },
     aiSave() { AILOG.retry(); },
     /** その新人のその週の、AI壁打ちの履歴（直前の入力の控えを含む）と編集履歴を消す。書いた内容・数字・メモ・録音と、ほかの週・ほかの人は変えない */
     wkWipe(el) {
@@ -3493,7 +3523,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   window.addEventListener('beforeunload', (e) => {
     flush();
     // 共有先にまだ届いていない変更があるときは、閉じる前にブラウザの確認を出す
-    if ((Store.pending && Store.pending()) || AILOG.pending()) { e.preventDefault(); e.returnValue = ''; }
+    if ((Store.pending && Store.pending()) || AILOG.pending() || (LDS && LDS.pending())) { e.preventDefault(); e.returnValue = ''; }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   if (Store.cloud) { Store.onRemote = applyRemote; Store.onPeek = (x) => { if (carryDeleted(x, S)) save(); }; }

@@ -14,7 +14,7 @@
   const root = document.getElementById('app');
   const host = location.hostname;
   const LOCAL = (host === '127.0.0.1' || host === 'localhost') && new URLSearchParams(location.search).get('localtest') === '1';
-  const APP_SCRIPTS = ['js/week-keys.js', 'js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/app.js'];
+  const APP_SCRIPTS = ['js/week-keys.js', 'js/seed.js', 'js/data-source.js', 'js/store.js', 'js/recordings.js', 'js/mv-nippo.js', 'js/coach.js', 'js/ai-logs.js', 'js/leader-analysis.js', 'js/app.js'];
   const OWNER = String(MV.OWNER_EMAIL || '').trim().toLowerCase();
   const lower = (e) => String(e || '').trim().toLowerCase();
   /** 権限は admin（管理者）か leader（リーダー）。決めていない値や、role の無い以前の招待はリーダーにする */
@@ -162,7 +162,7 @@
     splashTo(50);
     loadScripts(APP_SCRIPTS).then(() => new Promise((r) => { if (sp) setTimeout(r, Math.min(60000, Number(q.get('hold')) || 0)); else r(); })).then(() => {
       document.body.className = '';
-      MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), signOut: () => { location.href = location.pathname; } });
+      MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), leaderAnalysis: owner ? MV.createLocalLeaders(session) : null, signOut: () => { location.href = location.pathname; } });
       splashEnd();
     });
   }
@@ -340,7 +340,7 @@
     started = true;
     await new Promise((r) => setTimeout(r, 30)); // 描画の前に、進み具合を画面に出す
     document.body.className = '';
-    MV.startApp({ store, session: sessionOf(email, owner, name), invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), signOut: logout });
+    MV.startApp({ store, session: sessionOf(email, owner, name), invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), leaderAnalysis: owner ? MV.createCloudLeaders(fb, { email }) : null, signOut: logout });
     splashEnd();
   }
 
