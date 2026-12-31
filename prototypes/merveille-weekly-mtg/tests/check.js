@@ -22,6 +22,7 @@
  * 18) 本質が書ける週報：見出しとプレースホルダー、共有事項（記入・保存・記入者・編集履歴・折りたたみ・月間レビュー）
  * 17) 実運用の仕上げ：人を追加、試作データを消して空から始める（確認付き）
  * 12) 件数は整数（入力・自動計算・表示）、日付は 2026/10/20 の形、週の詳細は「翌週へ持ち越し」、提出の知らせがアクションプランに重ならない、スマホのタブが1行
+ * 19) リーダー教育分析：状態ラベル、稼働前の除外、AI所見の条件、管理者だけに見えること、保存先、印刷に入らないこと
  * T-32) 公開前の守り：ログインの選び方・メールリンク、録音欄の描き直し、共有データの点検、文字数の上限、管理者だけの操作、ヘッダー設定案での動作（アプリ内ブラウザの案内は check-inapp.js）
  * データはすべて架空。ブラウザごとに別の保存領域で動かします。 */
 const { chromium } = require('playwright');
@@ -196,9 +197,9 @@ export function getFirestore() { return {}; }
 export function doc(db, c, id) { return { c, id, path: c + '/' + id }; }
 export function collection(db, c) { return { c }; }
 export function serverTimestamp() { return { __ts: 1 }; }
-export async function getDoc(r) { if (!invited()) throw deny(); return snap(r.id, all()[r.path]); }
+export async function getDoc(r) { if (!invited() || !ldOk(r.c)) throw deny(); return snap(r.id, all()[r.path]); }
 export async function setDoc(r, v) {
-  if (!invited() || (r.c === 'invites' && (!admin() || r.id === OWNER || !['admin', 'leader'].includes(v.role)))) throw deny();
+  if (!invited() || !ldOk(r.c) || (r.c === LD && v.byEmail !== me()) || (r.c === 'invites' && (!admin() || r.id === OWNER || !['admin', 'leader'].includes(v.role)))) throw deny();
   const o = {}; Object.keys(v).forEach((k) => { o[k] = v[k] && v[k].__ts ? Date.now() : v[k]; });
   window.__writes = (window.__writes || 0) + 1;
   await online();
@@ -209,7 +210,8 @@ export async function updateDoc(r, v) { if (!admin() || r.c !== 'invites' || r.i
 export async function deleteDoc(r) { if (!admin() || (r.c === 'invites' && [OWNER, me()].includes(r.id))) throw deny(); const m = all(); delete m[r.path]; put(m); notify(); }
 export async function getDocs(c) { if (!admin()) throw deny(); const m = all(); const d = Object.keys(m).filter((k) => k.startsWith(c.c + '/')).map((k) => snap(k.slice(c.c.length + 1), m[k])); return { docs: d, forEach: (f) => d.forEach(f) }; }
 // AI壁打ちの2つの場所：直前の入力は管理者だけが読める。ルールが未反映のとき（__noAiRules）は、だれも読み書きできない
-const aiCol = (c) => /^ai(Coach|Before)Logs$/.test(c), aiRead = (c) => invited() && !localStorage.getItem('__noAiRules') && (c !== 'aiBeforeLogs' || admin());
+const LD = 'leaderAnalysis', ldOk = (c) => c !== LD || (admin() && !localStorage.getItem('__noAiRules')); // リーダー教育分析は管理者だけ
+const aiCol = (c) => /^ai(Coach|Before)Logs$/.test(c), aiRead = (c) => invited() && !localStorage.getItem('__noAiRules') && (c !== 'aiBeforeLogs' || admin()) && ldOk(c);
 export function where(f, op, v) { return [f, op === 'in' ? v : [v]]; }
 export function query(c, ...w) { return { c: c.c, w }; }
 export function writeBatch() {
@@ -223,7 +225,7 @@ export function writeBatch() {
 export function onSnapshot(r, next, err) {
   if (r.w) {
     if (!aiRead(r.c)) { setTimeout(() => err(deny()), 0); return () => {}; }
-    let l = ''; const f = () => { const m = all(), d = Object.keys(m).filter((k) => k.startsWith(r.c + '/') && r.w.every(([a, v]) => v.includes(m[k][a]))).map((k) => snap(k.slice(r.c.length + 1), m[k])), j = JSON.stringify(d.map((x) => x.id)); if (j === l) return; l = j; next({ forEach: (g) => d.forEach(g) }); };
+    let l = ''; const f = () => { const m = all(), d = Object.keys(m).filter((k) => k.startsWith(r.c + '/') && r.w.every(([a, v]) => v.includes(m[k][a]))).map((k) => snap(k.slice(r.c.length + 1), m[k])), j = JSON.stringify(d.map((x) => [x.id, r.c === LD && x.data()])); if (j === l) return; l = j; next({ forEach: (g) => d.forEach(g) }); };
     subs.push(f); setTimeout(f, 0); return () => { subs.splice(subs.indexOf(f), 1); };
   }
   if (!invited()) { setTimeout(() => err(deny()), 0); return () => {}; }
@@ -467,7 +469,7 @@ async function invites(b) {
     await pg.goto(`${ORIGIN}/index.html`); await pg.waitForTimeout(1200);
     ok('管理者（大文字まじりでも小文字で照合）はアプリが開く', !!(await pg.$('.side')));
     const nav = await pg.locator('.snav:not(.mper .snav) a').allInnerTexts();
-    ok('管理者には「月間目標と目標達成基準」「管理終了」の下に「招待メンバー」', nav.length === 5 && nav[1] === 'チーム一覧' && nav[2] === '組織と計画' && nav[4] === '招待メンバー');
+    ok('管理者には「月間目標と目標達成基準」「管理終了」の下に「招待メンバー」', nav.length === 6 && nav[1] === 'チーム一覧' && nav[2] === '組織と計画' && nav[4] === '招待メンバー' && nav[5].startsWith('リーダー教育分析'));
     if (width < 500) {
       await pg.click('.sach'); await pg.waitForTimeout(150);
       const r = await pg.evaluate(() => ({ side: document.querySelector('.side').getBoundingClientRect().height, hs: document.documentElement.scrollWidth > window.innerWidth + 1, em: !!document.querySelector('.acct .em').offsetParent, lo: document.querySelector('.acct .lo').getBoundingClientRect().height }));
@@ -2251,8 +2253,9 @@ async function trendBack(b, width) {
   await H.go('#id=z1&tab=trend'); x = await read();
   ok('予定稼働日数を入れると目標達成基準の点線が出る（12件 ÷ 20日 = 0.60）', x.sd === 1 && x.t.includes('0.60') && !x.t.includes('目標達成基準は未設定'));
   await H.go('#id=z1&tab=past');
+  const thu = await pg.evaluate(() => new Date().getDay() >= 4); // 空から始めたデータは端末の日付で動く。木曜（面談日）からは、書いていない今週の1週だけを未記入に数える
   let rowsN = 0; for (const m of await pg.locator('.mbm button').evaluateAll((a) => a.map((e) => e.dataset.v))) { await H.click(`.mbm [data-v="${m}"]`); rowsN += await pg.locator('.mbtb tbody tr').count(); }
-  ok(`月間レビューにも、始めた週より前の取り込んだ週が並び、未記入には数えない（${rowsN}週）`, rowsN >= 10 && (await pg.locator('.mbs').innerText()).includes('未記入 0週'));
+  ok(`月間レビューにも、始めた週より前の取り込んだ週が並び、未記入には数えない（${rowsN}週）`, rowsN >= 10 && (await pg.locator('.mbs').innerText()).includes(`未記入 ${thu ? 1 : 0}週`));
   // 取り込んだ数字が1つも無い人
   await H.go('#id=z2&tab=trend');
   ok('数字が無い人は「日報の数字がまだありません」', (await H.text()).includes('日報の数字がまだありません'));
@@ -4127,6 +4130,128 @@ async function splashUi(b, width) {
   }
   { const { ctx, pg } = await page(b, { width, tag: '読み込み画面' }); await pg.addInitScript(() => localStorage.setItem('merveille-weekly-mtg:last', 'a@example.com')); await pg.goto(`${ORIGIN}/index.html`); await pg.waitForSelector('#login', { timeout: 30000 }); ok('前に使ったことがあっても、ログインが切れていればログイン画面になる', (await pg.locator('#splash').count()) === 0); await ctx.close(); }
 }
+/* ---------- リーダー教育分析（管理者だけの画面） ---------- */
+/** 架空の組織（課3つ、リーダー3人）と、10月から12月の実績。rep のときは、週報とアクションプランを3週分入れる */
+const LDSEED = (rep) => {
+  const X = MV.seedExternal, M = MV.app.state().master, S = MV.app.state(), N = {}, a = (id, kind, parent, name, ord, lead) => { N[id] = { id, kind, parent, name, ord, lead, m: {} }; };
+  X.today = '2026-12-18';
+  for (let d = new Date('2026-10-04T00:00Z'); d < new Date('2026-12-14T00:00Z'); d.setUTCDate(d.getUTCDate() + 7)) { const w = d.toISOString().slice(0, 10); if (!X.weeks.includes(w)) X.weeks.push(w); } X.weeks.sort();
+  a('d1', 'dept', '', '見本1課', 1); a('d2', 'dept', '', '見本2課', 2, 't26'); a('d3', 'dept', '', '見本3課', 3);
+  a('g1', 'group', 'd1', '見本1-1', 1, 't21'); a('g2', 'group', 'd1', '見本1-2', 2, 't23'); a('g3', 'group', 'd2', '見本2-1', 1);
+  M.org = { nodes: N, mem: { t21: 'g1', t22: 'g1', t04: 'g1', t24: 'g1', t23: 'g2', t25: 'g2', t26: 'd2', t15: 'g2' }, edu: { t23: true } };
+  M.added = M.added || {}; M.edits = M.edits || {}; M.edits.t15 = Object.assign({}, M.edits.t15, { join: '2027-01-05', start: '2027-01-05' });
+  M.mv = M.mv || {}; M.targets = M.targets || {};
+  // 1日おきに働き、月ごとの生産性が決めた値になるようにする
+  const put = (t, mo, p, tg) => { const last = mo === '2026-12' ? 17 : 28, days = []; let c = 0; for (let d = 1, n = 0; d <= last; d++) { if (d % 7 === 0 || d % 7 === 3) continue; n++; const w = Math.round(n * p + Math.sin(d) * 0.4) - c; c += Math.max(0, w); days.push([d, 1, null, Math.max(0, w)]); } const o = MV.nippo.rowsOf({ days: [[1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]] }, mo)[0]; M.mv[t + '|' + mo] = { asOf: mo + '-' + last, days, sum: { work: days.length, wins: c, visits: days.length * 60, face: days.length * 14, main: days.length * 7, inTalk: days.length * 3, outTalk: days.length, inDeal: c, outDeal: 0, rest: 8 } }; M.targets[t + '|' + mo] = tg; };
+  [['t22', .5, .7, 1.1, 18], ['t04', .9, .9, .6, 20], ['t24', .6, .8, .8, 15], ['t21', 1, 1.1, 1.2, 22], ['t23', .4, .4, .5, 0], ['t25', .5, .6, .9, 12], ['t26', 1.2, 1, .9, 25]].forEach(([t, x, y, z, g]) => { put(t, '2026-10', x, g); put(t, '2026-11', y, g); put(t, '2026-12', z, g); });
+  if (!rep) { Object.keys(S.wk).forEach((k) => delete S.wk[k]); Object.keys(S.prom).forEach((k) => delete S.prom[k]); }
+  else { [['2026-11-01', '訪問の時間帯が合わず在宅に当たっていない', '16時から18時に40件訪問する', 'done'], ['2026-11-15', '商談に入っても比較の話で止まる', '比較表を先に見せて3件試す', 'done'], ['2026-11-29', '主権者に会えていない', '不在の家に土曜に再訪する', 'no']].forEach(([w, g, p, v], i) => ['t22', 't04'].slice(0, 1 + (i % 2)).forEach((t) => { S.wk[t + '|' + w] = { pre: { gap: g } }; const id = 'zz' + t + i; S.prom[id] = { id, tid: t, wk: w, what: p, who: '', due: '', at: w, meta: { what: { name: '見本 花子' } } }; S.pres[id] = { v, note: '', why: v === 'no' ? '土曜が研修だった' : '' }; })); }
+  MV.DataSource.useLocal(M); document.querySelector('[data-a="home"]').click();
+};
+const LDROW = (pg) => pg.evaluate(() => [...document.querySelectorAll('.lcd')].map((c) => ({ id: c.dataset.lead, st: c.querySelector('.lst').textContent, tl: [...c.querySelectorAll('.ltl>div')].map((d) => d.innerText.replace(/\s+/g, ' ')), ms: [...c.querySelectorAll('.lms li')].map((l) => l.innerText.replace(/\s+/g, ' ')), t: c.innerText })));
+async function leadAna(b, width) {
+  const H = await open(b, width, `リーダー教育分析${width}`), { pg, ok } = H, mob = width < 821;
+  await H.reset();
+  // 状態ラベルの判定
+  const J = await pg.evaluate(() => { const { judge: j, move: m, LABEL: L } = window.MV.leaders, u = 'up', d = 'down', f = 'flat'; return { one: [j([u]), j([d]), j([f]), j([''])], maj: [j([u, u, d]), j([d, d, u]), j([u, u, '']), j([u, ''])], mix: [j([u, d]), j([u, d, f]), j([u, u, d, d])], flat: [j([u, f]), j([f, f])], mv: [m(0.79, 1.04), m(0.8, 0.75), m(0.8, 0.84), m(0.8, 0.76), m(null, 1)], L: [L.good, L.mixed, L.bad] }; });
+  ok(`状態ラベル：部下が1名でも、上がれば「伸びている」、下がれば「伸び悩んでいる」（${J.one}）`, J.one.join() === 'good,bad,flat,none' && J.L.join() === '部下が伸びている,部下の結果が分かれている,部下が伸び悩んでいる');
+  ok(`状態ラベル：過半数で決め、過半数でなく上下が混ざれば「分かれている」（${J.maj}・${J.mix}・${J.flat}）`, J.maj.join() === 'good,bad,good,good' && J.mix.join() === 'mixed,mixed,mixed' && J.flat.join() === 'flat,flat');
+  ok(`前月との差が0.05未満は横ばい、前月が無ければ比べない（${J.mv}）`, J.mv.join() === 'up,down,flat,flat,');
+  await pg.evaluate(LDSEED, false); await H.w(300);
+  // 左メニューの一番下
+  const nv = await pg.evaluate(() => { const l = [...document.querySelectorAll('.side .navs>*')], e = l[l.length - 1]; return [e.className, e.innerText.replace(/\s+/g, ' ').trim()]; });
+  ok(`左メニューの一番下に「リーダー教育分析」と「管理者のみ」（${nv}）`, nv[0].includes('ldnav') && /リーダー教育分析 ?管理者のみ/.test(nv[1]));
+  if (mob) await H.click('.mham'); await H.click('.ldnav a'); await H.w(300);
+  ok('押すと一覧が開き、URLには出ない', (await H.nav()) === 'leaders' && (await pg.locator('#leadsp h1').innerText()) === 'リーダー教育分析');
+  let c = await LDROW(pg); const [a, e] = c;
+  ok(`部下のいるリーダーだけを、課・グループの順に1枚ずつ（${c.map((x) => x.id)}）`, c.map((x) => x.id).join() === 't21,t23' && (await pg.locator('.lnt').innerText()).includes('中野 葵さんは、部下がいないため一覧に出していません'));
+  ok(`状態ラベルは部下の生産性の前月からの動き（${c.map((x) => x.st)}）`, a.st === '部下が伸び悩んでいる' && e.st === '部下が伸びている');
+  ok(`部下の実績と目標、本人の実績と生産性、週報とアクションプラン（${a.tl}）`, /^部下の12月実績 29 \/ 53件 達成率 54\.72%$/.test(a.tl[0]) && /^リーダー本人の12月 14 \/ 22件 達成率 63\.64% ?生産性 1\.17$/.test(a.tl[1]) && /^10月〜12月の記録 週報 ?0週 アクションプラン 0件$/.test(a.tl[2]));
+  ok(`教育担当は「目標なし（教育担当）」（${e.tl[1]}）`, e.tl[1].includes('6件') && e.tl[1].includes('目標なし（教育担当）') && !e.tl[1].includes('達成率'));
+  ok(`部下ごとに、実績と目標、月ごとの生産性、前月からの動き（${a.ms[0]}）`, a.ms.length === 3 && a.ms[0].includes('7 / 20件') && a.ms[0].includes('0.90 10月 0.90 11月 0.58 12月') && a.ms[0].includes('低下 0.90から0.58') && a.ms[1].includes('上昇 0.70から1.08'));
+  ok(`稼働前の人は灰色で「1/5から稼働」。人数、実績、目標に入れない（${e.ms}）`, e.ms.length === 2 && /小田 湊 1\/5から稼働/.test(e.ms[1]) && e.t.includes('部下1名（ほか稼働前1名）') && e.tl[0].includes('11 / 12件') && await pg.locator('.lms li.pre').count() === 1);
+  const sum = await pg.locator('.lsum').innerText();
+  ok('全体のまとめは、数字から言えることを3行か4行', sum.includes('全体のまとめ（10月〜12月）') && (await pg.locator('.lsum li').count()) === 4 && sum.includes('比べられる4名のうち2名です（低下 2名、横ばい 0名）') && sum.includes('藤井 蓮 29/53件、森 千夏 11/12件'));
+  ok('週報が3週未満の間は、AI所見を出さない', c.every((x) => x.t.includes('週報が3週たまるとAI所見が出ます（いま0週）')) && !sum.includes('NaN') && await H.noHScroll());
+  const scan = async (n) => { const r = await pg.evaluate(BADSCAN); ok(`${n}に、禁止の記号や所要時間の言葉がない（${JSON.stringify(r)}）`, !r.plus && !r.sym && !r.emoji && !r.time); };
+  await scan('一覧');
+  // 月の切り替え
+  await H.click('.lsw button', '11月'); c = await LDROW(pg);
+  ok(`11月に切り替えると、11月の実績と10月からの動きになる（${c.map((x) => x.st)}）`, c[0].tl[0].startsWith('部下の11月実績') && c[0].tl[2].startsWith('11月の記録') && c[0].ms[2].includes('上昇 0.60から0.80') && (await pg.locator('.lsum h2').innerText()) === '全体のまとめ（11月）');
+  await H.click('.lsw button', '10月〜12月');
+  // 詳細
+  await H.click('.lcd[data-lead="t21"]'); await H.w(300);
+  const d = await pg.evaluate(() => ({ h: document.querySelector('#leaderp header').innerText, tl: [...document.querySelectorAll('.ltl.big>div')].map((x) => x.innerText.replace(/\s+/g, ' ')), g: document.querySelectorAll('.lch2 g').length, pt: document.querySelectorAll('.lch2 g:first-of-type circle').length, cur: !!document.querySelector('.lch2 .cur'), x: document.querySelector('.lch2').textContent, cmp: [...document.querySelectorAll('.cmp tbody tr')].map((r) => [...r.children].map((q) => q.innerText.trim())), th: [...document.querySelectorAll('.cmp th[scope=col]')].map((q) => q.textContent), lk: document.querySelector('#ldlink').innerText, ai: document.querySelector('.laib').innerText, ask: document.querySelectorAll('.lask').length, btn: document.querySelectorAll('[data-a="ldAi"]').length }));
+  ok('カードを押すと詳細が開く（氏名、所属、管理者のみ、状態ラベル、一覧に戻る）', ['リーダー教育分析の一覧に戻る', '藤井 蓮', '見本1課 見本1-1 リーダー', '部下3名', '管理者のみ', '部下が伸び悩んでいる'].every((x) => d.h.includes(x)));
+  ok(`上段の4つ（${d.tl}）`, d.tl.length === 4 && d.tl[2].startsWith('週報の記入 0週') && d.tl[3].startsWith('アクションプラン 0件 ○ 0件 × 0件'));
+  ok(`部下全員の週ごとの生産性を1つの折れ線に重ね、10月の最初の日曜から出す。当月は薄く塗る（${d.g}本、${d.pt}週）`, d.g === 3 && d.pt === 11 && d.cur && d.x.includes('10/4') && d.x.includes('12月'));
+  ok(`部下の比較表（${JSON.stringify(d.cmp[0])}）`, d.th.join() === '部下,12月実績,生産性,12月の目標達成基準,訪問,対面率,商談率,12月の動き' && d.cmp.length === 3 && d.cmp[0].slice(1, 7).join() === '7 / 20件,0.58,1.18,720件,23.33%,28.57%' && d.cmp[0][7].includes('低下'));
+  ok('指導と結果のつながりは、記録が無い間は案内だけ', d.lk.includes('週報とアクションプランが入ると、ここに週ごとの指導内容とその後の数字が並びます') && ['何を指導したか', '実行できたか', 'その後どうなったか', '指導の傾向'].every((x) => d.lk.includes(x)));
+  ok('詳細でも、週報が3週未満の間はAI所見も次に聞くことも出さず、数字の比較だけ', d.ai.includes('週報が3週たまるとAI所見が出ます（いま0週）') && d.ai.includes('根拠の数字') && !d.ask && !d.btn && await H.noHScroll());
+  await scan('詳細');
+  // 週報3週分：AI所見を作る
+  const sent = [], ANS = (n) => ({ review: [`M-04の生産性は0.70から1.08に上がっています（${n}回目）`], points: [], questions: ['M-06の課題を、ひと言で言うと何ですか', '次の週に、何件を一緒に確かめますか'], plans: [] });
+  await pg.route('**/api/ai-coach', (r) => { if (r.request().method() === 'POST') sent.push(r.request().postDataJSON()); return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' }, contentType: 'application/json', body: JSON.stringify(ANS(sent.length)) }); });
+  // 今月の実績がまだ1件も無い月初は、前の月を当月として出す
+  await pg.evaluate(() => { window.MV.seedExternal.today = '2027-01-01'; document.querySelector('[data-a="home"]').click(); }); await H.go('#leaders');
+  ok('月が変わっても、その月の実績が入るまでは「10月〜12月」のまま', (await pg.locator('.lsw').innerText()).replace(/\s+/g, '') === '10月11月12月10月〜12月');
+  await pg.evaluate(LDSEED, true); await H.w(200); await H.go('#leader/t21');
+  await pg.evaluate(() => { const S = window.MV.app.state(); window.__w3 = S.wk; S.wk = Object.fromEntries(Object.entries(S.wk).filter(([k]) => !k.endsWith('11-29'))); window.__p3 = S.prom; S.prom = Object.fromEntries(Object.entries(S.prom).filter(([, p]) => p.wk !== '2026-11-29')); }); await H.go('#leaders'); await H.go('#leader/t21');
+  ok('2週ではまだ出さない（いま2週）', (await pg.locator('.laib').innerText()).includes('（いま2週）') && !(await pg.locator('[data-a="ldAi"]').count()));
+  await pg.evaluate(() => { const S = window.MV.app.state(); S.wk = window.__w3; S.prom = window.__p3; }); await H.go('#leaders'); await H.go('#leader/t21');
+  const rows = await pg.evaluate(() => [...document.querySelectorAll('.lnk2 tbody tr')].map((r) => [...r.children].map((q) => q.innerText.replace(/\s+/g, ' ').trim())));
+  ok(`指導と結果のつながり：週、部下、課題、アクションプラン、誰が、実行、その後2週間と前の2週間との差（${JSON.stringify(rows[0])}）`, rows.length === 4 && rows[0].slice(0, 6).join() === '11/29の週,白石 悠,主権者に会えていない,不在の家に土曜に再訪する,記入 見本 花子,×' && /^1\.11 前の2週間から \+0\.41$/.test(rows[0][6]) && rows[3][5] === '○');
+  ok('押すまではAIに送らない', sent.length === 0 && (await pg.locator('[data-a="ldAi"]').innerText()) === 'AI所見を作る');
+  await H.click('[data-a="ldAi"]'); await H.w(500);
+  const js = JSON.stringify(sent[0] || {}), ai = await pg.locator('.laib').innerText(), ask = await pg.locator('.lask li').allInnerTexts();
+  ok('送る内容は仮IDだけで、氏名を含まない。課題と実行の結果、部下の生産性が入る', sent.length === 1 && !['藤井', '白石', '土屋', '岡 美月', '花子'].some((n) => js.includes(n)) && /^M-\d+$/.test(sent[0].memberId) && js.includes('主権者に会えていない') && js.includes('0.70') && sent[0].recent.length === 3);
+  ok('所見には根拠の数字を必ず添え、氏名に戻して出す', ai.includes('白石 悠の生産性は0.70から1.08に上がっています（1回目）') && ai.includes('根拠の数字') && ai.includes('白石 悠さん：生産性 11月 0.70、12月 1.08（上昇）') && ai.includes('作り直す'));
+  ok(`次に聞くことは、数字の確認、課題の言語化、次の一手の順で3問（${ask.map((x) => x.split('\n')[0])}）`, ask.length === 3 && ask[0].startsWith('数字の確認') && ask[0].includes('0.70') && ask[1].startsWith('課題の言語化') && ask[1].includes('岡 美月の課題') && ask[2].startsWith('次の一手を本人に言わせる'));
+  await H.click('[data-a="ldAi"]', '作り直す'); await H.w(500);
+  ok('「作り直す」で更新する', (await pg.locator('.laib').innerText()).includes('（2回目）') && sent.length === 2);
+  // 管理者メモ
+  await pg.fill('#ldmemo', '次の面談で商談の数を確かめる'); ok('書きかけのメモは、保存していないことが分かる', (await pg.locator('#ldmst').innerText()) === '未保存の変更があります');
+  await H.click('[data-a="ldMemo"]'); await H.w(300);
+  const st = await pg.evaluate(() => { const l = JSON.parse(localStorage.getItem('merveille-weekly-mtg:leader-analysis')), s = JSON.stringify(window.MV.app.state()); return { l, s: ['（2回目）', '商談の数を確かめる', '部下が伸び悩んでいる', 'leaderAnalysis'].filter((x) => s.includes(x)) }; });
+  ok(`保存先は共有データの外（${Object.keys(st.l)}）`, Object.keys(st.l).sort().join() === 'ai_t21_2026-12,memo_t21_2026-12' && st.l['ai_t21_2026-12'].label === '部下が伸び悩んでいる' && st.l['memo_t21_2026-12'].body === '次の面談で商談の数を確かめる' && !st.s.length);
+  await H.go('#leaders'); ok('一覧のカードにも、AI所見と次に聞くことが出る', (await LDROW(pg))[0].t.includes('（2回目）') && (await LDROW(pg))[0].t.includes('次に聞くこと') && await H.noHScroll());
+  // 印刷に入らない
+  await H.go('#leader/t21'); await pg.emulateMedia({ media: 'print' }); const pv = await pg.locator('.ldpg').isVisible(); await pg.emulateMedia({ media: 'screen' });
+  await H.go('#p/t22/past'); await pg.evaluate(() => { window.print = () => { window.__pr = document.querySelector('#prt') && document.querySelector('#prt').innerText; }; }); await pg.evaluate(() => document.querySelector('[data-a="prMonth"]').click()); await H.w(500);
+  const pr = (await pg.evaluate(() => window.__pr || (document.querySelector('#prt') || {}).innerText)) || '';
+  ok('月次まとめの印刷に、教育分析の内容は入らない。分析の画面も印刷に出ない', !pv && pr.includes('月次まとめ') && !['リーダー教育分析', '（2回目）', '商談の数を確かめる', '伸び悩んでいる', '根拠の数字'].some((x) => pr.includes(x)));
+  await H.ctx.close();
+  // リーダー
+  const L = await open(b, width, `教育分析・リーダー${width}`); await L.pg.goto(BASE + '&role=leader'); await L.w(300); await L.pg.evaluate(LDSEED, true); await L.w(300);
+  L.ok('リーダーには、左メニューに出さない', !(await L.pg.locator('.ldnav').count()) && !(await L.text()).includes('リーダー教育分析'));
+  for (const h of ['#leaders', '#leader/t21']) { await L.go(h); L.ok(`リーダーが ${h} を直接開くと、チーム一覧に戻る`, (await L.nav()) === 'board' && !(await L.pg.locator('.ldpg').count()) && !!(await L.pg.locator('#boardp').count())); }
+  await L.pg.evaluate(() => localStorage.setItem('mv_nav_v1', JSON.stringify({ view: 'leader', vtid: 't21' }))); await L.pg.goto(BASE + '&role=leader#leader/t21'); await L.pg.reload(); await L.w(300);
+  L.ok('開き直しても見えない', !(await L.pg.locator('.ldpg').count()));
+  await L.ctx.close();
+}
+/** 共有の保存先：管理者だけが読み書きでき、appState/main には入らない */
+async function leadShared(b) {
+  const { ctx, pg } = await page(b, { user: 'akatagiri@mellow-jp.biz', tag: '教育分析・共有' }), ok = okf('教育分析・共有');
+  await pg.goto(`${ORIGIN}/index.html`); await pg.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/hara@example.com': { email: 'hara@example.com', name: '原', role: 'leader' }, 'invites/sub@example.com': { email: 'sub@example.com', name: '見本 次郎', role: 'admin' } })));
+  await pg.reload(); await pg.waitForSelector('.side'); await pg.waitForTimeout(500); await pg.evaluate(LDSEED, true);
+  await pg.route('**/api/ai-coach', (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' }, contentType: 'application/json', body: JSON.stringify({ review: ['分析の所見の見本'], points: [], questions: ['問い1', '問い2'], plans: [] }) }));
+  await pg.evaluate(() => { localStorage.setItem('__noAiRules', '1'); location.hash = '#leader/t21'; }); await pg.waitForTimeout(500);
+  ok('ルールの公開前は、読み込めない理由を出す', (await pg.locator('.laib').innerText()).includes('firestore.rules を公開してください'));
+  await pg.click('[data-a="ldAi"]'); await pg.waitForTimeout(700);
+  ok('保存できないときも、所見は画面に残り、やり直せる', (await pg.locator('.laib').innerText()).includes('分析の所見の見本') && (await pg.locator('.laib').innerText()).includes('保存できていません') && await pg.locator('[data-a="ldRetry"]').count() === 1);
+  await pg.evaluate(() => localStorage.removeItem('__noAiRules')); await pg.click('[data-a="ldRetry"]'); await pg.waitForTimeout(500);
+  await pg.fill('#ldmemo', '管理者だけのメモの見本'); await pg.click('[data-a="ldMemo"]'); await pg.waitForTimeout(1200);
+  const st = await fsGet(pg), ks = Object.keys(st).filter((k) => k.startsWith('leaderAnalysis/')).sort();
+  ok(`leaderAnalysis に保存する（${ks}）`, ks.join() === 'leaderAnalysis/ai_t21_2026-12,leaderAnalysis/memo_t21_2026-12' && st[ks[0]].byEmail === 'akatagiri@mellow-jp.biz' && st[ks[0]].body.includes('分析の所見の見本') && !(await pg.locator('.laib .aie').count()));
+  ok('共有データ（appState/main）には入らない', !!st['appState/main'] && !['分析の所見の見本', '管理者だけのメモの見本'].some((x) => st['appState/main'].data.includes(x)));
+  const ad = await page(b, { ctx, user: 'sub@example.com', tag: '教育分析・追加した管理者' }); await ad.pg.goto(`${ORIGIN}/index.html#leader/t21`); await ad.pg.waitForSelector('.side'); await ad.pg.waitForTimeout(900);
+  ok('招待の権限が管理者の人も見られる', (await ad.pg.locator('.laib').innerText()).includes('分析の所見の見本') && (await ad.pg.locator('#ldmemo').inputValue()) === '管理者だけのメモの見本');
+  const le = await page(b, { ctx, user: 'hara@example.com', tag: '教育分析・共有のリーダー' }); await le.pg.goto(`${ORIGIN}/index.html#leader/t21`); await le.pg.waitForSelector('.side'); await le.pg.waitForTimeout(700);
+  const no = await le.pg.evaluate(async () => { const f = await import(`https://www.gstatic.com/firebasejs/${[...performance.getEntriesByType('resource')].map((e) => (e.name.match(/firebasejs\/([\d.]+)\/firebase-firestore/) || [])[1]).find(Boolean)}/firebase-firestore.js`), t = async (g) => { try { await g(); return 'ok'; } catch (e) { return e.code; } }, r = f.doc({}, 'leaderAnalysis', 'ai_t21_2026-12'); return [await t(() => f.getDoc(r)), await t(() => f.getDocs(f.collection({}, 'leaderAnalysis'))), await t(() => new Promise((y, n) => f.onSnapshot(f.query(f.collection({}, 'leaderAnalysis'), f.where('kind', 'in', ['ai'])), y, n))), await t(() => f.setDoc(r, { kind: 'ai', body: 'x', byEmail: 'hara@example.com' })), await t(() => f.deleteDoc(r))]; });
+  ok(`リーダーには画面が出ず、保存先も読めず書けない（${no}）`, !(await le.pg.locator('.ldnav, .ldpg').count()) && no.length === 5 && no.every((x) => x === 'permission-denied') && (await fsGet(pg))[ks[0]].body === st[ks[0]].body);
+  await ctx.close();
+}
+
 async function calPre(b, width) {
   const H = await open(b, width, `推移と稼働前${width}`), { pg, ok } = H, mob = width < 821;
   await H.reset(); await H.click('.trend .rseg button', '入社から').catch(() => {});
@@ -4442,6 +4567,8 @@ async function noAdmin(b, width) {
   for (const w of [390, 1280]) await peerCmp(b, w);
   for (const w of [390, 1280]) await splashUi(b, w);
   for (const w of [390, 1280]) { await calPre(b, w); await calLive(b, w); }
+  for (const w of [390, 1280]) await leadAna(b, w);
+  await leadShared(b);
   await b.close();
   sv.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);
