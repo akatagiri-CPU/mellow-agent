@@ -80,7 +80,8 @@ async function sheetTaps(b) {
       return did + (side && !l.dataset.sh ? 's' : !side && l.dataset.sh ? 'c' : '');
     }).catch(() => '');
     if (q === 'tab') return q;
-    if (/s/.test(q)) await pg.evaluate(() => document.querySelector('.mham').click()); else if (/c/.test(q)) await pg.evaluate(() => document.querySelector('.msh .mx').click());
+    // 引き出しは左から0.18秒で滑って出る。動いている途中の位置を測らないように、開き切るのを待つ
+    if (/s/.test(q)) await pg.evaluate(async () => { document.querySelector('.mham').click(); const e = document.querySelector('.side'); if (e) await Promise.all(e.getAnimations().map((a) => a.finished.catch(() => 0))); }); else if (/c/.test(q)) await pg.evaluate(() => document.querySelector('.msh .mx').click());
     if (!(await org.count.call(loc))) return '';
     const g = await org.evaluate.call(loc.first(), (e) => {
       let did = ''; const x = !e.closest('.gh') && e.closest('.plist .pgx:not(.open):not(.qopen)'); if (x) { const t = x.querySelector(':scope > .gh [data-a="gTog"]'); if (t) { t.click(); did = 'g'; } }
