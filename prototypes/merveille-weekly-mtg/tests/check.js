@@ -1878,7 +1878,7 @@ async function boxLabel(b, width) {
 
 /** 共有データ：管理者が開くと1度だけ付け替えて保存し、古い画面の人が以前のラベルで保存し直しても、もう一度そろう */
 async function labelShared(b) {
-  const ok = okf('区分の付け替え・共有'), { ctx, pg } = await page(b, { width: 1280, user: 'akatagiri@mellow-jp.biz', tag: '区分の付け替え・共有' });
+  const OW = fs.readFileSync(path.join(__dirname, '..', 'firebase-config.js'), 'utf8').match(/OWNER_EMAIL\s*=\s*'([^']+)'/)[1], ok = okf('区分の付け替え・共有'), { ctx, pg } = await page(b, { width: 1280, user: OW, tag: '区分の付け替え・共有' });
   const A = (id, label) => ({ id, name: `見本 ${id}`, main: '', dept: '見本課', label, join: '2026-12-01', start: '' });
   const doc = { v: 2, seq: 9, prom: {}, pres: {}, com: { c1: { id: 'c1', tid: 'z1', wk: '2026-12-20', text: '残すメモ', name: '見本', ts: '2026-12-21T10:00' } }, wk: { 'z1|2026-12-20': { pre: { gap: '残す課題' } } }, master: { blank: true, since: '2026-12-06', added: { z1: A('z1', 'インハウス'), z2: A('z2', '協力店'), z3: A('z3', '協力会社'), z4: A('z4', 'アウト（代理店）') }, edits: {}, ended: {}, targets: { 'z1|2026-12': 9 }, metrics: {}, opts: { dept: ['見本課'], label: ['インハウス（自社）', 'インハウス（代理店）', 'アウト（代理店）', 'インハウス', '協力店', '協力会社'], labelOld: ['インハウス', '協力店', '協力会社'], main: [] } } };
   await pg.goto(`${ORIGIN}/js/week-keys.js`); await pg.evaluate((d) => localStorage.setItem('__fakefs', JSON.stringify({ 'appState/main': { data: JSON.stringify(d) } })), doc);
@@ -2277,7 +2277,8 @@ async function trendBack(b, width) {
   ok('0件の週は「0」と出て棒の高さは0、記録がない週は空のまま', x.bars[3][0] === '0' && x.bars[3][1] === 0 && x.bars[5][0] === '' && x.bars[5][1] === 0 && x.bars.every((v) => v[2] > 0));
   ok('記録がない週で折れ線をつながない', x.moves === 2);
   ok('「続けて上がっています」は、空の週のあとからだけ数える（6週分で5週）', x.t.includes('5週続けて上がっています'));
-  const ends = wk.ms.slice(0, -1).filter((m, i) => i !== 1).length; ok(`予定稼働日数が無いときは、終わった月だけ稼働の実績で線を出し、途中の今月には出さない（${x.sd}本。以前の0.50は使わない）`, x.sd === ends && x.leg === ends && !x.t.includes(`${+wk.ms[wk.ms.length - 1].slice(5)}月の目標達成基準`) && !x.t.includes('0.50'));
+  // 最後の週の月は、月が変わった直後だけ「終わった月」になる。今月かどうかは今日の日付で決める
+  const nowMo = await pg.evaluate(() => window.MV.DataSource.realToday().slice(0, 7)), live = wk.ms[wk.ms.length - 1] >= nowMo, ends = wk.ms.filter((m, i) => i !== 1 && m < nowMo).length; ok(`予定稼働日数が無いときは、終わった月だけ稼働の実績で線を出し、途中の今月には出さない（${x.sd}本。以前の0.50は使わない）`, x.sd === ends && x.leg === ends && x.t.includes(`${+wk.ms[wk.ms.length - 1].slice(5)}月の目標達成基準`) === !live && !x.t.includes('0.50'));
   ok(`週の目安は月ごとの月間目標で引き、目標がない月には引かない（${x.pc}本）`, x.pc === wk.ms.length - 1 && x.t.includes('2件（目標8件）') && x.t.includes('3件（目標12件）'));
   ok('数字の崩れ（NaN など）と日付の重なりがない', !x.nan && !x.over);
   for (const [l, n] of [['8週', 8], ['4週', 4]]) { await H.click('.trend .rseg button', l); x = await read(); ok(`${l}：${n}週が並ぶ`, x.bars.length === n && !x.nan && !x.over && x.pt === (n === 8 ? 7 : 4)); }
