@@ -860,7 +860,7 @@ test('毎朝の集計：ワークフローは毎時0分と30分を避けて30分
 test('以前の区分ラベルの人数：ラベルごとに数え、削除した人は除き、氏名は出さない', async () => {
   const { oldLabels } = await import('./count-check.mjs'), s = state(); Object.assign(s.master.added, { a1: { name: '見本 太郎', label: 'インハウス' }, a2: { name: '見本 花子', label: '協力店' }, a3: { name: '見本 三郎', label: '協力会社' }, a4: { name: '見本 四郎', label: 'アウト（代理店）' }, a5: { name: '見本 五郎', label: '協力店' } });
   s.master.edits = { a4: { label: '協力店' } }; s.master.deleted = { a5: {} }; s.master.ended = { a2: { end: '2026-12-01' } };
-  assert.equal(oldLabels(s), '以前の区分ラベルの人数：インハウス1名／協力店2名（うち管理終了1名）／協力会社1名（ほかの人：インハウス（自社）0名／インハウス（代理店）0名／アウト（代理店）0名／未設定0名／ほか0名）');
+  assert.equal(oldLabels(s), '以前の区分ラベルの人数：インハウス1名／協力店2名（うち管理終了1名）／協力会社1名（ほかの人：インハウス（自社）0名／インハウス（代理店）0名／アウト（代理店）0名／未設定0名／ほか0名）。以前の3つのうち選択肢に残る数0、箱の名前からの写しまだ、箱の名前に以前の言葉がある未設定の人0名');
 });
 test('課とグループの目標：個人目標の合計を、番号だけの名前に限って出す。教育担当、稼働前、管理終了は足さない', async () => {
   const { boxGoals } = await import('./count-check.mjs'), s = state(), N = (id, kind, parent, name, ord, lead) => ({ id, kind, parent, name, ord, lead, m: { '2027-01': { plan: 99 } } });

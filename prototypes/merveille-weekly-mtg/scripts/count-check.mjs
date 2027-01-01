@@ -46,7 +46,9 @@ export function oldLabels(state) {
     if (!Object.hasOwn(n, l)) { now[!l ? '未設定' : Object.hasOwn(now, l) ? l : 'ほか']++; continue; }
     n[l][0]++; if ((M.ended || {})[id]) n[l][1]++;
   }
-  return `以前の区分ラベルの人数：${Object.entries(n).map(([k, [a, e]]) => `${k}${a}名${e ? `（うち管理終了${e}名）` : ''}`).join('／')}（ほかの人：${Object.entries(now).map(([k, v]) => `${k}${v}名`).join('／')}）`;
+  const O = isObj(M.opts) ? M.opts : {}, has = (v) => Object.keys(n).some((k) => String(v ?? '').includes(k)), ids = [...new Set([...Object.keys(A), ...Object.keys(E)])].filter((id) => !(M.deleted || {})[id]).map((id) => ({ ...A[id], ...E[id] }));
+  const tail = `。以前の3つのうち選択肢に残る数${(Array.isArray(O.label) ? O.label : []).filter((v) => Object.hasOwn(n, v)).length}、箱の名前からの写し${Array.isArray(O.label) ? '済み' : 'まだ'}、箱の名前に以前の言葉がある未設定の人${ids.filter((t) => !String(t.label ?? '').trim() && has(t.dept)).length}名`;
+  return `以前の区分ラベルの人数：${Object.entries(n).map(([k, [a, e]]) => `${k}${a}名${e ? `（うち管理終了${e}名）` : ''}`).join('／')}（ほかの人：${Object.entries(now).map(([k, v]) => `${k}${v}名`).join('／')}）${tail}`;
 }
 
 /**
