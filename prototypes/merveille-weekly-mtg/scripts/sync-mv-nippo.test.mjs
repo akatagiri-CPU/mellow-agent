@@ -860,12 +860,12 @@ test('毎朝の集計：ワークフローは毎時0分と30分を避けて30分
 test('以前の区分ラベルの人数：ラベルごとに数え、削除した人は除き、氏名は出さない', async () => {
   const { oldLabels } = await import('./count-check.mjs'), s = state(); Object.assign(s.master.added, { a1: { name: '見本 太郎', label: 'インハウス' }, a2: { name: '見本 花子', label: '協力店' }, a3: { name: '見本 三郎', label: '協力会社' }, a4: { name: '見本 四郎', label: 'アウト（代理店）' }, a5: { name: '見本 五郎', label: '協力店' } });
   s.master.edits = { a4: { label: '協力店' } }; s.master.deleted = { a5: {} }; s.master.ended = { a2: { end: '2026-12-01' } };
-  assert.equal(oldLabels(s), '以前の区分ラベルの人数：インハウス1名／協力店2名（うち管理終了1名）／協力会社1名');
+  assert.equal(oldLabels(s), '以前の区分ラベルの人数：インハウス1名／協力店2名（うち管理終了1名）／協力会社1名（ほかの人：インハウス（自社）0名／インハウス（代理店）0名／アウト（代理店）0名／未設定0名／ほか0名）');
 });
 test('課とグループの目標：個人目標の合計を、番号だけの名前に限って出す。教育担当、稼働前、管理終了は足さない', async () => {
   const { boxGoals } = await import('./count-check.mjs'), s = state(), N = (id, kind, parent, name, ord, lead) => ({ id, kind, parent, name, ord, lead, m: { '2027-01': { plan: 99 } } });
   s.master.added = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((k) => [k, { id: k, name: `見本 ${k}`, start: k === 'd' ? '2027-01-05' : '2026-12-01' }])); s.master.edits = {}; s.master.deleted = {}; s.master.ended = { e: { end: '2026-12-31' } }; s.master.tgdef = {};
   s.master.targets = { 'a|2027-01': 20, 'b|2027-01': 15, 'c|2027-01': 9, 'd|2027-01': 7, 'e|2027-01': 5, 'f|2027-01': 10 };
   s.master.org = { nodes: { h: N('h', 'hq', '', '見本本社', 1), x: N('x', 'dept', 'h', '1課', 1), g: N('g', 'group', 'x', '1-1', 1, 'a'), y: N('y', 'dept', 'h', '見本太郎の課', 2, 'c') }, mem: { a: 'g', b: 'g', d: 'g', e: 'g', f: 'x', c: 'y' }, edu: { c: true } };
-  assert.deepEqual(boxGoals(s, '2027-01', '2027-01-01').slice(1), ['本社：目標45件（以前の計画99件）', '　1課：目標45件（以前の計画99件）', '　　1-1：目標35件（以前の計画99件）', '　課：目標なし（以前の計画99件）']);
+  assert.deepEqual(boxGoals(s, '2027-01', '2027-01-01').slice(1), ['　組織にいる稼働中の人3名のうち、この月の目標がある人3名', '本社：目標45件（以前の計画99件）', '　1課：目標45件（以前の計画99件）', '　　1-1：目標35件（以前の計画99件）', '　課：目標なし（以前の計画99件）']);
 });

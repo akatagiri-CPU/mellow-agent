@@ -858,7 +858,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (!doc) return done(false);
   if (dry && !queue) {
     const C = await import('./count-check.mjs');
-    C.checkCounts(doc.state, results, past.length ? past : period.months, monthOfWeek).concat(C.oldLabels(doc.state), C.boxGoals(doc.state, jstDate(now).slice(0, 7), jstDate(now))).forEach((l) => log(l));
+    const day = jstDate(now), mo = day.slice(0, 7), last = new Date(Date.parse(`${mo}-01T00:00:00Z`) - 864e5).toISOString().slice(0, 7);
+    C.checkCounts(doc.state, results, past.length ? past : period.months, monthOfWeek).concat(C.oldLabels(doc.state), C.boxGoals(doc.state, mo, day), C.boxGoals(doc.state, last, day)).forEach((l) => log(l));
   }
 
   for (let i = 0; i < 4; i++) {
