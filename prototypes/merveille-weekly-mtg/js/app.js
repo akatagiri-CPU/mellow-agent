@@ -130,10 +130,10 @@
   }
   /**
    * 以前の「配属・ラベル」1項目を、所属の箱（dept）と区分ラベル（label）に分ける。引き継ぎは最初の1度だけ行う（区分ラベルの選択肢がまだ無いことが目印）。
-   * 箱はそのまま残し、箱の名前に区分（インハウスなど）が入っていれば区分ラベルにも写す。写したあとは箱の名前を変えても連動しない
+   * 箱はそのまま残し、箱の名前に区分（インハウスなど）が入っていれば、今の3種類に読み替えて区分ラベルにも写す。写したあとは箱の名前を変えても連動しない
    */
-  function splitLabel(O, base, old) {
-    const M = S.master, guess = (d) => old.find((v) => String(d || '').includes(v)) || '';
+  function splitLabel(O, base, map) {
+    const M = S.master, old = Object.keys(map), has = (d) => (v) => String(d || '').includes(v), guess = (d) => base.find(has(d)) || map[old.find(has(d))] || '';
     // 画面で追加した人の変更は added に1つにまとめる（edits にも残っていると、基本情報で直しても反映されないため）
     Object.keys(M.added).forEach((id) => { if (isObj(M.edits[id])) { Object.assign(M.added[id], M.edits[id]); delete M.edits[id]; } });
     DS.trainees().forEach((t) => {
@@ -144,23 +144,25 @@
       if (add) add.label = g; else if (g && !Array.isArray(O.label)) M.edits[t.id] = Object.assign({}, own, { label: g });
     });
     if (Array.isArray(O.label)) return;
-    O.label = base.concat(old);
+    O.label = base.slice();
     // 以前の選択肢に入っていた区分の名前は、箱として使っている人がいなければ箱の一覧から外す
     O.dept = O.dept.filter((v) => !old.includes(String(v).trim()) || DS.trainees().some((t) => String(t.dept || '').trim() === String(v).trim()));
   }
   /**
-   * 区分ラベルの選択肢を、今の3種類にそろえる。最初の1度だけ3種類を先頭に足し、以前の選択肢（インハウス・協力店・協力会社）は使っている人がいるものだけ残す。
-   * 残した名前は labelOld に控え、使う人がいなくなったら選択肢から外す。新人に保存してある区分ラベルは書き換えない
+   * 以前の区分ラベル（インハウス・協力店・協力会社）を、今の3種類へ付け替える。管理者の画面で1度だけ行い（labelMoved が目印）、以前の名前は選択肢から外す。
+   * 変えるのは区分ラベルだけで、ほかの項目と変更の記録には触れない。付け替えを保存する必要があれば true
    */
-  function tidyLabels(O, base, old) {
-    const used = (v) => DS.trainees().some((t) => String(t.label || '').trim() === v);
-    if (!Array.isArray(O.labelOld)) {
-      O.labelOld = old.filter((v) => O.label.includes(v));
-      O.label = base.concat(O.label.filter((v) => !base.includes(v)));
-    }
-    const gone = O.labelOld.filter((v) => !used(v));
-    O.label = O.label.filter((v) => !gone.includes(v));
-    O.labelOld = O.labelOld.filter((v) => !gone.includes(v));
+  function moveLabels(O, base, map) {
+    const M = S.master, old = (v) => Object.hasOwn(map, String(v || '').trim());
+    if (O.labelMoved === true) return false;
+    // 選択肢を3種類にそろえたことがないデータは、先に3種類を足す
+    if (!Array.isArray(O.labelOld)) { O.label = base.concat(O.label.filter((v) => !base.includes(v))); O.labelOld = []; }
+    if (!SES.owner) return false;
+    const was = O.label.length, hit = [M.added, M.edits].flatMap((m) => Object.values(m)).filter((t) => isObj(t) && old(t.label));
+    hit.forEach((t) => { t.label = map[t.label.trim()]; if (!O.label.includes(t.label)) O.label.push(t.label); });
+    O.label = O.label.filter((v) => !old(v));
+    delete O.labelOld; O.labelMoved = true;
+    return hit.length > 0 || O.label.length !== was;
   }
   /** 最初の管理者の表示名。招待の保存先（invites）はルールで最初の管理者を扱わないため、共有データに持つ */
   const ownerName = () => String((S.master || {}).ownerName || '').trim().slice(0, LIM.name);
@@ -207,13 +209,13 @@
     if (!Array.isArray(O.dept)) O.dept = uniq([...(SO.dept || []), ...DS.trainees().map((t) => t.dept)]);
     if (!Array.isArray(O.main)) O.main = uniq([...(S.master.blank ? [] : SO.main || []), ...(S.master.people || []), ...DS.trainees().map(mainOf), ...(S.master.blank && !SES.owner ? [ME] : [])]);
     if (SES.rootOwner) ME = ownerName() || ME0;
-    splitLabel(O, SO.label || [], SO.labelOld || []);
+    splitLabel(O, SO.label || [], SO.labelMap || {});
     O.dept = uniq(O.dept); O.label = uniq(O.label); O.main = uniq(O.main);
-    tidyLabels(O, SO.label || [], SO.labelOld || []);
+    return moveLabels(O, SO.label || [], SO.labelMap || {});
   }
   DS.useLocal((S && S.master) || {});
   clock();
-  normalize();
+  const moved = normalize();
   if (endWipe) Object.values(S.ui.end).forEach((d) => { if (d) { d.reason = ''; d.end = ''; } }); // 以前の版の下書きは、開いた画面にも出さない
   // 実運用では、開いたときは今週から始める（前に見ていた週のままにしない）
   if (S.master.blank) S.ui.week = CUR;
@@ -271,6 +273,7 @@
   /* ---------- 保存 ---------- */
   let saveTimer = null, saveState = Store.memoryOnly ? 'mem' : 'ok';
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 250); }
+  if (moved) save(); // 以前の区分ラベルを付け替えたとき
   /** 管理を終える理由と日付は、「この人の管理を終了する」を押すまで保存しない。以前の版が端末に残した分も、ここで外れる（終了メモと引き継ぎの下書きは残す） */
   const noEnd = (st) => (st && isObj(st.ui) && isObj(st.ui.end) ? Object.assign({}, st, { ui: Object.assign({}, st.ui, { end: Object.fromEntries(Object.entries(st.ui.end).filter(([, d]) => isObj(d)).map(([k, d]) => { const x = Object.assign({}, d); delete x.reason; delete x.end; return [k, x]; })) }) }) : st);
   function doSave() {
@@ -311,9 +314,9 @@
     if (!remoteWait || saveTimer || editing() || document.querySelector('.modal')) return;
     const ui = S.ui, was = S;
     S = remoteWait; remoteWait = null; S.ui = ui;
-    normalize();
-    if (Store.adopt) Store.adopt(S);
-    if (carryDeleted(was, S)) save(); // 届いた内容から削除の印が抜けていたら、足して保存し直す
+    const lb = normalize();
+    if (Store.adopt) Store.adopt(lb ? {} : S); // 付け替えたときは、届いた内容と違うので必ず送る
+    if (carryDeleted(was, S) || lb) save(); // 届いた内容から削除の印が抜けていたら、足して保存し直す
     render();
   }
   function applyRemote(shared) { carryDeleted(shared, S); remoteWait = shared; tryRemote(); }
@@ -405,8 +408,8 @@
   const OPTX = { dept: '例：営業1課', label: '例：業務委託', main: '例：佐藤' };
   const useOf = (k, v) => DS.trainees().filter((t) => boxVal(t, k) === v).length;
   const labelOf = (t) => String(t.label || '').trim();
-  /** 区分ラベルの色：管理する2種類（インハウス）だけに色を付け、アウトは白地とグレーの枠。以前の3つは前の色のまま、ほかは名前ごとにいつも同じ色 */
-  const LBC = { '': 'lb-none', 'インハウス（自社）': 'lb-g', 'インハウス（代理店）': 'lb-y', 'アウト（代理店）': 'lb-o', 'インハウス': 'lb-g', '協力店': 'lb-y', '協力会社': 'lb-b' };
+  /** 区分ラベルの色：管理する2種類（インハウス）だけに色を付け、アウトは白地とグレーの枠。ほかは名前ごとにいつも同じ色 */
+  const LBC = { '': 'lb-none', 'インハウス（自社）': 'lb-g', 'インハウス（代理店）': 'lb-y', 'アウト（代理店）': 'lb-o' };
   const lblCls = (v) => (Object.hasOwn(LBC, v) ? LBC[v] : 'lb-x' + ([...v].reduce((n, c) => n + c.codePointAt(0), 0) % 4));
   const lblTag = (t) => `<span class="lbl ${lblCls(labelOf(t))}" title="区分ラベル：${esc(labelOf(t) || '未設定')}">${esc(labelOf(t) || '未設定')}</span>`;
   /** 管理者の表示名か。同じ表示名のリーダーがいるときはリーダーとして扱う。招待の一覧を読めるのは管理者だけなので、リーダーの画面で名前から分かるのは最初の管理者だけ */
@@ -2401,7 +2404,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
 
   /* ---------- 組織と計画：本社、課、グループ、氏名の階層 ----------
    * 共有データの master.org に持つ。以前からある左の一覧の箱（所属の箱・主担当）とは別で、どちらも互いに書き換えない。
-   *   nodes[id] = { id, kind: 'hq'|'dept'|'group', parent, name, ord, lead: 新人の番号, m: { 'YYYY-MM': { plan: 計画件数, rate: 計画比率, hc: 予定人数 } } }
+   *   nodes[id] = { id, kind: 'hq'|'dept'|'group', parent, name, ord, lead: 新人の番号, m: { 'YYYY-MM': { plan: 計画件数, rate: 計画比率, hc: 予定人数 } } }。計画件数は参考で、目標や達成率の計算には使わない
    *   mem[新人の番号] = 所属する課かグループの id
    *   edu[リーダーの番号] = true：目標なし（教育担当）。人数・計画・実績・達成率・着地見込みに入れず、獲得は内訳に参考として出すだけ
    * リーダーは課とグループに1人ずつ。面談・アクションプラン・週報の対象にせず、選ぶとチーム一覧（viewTeam）を開く。それまでの記録は消さない
@@ -2453,18 +2456,23 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     const d = String(o.asOf || '').slice(0, 7) === mo ? +o.asOf.slice(8, 10) : 0, last = +add(add(mo + '-01', 31).slice(0, 7) + '-01', -1).slice(8, 10);
     return d ? Math.round((o.wins / d) * last) : o.wins;
   }
-  /** その箱の下にいる全員と合計。目標なし（教育担当）のリーダーは、人数・実績・着地見込みに入れない */
+  /** 箱の目標に足す1人分。目標なし（教育担当）、稼働開始日がまだ先の人、管理終了の人は足さない */
+  const orgTg = (x) => (x.role === 'edu' || endOf(x.t.id) || (okDay(x.t.start) && x.t.start > TODAY) || !num(x.tg) ? null : int(x.tg));
+  /**
+   * その箱の下にいる全員と合計。目標なし（教育担当）のリーダーは、人数・実績・着地見込みに入れない
+   * 目標（plan）は、どの箱もその月の個人目標の合計（メンバーとリーダー本人）。課と本社は下の箱の合計と同じになる。だれにも目標が無ければ null。箱に入れた計画件数は ref（参考）
+   */
   function orgSum(n, mo, direct) {
     const ps = [];
     const go = (x) => { if (x.kind !== 'hq') orgMem(x, mo).forEach((t) => { if (preOf(t)) { ps.push({ t, n: x, role: '', name: t.name, wins: null, fc: null, tg: null, pre: true }); return; } const o = moTot(t, mo); ps.push({ t, n: x, role: orgRole(t.id), name: t.name, wins: num(o.wins) ? o.wins : null, fc: orgFc(o, mo), tg: DS.target(t.id, mo) }); }); if (!direct) orgKids(x.id).forEach(go); };
     go(n);
     const on = ps.filter((x) => x.role !== 'edu' && !x.pre), sum = (k) => { const v = on.map((x) => x[k]).filter(num); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
-    const wins = sum('wins'), plan = direct ? null : orgPl(n, orgEff(mo)).plan, br = orgBar(ps);
-    return { ps, wins, fc: sum('fc'), plan: num(plan) ? plan : null, live: on.filter((x) => !endOf(x.t.id)).length, edu: ps.filter((x) => x.role === 'edu' && !endOf(x.t.id)).length, br, ideal: br.share > 0.5 && plan > 0 && wins >= plan };
+    const tgs = ps.map(orgTg).filter(num), wins = sum('wins'), plan = tgs.length ? tgs.reduce((a, b) => a + b, 0) : null, ref = direct ? null : orgPl(n, orgEff(mo)).plan, br = orgBar(ps);
+    return { ps, wins, fc: sum('fc'), plan, ref: num(ref) ? ref : null, live: on.filter((x) => !endOf(x.t.id)).length, edu: ps.filter((x) => x.role === 'edu' && !endOf(x.t.id)).length, br, ideal: br.share > 0.5 && plan > 0 && wins >= plan };
   }
   /**
    * 獲得の内訳：左からメンバー（多い順）、右端にリーダー。黄緑の長さがそのままメンバー比率になる
-   * メンバーの獲得が半分を超え、計画にも届いているときだけ、箱の左端と数字を黄緑で強める
+   * メンバーの獲得が半分を超え、目標にも届いているときだけ、箱の左端と数字を黄緑で強める
    */
   const orgPct = (a, b) => ((a / b) * 100).toFixed(2) + '%';
   function orgBar(ps) {
@@ -2474,7 +2482,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
     if (!li.length) return { html: '', share };
     return { share, html: `<div class="obr">${tot ? `<div class="obw"><div class="obs" role="img" aria-label="獲得の内訳 ${esc(all.map((x) => `${x.name} ${x.wins}件`).join('、'))}">${all.map((x) => `<i class="${cls(x)}" style="flex-grow:${x.wins}" data-tip="${esc(x.name)} ${x.wins}件 ${orgPct(x.wins, tot)}"><em><span>${Math.round((x.wins / tot) * 100)}%</span></em><em><span>${esc(x.name)} ${x.wins}件 ${Math.round((x.wins / tot) * 100)}%</span></em></i>`).join('')}</div><span class="obm${share > 0.5 ? ' g' : ''}">メンバー比率 <b>${(share * 100).toFixed(2)}%</b></span></div>` : ''}<ul class="obl">${li.slice(0, MAX).join('')}</ul>${li.length > MAX ? `<details class="obd"><summary>ほか${li.length - MAX}名</summary><ul class="obl">${li.slice(MAX).join('')}</ul></details>` : ''}</div>` };
   }
-  /** 達成率：計画に対する実績の割合。計画が未入力か0のときは出さない */
+  /** 達成率：目標に対する実績の割合。目標が無いか0のときは出さない */
   const orgPg = (a, b) => (num(a) && num(b) && b > 0 ? `<b class="${a >= b ? 'grn' : ''}">${orgPct(a, b)}</b><i class="opb" aria-hidden="true"><i style="width:${Math.min(100, (a / b) * 100).toFixed(1)}%"></i></i>` : '-');
   const orgN = (v, u) => (num(v) ? int(v).toLocaleString('ja-JP') + u : '-');
   const orgFcV = (fc, plan) => (num(fc) && num(plan) && fc < plan ? `<span class="red">${orgN(fc, '件')}</span>` : orgN(fc, '件'));
@@ -2493,7 +2501,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   }
   /** その箱のチーム一覧。リーダーがいればリーダーの画面、いなければ箱の画面を開く */
   const orgHref = (n) => { const t = n.lead && DS.trainee(n.lead); return t && !endOf(t.id) ? hp(t.id, 'now') : '#team/' + n.id; };
-  const orgKv = (g, tm) => { const kv = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`; return `<div class="tkv">${kv(tm ? '目標' : '計画', orgN(g.plan, '件'))}${kv(tm ? '現状' : '実績', orgN(g.wins, '件'))}${kv('達成率', num(g.wins) && g.plan > 0 ? `<span class="${g.wins >= g.plan ? 'grn' : ''}">${orgPct(g.wins, g.plan)}</span>` : '-')}${kv('着地見込み', orgFcV(g.fc, g.plan))}</div>`; };
+  const orgKv = (g, tm) => { const kv = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`; return `<div class="tkv">${kv('目標', orgN(g.plan, '件'))}${kv(tm ? '現状' : '実績', orgN(g.wins, '件'))}${kv('達成率', num(g.wins) && g.plan > 0 ? `<span class="${g.wins >= g.plan ? 'grn' : ''}">${orgPct(g.wins, g.plan)}</span>` : '-')}${kv('着地見込み', orgFcV(g.fc, g.plan))}</div>`; };
   /** チーム一覧：全員が見る画面。本社のまとめ、課の箱、課を押すとグループの箱、グループを押すとそのチームの画面 */
   let BDOPEN = '';
   function viewBoard() {
@@ -2520,11 +2528,11 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
       const acts = own ? `<span class="opa">${ORGDN[n.kind] ? b('orgAdd', ORGK[ORGDN[n.kind]] + 'を追加', `${d} data-kind="${ORGDN[n.kind]}"`) : ''}${n.kind !== 'hq' ? b('orgMemAdd', 'メンバーを追加', d) : ''}${b('orgEdit', '編集', `${d} aria-label="${esc(n.name)}を編集"`)}</span>` : '';
       // 課を開いたときは、下のグループの達成率を横に並べる
       const cmp = on && n.kind === 'dept' && ks.length ? `<li class="ocp" aria-label="グループの達成率">${ks.map((k) => { const y = orgSum(k, mo); return `<div><span>${esc(k.name)}</span>${orgPg(y.wins, y.plan)}</div>`; }).join('')}</li>` : '';
-      return `<li class="opn-${n.kind}${g.ideal ? ' ideal' : ''}" data-node="${n.id}"><div class="opr ob"><div class="opn"><button type="button" class="ogt" data-a="orgFold"${d} aria-expanded="${on}"${here.length || ks.length ? '' : ' disabled'}>${CHEV(1)}<b>${esc(n.name)}</b></button>${acts}</div>${orgCell('計画件数', own ? inp(n, 'plan', '件', '計画件数', 'int') : orgN(p.plan, '件'))}${orgCell('計画比率', own ? inp(n, 'rate', '%', '計画比率', 'num') : num(p.rate) ? p.rate + '%' : '-')}${orgCell('人数', `<span class="opc">${g.live}名</span>${own ? `<small class="mut">予定</small>${inp(n, 'hc', '名', '予定人数', 'int')}` : num(p.hc) ? `<small class="mut">予定${int(p.hc)}名</small>` : ''}${g.edu ? `<small class="mut edx">（教育担当${g.edu}名を除く）</small>` : ''}`)}${orgCell('実績', orgN(g.wins, '件'))}${orgCell('達成率', orgPg(g.wins, g.plan))}${orgCell('着地見込み', orgFcV(g.fc, g.plan))}${g.br.html}</div>${on && (here.length || ks.length) ? `<ul>${cmp}${here.map(person).join('')}${ks.map(node).join('')}</ul>` : ''}</li>`;
+      return `<li class="opn-${n.kind}${g.ideal ? ' ideal' : ''}" data-node="${n.id}"><div class="opr ob"><div class="opn"><button type="button" class="ogt" data-a="orgFold"${d} aria-expanded="${on}"${here.length || ks.length ? '' : ' disabled'}>${CHEV(1)}<b>${esc(n.name)}</b></button>${acts}</div>${orgCell('目標', `<b class="otg">${orgN(g.plan, '件')}</b>${own ? `<small class="mut orf">計画（参考）</small>${inp(n, 'plan', '件', '計画件数（参考）', 'int')}` : num(g.ref) ? `<small class="mut orf">計画（参考）${orgN(g.ref, '件')}</small>` : ''}`)}${orgCell('計画比率', own ? inp(n, 'rate', '%', '計画比率', 'num') : num(p.rate) ? p.rate + '%' : '-')}${orgCell('人数', `<span class="opc">${g.live}名</span>${own ? `<small class="mut">予定</small>${inp(n, 'hc', '名', '予定人数', 'int')}` : num(p.hc) ? `<small class="mut">予定${int(p.hc)}名</small>` : ''}${g.edu ? `<small class="mut edx">（教育担当${g.edu}名を除く）</small>` : ''}`)}${orgCell('実績', orgN(g.wins, '件'))}${orgCell('達成率', orgPg(g.wins, g.plan))}${orgCell('着地見込み', orgFcV(g.fc, g.plan))}${g.br.html}</div>${on && (here.length || ks.length) ? `<ul>${cmp}${here.map(person).join('')}${ks.map(node).join('')}</ul>` : ''}</li>`;
     };
     const rs = orgRoots();
     return `<section class="box page" id="orgp"><header class="ph2 oph2"><h1>組織と計画</h1>${orgMoSw()}${orgNote()}${own ? b('orgAdd', '本社を追加', ' data-kind="hq"', 'btn sec sm') : ''}</header>
-<div class="pad tl">${rs.length ? `<div class="opr oh" aria-hidden="true"><span>名前</span><span>計画件数</span><span>計画比率</span><span>人数</span><span>実績</span><span>達成率</span><span>着地見込み</span></div><ul class="orgt">${rs.map(node).join('')}</ul>` : '<p class="empty-note">まだ組織が登録されていません。</p>'}</div></section>`;
+<div class="pad tl">${rs.length ? `<div class="opr oh" aria-hidden="true"><span>名前</span><span>目標</span><span>計画比率</span><span>人数</span><span>実績</span><span>達成率</span><span>着地見込み</span></div><ul class="orgt">${rs.map(node).join('')}</ul>` : '<p class="empty-note">まだ組織が登録されていません。</p>'}</div></section>`;
   }
   /* ---------- リーダー教育分析（管理者だけ。集計と表示、保管は js/leader-analysis.js） ---------- */
   /** 部下：リーダーのいる箱の人と、リーダーのいない下の箱の人 */
@@ -2538,7 +2546,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const leadDraw = () => { if (view !== 'leaders' && view !== 'leader') return; const a = document.activeElement; if (a && a.id === 'ldmemo') { const b = a.selectionStart; render(); const e = document.getElementById('ldmemo'); if (e) { e.focus(); e.setSelectionRange(b, b); } } else render(); };
   const leadView = () => LDV || (LDV = MV.leaders.view({
     esc, md, add, mLabel, pc2, sg2, fmtTs, preTag, toast, today: () => TODAY, cur: () => CUR, mob: () => MOB, now: nowTs, me: () => ME, gen: () => S.master.gen || '', draw: leadDraw,
-    leads: leadNodes, members: leadMems, pre: preOf, role: orgRole, path: orgPath, trainee: (id) => DS.trainee(id), target: (id, mo) => DS.target(id, mo), month: moTot, hasMonth: (mo) => DS.trainees().some((t) => mvOf(t.id, mo)), week: wkAct, filled,
+    leads: leadNodes, members: leadMems, pre: preOf, role: orgRole, path: orgPath, trainee: (id) => DS.trainee(id), target: (id, mo) => DS.target(id, mo), month: moTot, box: orgSum, hasMonth: (mo) => DS.trainees().some((t) => mvOf(t.id, mo)), week: wkAct, filled,
     issue: (tid, w) => { const r = rec(tid, w), p = r.pre || {}; return String((blankV(p.gap) ? r.issue : p.gap) || '').trim(); },
     plans: (tid, w) => promsOf(tid, w).filter((p) => !blankV(p.what)).map((p) => { const r = resOf(p), m = Object.values(p.meta || {}).find((v) => v && v.name); return { what: lineOf(p), judge: !r ? '未判定' : isX(r.v) ? '×' : '○', why: String((r && r.why) || ''), who: whoLabel(p.who, tid) || (m ? `記入 ${m.name}` : '') }; }),
     alias: () => { const all = aiAll(); return { al: aiAlias(all), id: (tid) => `M-${String(all.findIndex((t) => t.id === tid) + 1).padStart(2, '0')}` }; },

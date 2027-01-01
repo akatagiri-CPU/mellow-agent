@@ -1832,32 +1832,65 @@ async function boxLabel(b, width) {
     M.added = { n1: { id: 'n1', name: '試験 一', dept: 'インハウス', join: '', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '協力店2課', join: '', start: '', main: '' }, n3: { id: 'n3', name: '試験 三', dept: '外部研修', join: '', start: '', main: '' }, n4: { id: 'n4', name: '試験 四', dept: '新人A', join: '', start: '', main: '' } };
     M.edits = { t21: { dept: '協力会社A班' }, n4: { dept: '外部研修' } };`;
   await H.reset(); await boot(old); p = await people();
-  ok('以前の値はすべて箱に残り、区分の名前が入っていた人は区分ラベルにも引き継ぐ', p.n1.join() === 'インハウス,インハウス' && p.n2.join() === '協力店2課,協力店' && p.n3.join() === '外部研修,' && p.t21.join() === '協力会社A班,協力会社');
+  ok('以前の値はすべて箱に残り、区分の名前が入っていた人は、今の3種類に読み替えて区分ラベルにも引き継ぐ', p.n1.join() === 'インハウス,インハウス（自社）' && p.n2.join() === '協力店2課,インハウス（代理店）' && p.n3.join() === '外部研修,' && p.t21.join() === '協力会社A班,インハウス（代理店）');
   ok('ドラッグで移した記録が別に残っていた人も、見えていた箱のまま引き継ぐ', p.n4.join() === '外部研修,');
   await pg.click('.side .boxorg'); await H.w(200);
   const bx = await pg.locator('#boxorgm [data-bxn]').evaluateAll((a) => a.map((e) => e.dataset.bxn));
   ok(`使っている箱は残り、誰もいない「協力店」「協力会社」だけ箱の一覧から外れる（${bx.join('・')}）`, ['インハウス', '協力店2課', '外部研修', '新人A', '協力会社A班'].every((x) => bx.includes(x)) && !bx.includes('協力店') && !bx.includes('協力会社'));
-  // 区分ラベルの3種類への整理：使っていない以前の選択肢は外し、使っている人の値は変えずに表示・変更できる
+  // 以前の区分ラベルの付け替え：管理者の画面で1度だけ、今の3種類へ。ほかの項目と記録は変えない
   const NEW3 = ['インハウス（自社）', 'インハウス（代理店）', 'アウト（代理店）'], opl = async () => (await pg.locator('.opsec .oped[data-k="label"] .opv').allInnerTexts()).join(), lopt = async () => (await pg.locator('select[aria-label="区分ラベル"] option').allInnerTexts()).join();
-  const keepOld = (l, edits) => `const M = s.master; delete M.opts.labelOld; M.opts.label = ${JSON.stringify(l)}; M.edits = ${JSON.stringify(edits)};`;
+  const keepOld = (l, edits) => `const M = s.master; delete M.opts.labelOld; delete M.opts.labelMoved; M.opts.label = ${JSON.stringify(l)}; M.edits = ${JSON.stringify(edits)};`;
   const OLD3 = ['インハウス', '協力店', '協力会社'];
   await H.reset(); await boot(keepOld(OLD3, {})); await H.go('#targets');
   ok(`以前の選択肢をだれも使っていなければ、3種類だけになる（${await opl()}）`, (await opl()) === NEW3.join());
-  await H.reset(); await boot(keepOld([...OLD3, '業務委託'], { t21: { label: 'インハウス' }, t22: { label: '協力店' } })); await H.go('#targets');
-  ok(`使っている以前の区分と、自分で足した区分は残る（${await opl()}）`, (await opl()) === [...NEW3, 'インハウス', '協力店', '業務委託'].join());
-  await H.go('#id=t22&tab=info'); p = await people();
-  ok('保存されていた以前の区分は書き換えず、見出しにも選ぶ欄にもそのまま出る', p.t21[1] === 'インハウス' && p.t22[1] === '協力店' && (await pg.locator('.bh .lbl').innerText()) === '協力店' && (await pg.locator('select[aria-label="区分ラベル"]').inputValue()) === '協力店' && !(await lopt()).includes('削除済み'));
-  await pg.selectOption('select[aria-label="区分ラベル"]', 'アウト（代理店）'); await H.w(1000); await pg.reload(); await H.w(300); p = await people();
-  ok(`新しい区分に変えられ、使う人がいなくなった以前の区分だけが選択肢から外れる（${await lopt()}）`, p.t22[1] === 'アウト（代理店）' && p.t21[1] === 'インハウス' && (await lopt()) === ['未設定', ...NEW3, 'インハウス', '業務委託'].join());
+  const OLDP = { t21: { label: 'インハウス' }, t22: { label: '協力店', dept: 'インハウス' }, t23: { label: '協力会社', memo: '残す' }, t24: { label: '業務委託' } };
+  const ADDP = { n1: { id: 'n1', name: '試験 一', dept: '協力店', label: '協力店', join: '2026-10-01', start: '', main: '' }, n2: { id: 'n2', name: '試験 二', dept: '新人A', label: '', join: '', start: '', main: '' } };
+  await H.reset(); await H.w(900); const s0 = await st();
+  await boot(`${keepOld([...OLD3, '業務委託'], OLDP)} M.added = ${JSON.stringify(ADDP)}; M.ended.t23 = { reason: 'quit', end: '2026-12-01' }; M.log.t21 = [{ f: 'label', b: '協力店', a: 'インハウス' }]; M.opts.dept = ['インハウス', '協力店', '新人A'];`);
+  await H.w(900); p = await people(); const s1 = await st(), M1 = s1.master;
+  ok('以前の区分ラベルは、インハウスは自社、協力店と協力会社は代理店に付け替わり、保存される', M1.edits.t21.label === NEW3[0] && M1.edits.t22.label === NEW3[1] && M1.edits.t23.label === NEW3[1] && M1.added.n1.label === NEW3[1] && p.t21[1] === NEW3[0] && p.t22[1] === NEW3[1]);
+  ok('自分で足した区分と未設定の人は変わらない', M1.edits.t24.label === '業務委託' && M1.added.n2.label === '');
+  const back = JSON.parse(JSON.stringify(M1)); [['t21', 'インハウス'], ['t22', '協力店'], ['t23', '協力会社']].forEach(([k, v]) => { back.edits[k].label = v; }); back.added.n1.label = '協力店';
+  ok('付け替えで、所属の箱・氏名・入社日・管理終了・変更の記録は変わらない', JSON.stringify([back.edits, back.added]) === JSON.stringify([OLDP, ADDP]) && JSON.stringify(M1.log) === JSON.stringify(Object.assign({}, s0.master.log, { t21: [{ f: 'label', b: '協力店', a: 'インハウス' }] })) && M1.ended.t23.end === '2026-12-01' && M1.opts.dept.join() === 'インハウス,協力店,新人A');
+  ok('付け替えで、週の記録・アクションプラン・結果・メモ・数値は変わらない', ['wk', 'prom', 'pres', 'com'].every((k) => JSON.stringify(s1[k]) === JSON.stringify(s0[k])) && ['metrics', 'targets', 'mv', 'sup'].every((k) => JSON.stringify(M1[k]) === JSON.stringify(s0.master[k])));
+  await H.go('#targets'); ok(`以前の3つは選択肢から外れ、自分で足した区分は残る（${await opl()}）`, (await opl()) === [...NEW3, '業務委託'].join());
+  await pg.reload(); await H.w(900); const s2 = await st();
+  ok('開き直しても、2回目は何も変わらない', ['wk', 'prom', 'pres', 'com', 'master'].every((k) => JSON.stringify(s2[k]) === JSON.stringify(s1[k])));
+  await boot(`s.master.edits.t21.label = '協力店';`); await H.w(900);
+  ok('付け替えは1度だけで、済んだあとに入れた値は書き換えない', (await st()).master.edits.t21.label === '協力店');
+  // リーダーの画面では付け替えない
+  { const q = await H.ctx.newPage(); await q.goto('about:blank'); await pg.evaluate(([k, e]) => { const s = JSON.parse(localStorage.getItem(k)); s.master.edits = e; delete s.master.opts.labelMoved; s.master.opts.label = ['インハウス（自社）', 'インハウス（代理店）', 'アウト（代理店）', '協力店']; s.master.opts.labelOld = ['協力店']; window.__s = JSON.stringify(s); addEventListener('pagehide', () => localStorage.setItem(k, window.__s)); }, [KEY, { t22: { label: '協力店' } }]);
+    await pg.goto('about:blank'); await q.goto(`${BASE}&role=leader&name=${encodeURIComponent('河村')}`); await q.waitForTimeout(900);
+    const l = await q.evaluate((k) => { const m = window.MV.app.state().master; return [m.edits.t22.label, m.opts.label.includes('協力店'), !!m.opts.labelMoved, JSON.parse(localStorage.getItem(k)).master.edits.t22.label]; }, KEY);
+    ok('リーダーの画面では付け替えず、選択肢もそのまま', l.join() === '協力店,true,false,協力店'); await q.close(); await pg.goto(BASE); await H.w(900);
+    ok('そのあと管理者が開くと付け替わる', (await st()).master.edits.t22.label === NEW3[1]); }
+  await H.go('#id=t22&tab=info'); await pg.selectOption('select[aria-label="区分ラベル"]', 'アウト（代理店）'); await H.w(600);
   const tagc = await pg.locator('.bh .lbl').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopWidth, c.borderTopColor]; }), rgb = (c) => c.match(/\d+/g).map(Number);
   ok(`アウトは白地にグレーの枠（${tagc.join(' ')}）`, tagc[0] === 'rgb(255, 255, 255)' && tagc[1] === '1px' && Math.max(...rgb(tagc[2])) - Math.min(...rgb(tagc[2])) <= 20);
   ok('左の一覧の区分ラベルは、名前が途中で切れない', await pg.evaluate(() => { document.querySelectorAll('.plist .pgx').forEach((x) => x.classList.add('open')); return [...document.querySelectorAll('.plist .pp .lbl')].filter((e) => e.offsetWidth).every((e) => e.scrollWidth <= e.clientWidth + 1); }));
   await H.reset(); await boot(old); p = await people(); await pg.click('.side .boxorg'); await H.w(200);
   await ren('インハウス', '営業1課'); await pg.keyboard.press('Escape'); await pg.reload(); await H.w(300); p = await people();
-  ok('引き継いだあとに箱の名前を変えて再読み込みしても、区分ラベルは残る', p.n1.join() === '営業1課,インハウス');
+  ok('引き継いだあとに箱の名前を変えて再読み込みしても、区分ラベルは残る', p.n1.join() === '営業1課,インハウス（自社）');
   await H.go('#id=n4&tab=info'); await pg.selectOption('select[aria-label="所属の箱（課・部署）"]', '営業1課'); await H.w(300);
   ok('追加した人の箱も、基本情報から変えられる', (await people()).n4[0] === '営業1課');
   await H.ctx.close();
+}
+
+/** 共有データ：管理者が開くと1度だけ付け替えて保存し、古い画面の人が以前のラベルで保存し直しても、もう一度そろう */
+async function labelShared(b) {
+  const OW = fs.readFileSync(path.join(__dirname, '..', 'firebase-config.js'), 'utf8').match(/OWNER_EMAIL\s*=\s*'([^']+)'/)[1], ok = okf('区分の付け替え・共有'), { ctx, pg } = await page(b, { width: 1280, user: OW, tag: '区分の付け替え・共有' });
+  const A = (id, label) => ({ id, name: `見本 ${id}`, main: '', dept: '見本課', label, join: '2026-12-01', start: '' });
+  const doc = { v: 2, seq: 9, prom: {}, pres: {}, com: { c1: { id: 'c1', tid: 'z1', wk: '2026-12-20', text: '残すメモ', name: '見本', ts: '2026-12-21T10:00' } }, wk: { 'z1|2026-12-20': { pre: { gap: '残す課題' } } }, master: { blank: true, since: '2026-12-06', added: { z1: A('z1', 'インハウス'), z2: A('z2', '協力店'), z3: A('z3', '協力会社'), z4: A('z4', 'アウト（代理店）') }, edits: {}, ended: {}, targets: { 'z1|2026-12': 9 }, metrics: {}, opts: { dept: ['見本課'], label: ['インハウス（自社）', 'インハウス（代理店）', 'アウト（代理店）', 'インハウス', '協力店', '協力会社'], labelOld: ['インハウス', '協力店', '協力会社'], main: [] } } };
+  await pg.goto(`${ORIGIN}/js/week-keys.js`); await pg.evaluate((d) => localStorage.setItem('__fakefs', JSON.stringify({ 'appState/main': { data: JSON.stringify(d) } })), doc);
+  const got = () => pg.evaluate(() => JSON.parse(JSON.parse(localStorage.getItem('__fakefs'))['appState/main'].data)), lbs = (s) => ['z1', 'z2', 'z3', 'z4'].map((k) => s.master.added[k].label).join(), WANT = 'インハウス（自社）,インハウス（代理店）,インハウス（代理店）,アウト（代理店）';
+  await pg.goto(`${ORIGIN}/index.html`); await pg.waitForSelector('.side'); await pg.waitForTimeout(1500); const s1 = await got();
+  ok('管理者が開くだけで、共有データの区分ラベルが付け替わって保存される', lbs(s1) === WANT && s1.master.opts.labelMoved === true && s1.master.opts.label.join() === 'インハウス（自社）,インハウス（代理店）,アウト（代理店）');
+  ok('共有データのほかの項目は変わらない', ['z1', 'z2', 'z3', 'z4'].every((k) => JSON.stringify({ ...s1.master.added[k], label: '' }) === JSON.stringify({ ...doc.master.added[k], label: '' })) && s1.com.c1.text === '残すメモ' && s1.wk['z1|2026-12-20'].pre.gap === '残す課題' && s1.master.targets['z1|2026-12'] === 9);
+  const raw = () => pg.evaluate(() => JSON.parse(localStorage.getItem('__fakefs'))['appState/main'].data), r1 = await raw();
+  await pg.reload(); await pg.waitForSelector('.side'); await pg.waitForTimeout(1500); ok('2回目に開いても、共有データは1文字も変わらない', (await raw()) === r1);
+  await pg.evaluate((d) => window.MV.app.applyRemote(d), doc); await pg.waitForTimeout(1500);
+  ok('古い画面の人が以前のラベルで保存し直しても、管理者の画面がそろえて保存する', lbs(await got()) === WANT && lbs(await pg.evaluate(() => window.MV.app.state())) === WANT);
+  await ctx.close();
 }
 
 /* ---------- 箱の合計・丸枠・箱を追加・選択肢の見出し・月間目標の手入力の印 ---------- */
@@ -2244,7 +2277,8 @@ async function trendBack(b, width) {
   ok('0件の週は「0」と出て棒の高さは0、記録がない週は空のまま', x.bars[3][0] === '0' && x.bars[3][1] === 0 && x.bars[5][0] === '' && x.bars[5][1] === 0 && x.bars.every((v) => v[2] > 0));
   ok('記録がない週で折れ線をつながない', x.moves === 2);
   ok('「続けて上がっています」は、空の週のあとからだけ数える（6週分で5週）', x.t.includes('5週続けて上がっています'));
-  const ends = wk.ms.slice(0, -1).filter((m, i) => i !== 1).length; ok(`予定稼働日数が無いときは、終わった月だけ稼働の実績で線を出し、途中の今月には出さない（${x.sd}本。以前の0.50は使わない）`, x.sd === ends && x.leg === ends && !x.t.includes(`${+wk.ms[wk.ms.length - 1].slice(5)}月の目標達成基準`) && !x.t.includes('0.50'));
+  // 最後の週の月は、月が変わった直後だけ「終わった月」になる。今月かどうかは今日の日付で決める
+  const nowMo = await pg.evaluate(() => window.MV.DataSource.realToday().slice(0, 7)), live = wk.ms[wk.ms.length - 1] >= nowMo, ends = wk.ms.filter((m, i) => i !== 1 && m < nowMo).length; ok(`予定稼働日数が無いときは、終わった月だけ稼働の実績で線を出し、途中の今月には出さない（${x.sd}本。以前の0.50は使わない）`, x.sd === ends && x.leg === ends && x.t.includes(`${+wk.ms[wk.ms.length - 1].slice(5)}月の目標達成基準`) === !live && !x.t.includes('0.50'));
   ok(`週の目安は月ごとの月間目標で引き、目標がない月には引かない（${x.pc}本）`, x.pc === wk.ms.length - 1 && x.t.includes('2件（目標8件）') && x.t.includes('3件（目標12件）'));
   ok('数字の崩れ（NaN など）と日付の重なりがない', !x.nan && !x.over);
   for (const [l, n] of [['8週', 8], ['4週', 4]]) { await H.click('.trend .rseg button', l); x = await read(); ok(`${l}：${n}週が並ぶ`, x.bars.length === n && !x.nan && !x.over && x.pt === (n === 8 ? 7 : 4)); }
@@ -3385,15 +3419,19 @@ async function orgTree(b, width) {
   const w = await pg.evaluate(() => { const o = {}; window.MV.DataSource.trainees().forEach((t) => { const m = window.MV.DataSource.mv(t.id, '2026-12'); o[t.name] = m ? m.sum && typeof m.sum.wins === 'number' ? m.sum.wins : (m.days || []).reduce((a, d) => a + (d[3] || 0), 0) : null; }); return o; });
   const a2 = (await cell(nd('Aグループ'), '実績')), n1 = parseInt(await cell(per('藤井 蓮'), '実績'), 10), n2 = parseInt(await cell(per('白石 悠'), '実績'), 10), n3 = parseInt(await cell(per('岡 美月'), '実績'), 10);
   ok(`人数は自動で数え、実績は下の人の獲得を足す（${n1}・${n2}・${n3}）`, n1 === w['藤井 蓮'] && n2 === w['白石 悠'] && n3 === w['岡 美月'] && a2 === `${n1 + n2}件` && (await cell(nd('見本1課'), '実績')) === `${n1 + n2}件` && (await cell(nd('見本本社'), '実績')) === `${n1 + n2 + n3}件` && (await cell(nd('見本本社'), '人数')).startsWith('4名') && (await cell(nd('Aグループ'), '人数')).startsWith('3名') && (await cell(nd('Bグループ'), '人数')).startsWith('0名'));
-  ok('実績の無い人は0件とせず「-」、計画が未入力の進捗も「-」', (await cell(per('見本 太郎'), '実績')) === '-' && (await cell(nd('見本本社'), '達成率')) === '-' && (await cell(nd('Bグループ'), '実績')) === '-');
+  // 個人目標の合計を、画面の合計とは別に、1人ずつの値から足す
+  const gl = (...n) => pg.evaluate((l) => l.reduce((a, x) => { const D = window.MV.DataSource, t = D.trainees().find((y) => y.name === x); return a + Math.round(D.target(t.id, '2026-12') || 0); }, 0), n), setT = async (n, v) => { await per(n).locator('[data-l="個人目標"] input').fill(String(v)); await H.blur(); await H.w(150); }, goal = async (l) => (await l.locator('.otg').innerText()).trim();
+  ok('実績の無い人は0件とせず「-」、だれもいない箱の目標と達成率も「-」', (await cell(per('見本 太郎'), '実績')) === '-' && (await goal(nd('Bグループ'))) === '-' && (await cell(nd('Bグループ'), '達成率')) === '-' && (await cell(nd('Bグループ'), '実績')) === '-');
   // 計画の入力
   const put = async (n, f, v) => { await nd(n).locator(`[data-f="${f}"]`).fill(v); await H.blur(); await H.w(120); };
-  await put('見本本社', 'plan', '４０'); await put('見本本社', 'rate', '100%'); await put('Aグループ', 'plan', '20'); await put('Aグループ', 'rate', '33.333'); await put('Aグループ', 'hc', '5');
+  await put('見本本社', 'plan', '４０'); await put('見本本社', 'rate', '100%'); await put('Aグループ', 'plan', '19'); await put('Aグループ', 'rate', '33.333'); await put('Aグループ', 'hc', '5');
   s = await st(); const N = (n, x = s) => Object.values(x.master.org.nodes).find((y) => y.name === n);
-  ok('計画件数・計画比率・予定人数を月ごとに保存し、全角や記号つきでも読む', JSON.stringify(N('見本本社').m) === '{"2026-12":{"plan":40,"rate":100}}' && JSON.stringify(N('Aグループ').m) === '{"2026-12":{"plan":20,"rate":33.33,"hc":5}}');
-  ok('進捗は、下の人の実績の合計を計画件数で割る', (await cell(nd('Aグループ'), '達成率')) === ((n1 + n2) / 20 * 100).toFixed(2) + '%' && (await cell(nd('見本本社'), '達成率')) === ((n1 + n2 + n3) / 40 * 100).toFixed(2) + '%');
+  ok('計画件数・計画比率・予定人数を月ごとに保存し、全角や記号つきでも読む', JSON.stringify(N('見本本社').m) === '{"2026-12":{"plan":40,"rate":100}}' && JSON.stringify(N('Aグループ').m) === '{"2026-12":{"plan":19,"rate":33.33,"hc":5}}');
+  const gA = await gl('藤井 蓮', '白石 悠', '見本 太郎'), gH = gA + await gl('岡 美月');
+  ok(`目標は個人目標の合計で、入れた計画件数は使わない。達成率も目標で割る（Aグループ${gA}件、本社${gH}件）`, gA > 0 && gA !== 19 && gH !== 40 && (await goal(nd('Aグループ'))) === `${gA}件` && (await goal(nd('見本1課'))) === `${gA}件` && (await goal(nd('見本本社'))) === `${gH}件` && (await cell(nd('Aグループ'), '達成率')) === ((n1 + n2) / gA * 100).toFixed(2) + '%' && (await cell(nd('見本本社'), '達成率')) === ((n1 + n2 + n3) / gH * 100).toFixed(2) + '%');
+  ok('計画件数は「計画（参考）」として小さく残る', (await cell(nd('Aグループ'), '目標')).includes('計画（参考）') && await nd('Aグループ').locator('.orf').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize) <= 11.5));
   await put('Aグループ', 'plan', '1.5'); const bad = await pg.locator('#toast').innerText();
-  ok('整数でない計画件数は保存しない', bad.includes('整数で') && N('Aグループ', await st()).m['2026-12'].plan === 20); await H.go('#org');
+  ok('整数でない計画件数は保存しない', bad.includes('整数で') && N('Aグループ', await st()).m['2026-12'].plan === 19); await H.go('#org');
   if (!mobileW(width)) { await nd('見本本社').locator('[data-f="plan"]').click(); await pg.keyboard.type('5'); await pg.keyboard.press('Tab'); await H.w(200); ok('Tabで次の欄へ続けて入力できる', (await pg.evaluate(() => document.activeElement.dataset.f)) === 'rate'); await put('見本本社', 'plan', '40'); }
   // チームリーダーと個人目標
   await nd('Aグループ').locator('[data-a="orgEdit"]').click(); const cand = await pg.locator('.ogf [name="lead"] option').allInnerTexts(); await pg.selectOption('.ogf [name="lead"]', { label: '白石 悠' }); await sub();
@@ -3407,12 +3445,12 @@ async function orgTree(b, width) {
   const l0 = await lst(), r0 = JSON.stringify((await st()).wk); await pick('藤井 蓮', 'lead'); const l1 = await lst(), rw = per('藤井 蓮');
   ok('リーダーには赤の「リーダー」が付き、面談する人の一覧から外れて「リーダー」にまとまる', (await rw.locator('.tag.ldr').innerText()) === 'リーダー' && await rw.locator('.tag.ldr').evaluate((e) => { const [r, g, b2] = getComputedStyle(e).color.match(/\d+/g).map(Number); return r > g + 60 && r > b2 + 60; }) && (await rw.locator('[data-l="個人目標"] input').count()) === 1 && l0.includes('藤井') && !l1.includes('藤井') && l1.includes('白石') && (await pg.locator('.plist .pp[data-tid="t21"]').count()) === 0 && (await pg.locator('.plist .ldp').allInnerTexts()).join().includes('藤井 蓮'));
   ok('内訳の棒は、メンバーが左、リーダーが右の別の色。メンバー比率を出す', (await sg('Aグループ')) === `c0:${n2},l:${n1}` && (await AG().locator('.obm b').innerText()) === pc(n2, n1 + n2) && (await AG().locator('.obl').innerText()).replace(/\s+/g, '').includes(`白石悠${n2}件${pc(n2, n1 + n2)}`) && (await nd('見本本社').locator('.obm b').innerText()) === pc(n2 + n3, n1 + n2 + n3) && await pg.evaluate(() => { const c = (q) => getComputedStyle(document.querySelector(q)).backgroundColor; return c('.obs i:not(.l)') !== c('.obs i.l'); }));
-  const f1 = parseInt(await cell(per('藤井 蓮'), '着地見込み'), 10), f2 = parseInt(await cell(per('白石 悠'), '着地見込み'), 10); await put('Aグループ', 'plan', String(f1 + f2 + 1)); const rd = await red(AG().locator('[data-l="着地見込み"]')); await put('Aグループ', 'plan', String(f1 + f2)); const rd2 = await red(AG().locator('[data-l="着地見込み"]')); await put('Aグループ', 'plan', '20');
-  ok('着地見込みは下の人の見込みの合計。計画を下回るときだけ、枠なしの赤字になる', f1 >= n1 && f2 >= n2 && (await cell(AG(), '着地見込み')) === `${f1 + f2}件` && !!rd && rd2 === '');
-  ok('課を開くと、下のグループの達成率が横に並ぶ', (await pg.locator('.ocp').count()) === 1 && (await pg.locator('.ocp > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join() === `Aグループ${pc(n1 + n2, 20)},Bグループ-` && await pg.locator('.ocp > div').evaluateAll((e) => Math.abs(e[0].getBoundingClientRect().top - e[1].getBoundingClientRect().top) < 1 && e[1].getBoundingClientRect().left > e[0].getBoundingClientRect().right));
+  const f1 = parseInt(await cell(per('藤井 蓮'), '着地見込み'), 10), f2 = parseInt(await cell(per('白石 悠'), '着地見込み'), 10); const g1 = await gl('藤井 蓮'), g2 = await gl('白石 悠'), rest = f1 + f2 - g1 - 12; await setT('見本 太郎', 12); await setT('白石 悠', Math.max(0, rest) + 1); const rd = await red(AG().locator('[data-l="着地見込み"]')); await setT('白石 悠', 0); await setT('見本 太郎', 0); await setT('藤井 蓮', f1 + f2); const rd2 = await red(AG().locator('[data-l="着地見込み"]')); await setT('藤井 蓮', g1); await setT('白石 悠', g2); await setT('見本 太郎', 12); const ga = g1 + g2 + 12;
+  ok('着地見込みは下の人の見込みの合計。目標を下回るときだけ、枠なしの赤字になる', f1 >= n1 && f2 >= n2 && (await cell(AG(), '着地見込み')) === `${f1 + f2}件` && !!rd && rd2 === '');
+  ok('課を開くと、下のグループの達成率が横に並ぶ', (await pg.locator('.ocp').count()) === 1 && (await pg.locator('.ocp > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join() === `Aグループ${pc(n1 + n2, ga)},Bグループ-` && await pg.locator('.ocp > div').evaluateAll((e) => Math.abs(e[0].getBoundingClientRect().top - e[1].getBoundingClientRect().top) < 1 && e[1].getBoundingClientRect().left > e[0].getBoundingClientRect().right));
   // チーム一覧
   const kv = async () => (await pg.locator('#teamp .tkv > div').allInnerTexts()).map((x) => x.replace(/\s+/g, '')).join();
-  await rw.locator('a').click(); await H.w(200); const tk = `目標20件,現状${n1 + n2}件,達成率${pc(n1 + n2, 20)},着地見込み${f1 + f2}件`;
+  await rw.locator('a').click(); await H.w(200); const tk = `目標${ga}件,現状${n1 + n2}件,達成率${pc(n1 + n2, ga)},着地見込み${f1 + f2}件`;
   ok('リーダーを押すと週報ではなくチーム一覧が開き、本人の目標と実績、グループの合計、内訳、メンバーの順に並ぶ', (await pg.locator('#teamp').count()) === 1 && (await pg.locator('.bh, .bb, #promsec').count()) === 0 && (await kv()).endsWith(tk) && /^目標\d+件,現状/.test(await kv()) && (await pg.locator('#teamp .obm b').innerText()) === pc(n2, n1 + n2) && (await pg.locator('#teamp a.otm').count()) === 2 && (await pg.locator('#teamp input:not(#nxsec input), #teamp textarea').count()) === 0 && await pg.evaluate(() => { const y = (q) => document.querySelector(q).getBoundingClientRect().top; return y('#teamp .tkv') < y('#teamp .tgr') && y('#teamp .tgr') < y('#teamp .tml'); }));
   ok('チーム一覧も横スクロールが出ず、禁止記号がない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && await pg.evaluate(() => [...document.querySelectorAll('.otm')].every((r) => { const c = [...r.querySelectorAll('[data-l]')].map((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); }); return c.every((x, i) => !i || x.left >= c[i - 1].right - 1 || x.top >= c[i - 1].bottom - 1); })));
   const tp = await pg.evaluate(() => { const S = window.MV.app.state(), id = window.MV.DataSource.trainees().find((t) => t.name === '白石 悠').id, w = S.ui.week, row = (n) => [...document.querySelectorAll('#teamp a.otm')].find((x) => x.innerText.includes(n)), a = row('白石 悠').querySelector('.tpl').innerText, b = row('見本 太郎').querySelector('.tpl'), ps = Object.values(S.prom).filter((p) => p.tid === id && p.wk === w && p.what); return { a, what: ps.map((p) => p.what.split('\n')[0].slice(0, 8)), n: ps.length, b: b.innerText, red: b.classList.contains('red') && getComputedStyle(b).borderTopWidth === '0px', h: Math.max(...[...document.querySelectorAll('#teamp a.otm')].map((x) => x.offsetHeight)), over: [...document.querySelectorAll('#teamp a.otm *')].some((e) => e.getBoundingClientRect().right > innerWidth) }; });
@@ -3427,9 +3465,9 @@ async function orgTree(b, width) {
   // 目標なし（教育担当）
   const cn = await cell(AG(), '人数'); await pick('藤井 蓮', 'edu');
   ok('教育担当のリーダーは、人数・実績・達成率・着地見込みに入れず、獲得は内訳に参考として出すだけ', (await sg('Aグループ')) === `c0:${n2}` && (await AG().locator('.obl .e').innerText()).replace(/\s+/g, '') === `藤井蓮${n1}件参考` && cn.startsWith('3名') && (await cell(AG(), '人数')).startsWith('2名') && (await cell(nd('見本本社'), '人数')).startsWith('3名') && (await per('藤井 蓮').locator('input').count()) === 0 && (await per('藤井 蓮').innerText()).includes('教育担当') && (await cell(per('藤井 蓮'), '達成率')) === '-' && (await cell(per('藤井 蓮'), '実績')) === `${n1}件` && (await cell(AG(), '実績')) === `${n2}件` && (await cell(nd('見本本社'), '実績')) === `${n2 + n3}件` && (await cell(AG(), '着地見込み')) === `${f2}件`);
-  await per('藤井 蓮').locator('a').click(); await H.w(200); ok('教育担当も同じチーム一覧が開き、目標は「-」', (await kv()).startsWith(`目標-,現状${n1}件,目標20件,現状${n2}件`) && (await pg.locator('#teamp header').innerText()).includes('教育担当')); await H.go('#org');
-  const id0 = await pg.locator('.ideal').count(); await put('Aグループ', 'plan', String(n2)); const id1 = await ideal(); await pick('白石 悠', 'lead'); const id2 = await ideal();
-  ok('メンバーの獲得が半分を超えて達成した箱だけ、黄緑で強める。リーダーが多く獲得した達成には付けない', id0 === 0 && id1 && !id2 && (await AG().locator('.obm b').innerText()) === pc(n1, n1 + n2) && !((await st()).master.org.edu || {}).t21); await put('Aグループ', 'plan', '20');
+  await per('藤井 蓮').locator('a').click(); await H.w(200); ok('教育担当も同じチーム一覧が開き、本人の目標は「-」。チームの目標にも入れない', (await kv()).startsWith(`目標-,現状${n1}件,目標${g2 + 12}件,現状${n2}件`) && (await pg.locator('#teamp header').innerText()).includes('教育担当')); await H.go('#org');
+  const id0 = await pg.locator('.ideal').count(); await setT('見本 太郎', 0); await setT('白石 悠', n2); const id1 = await ideal(); await pick('白石 悠', 'lead'); await setT('藤井 蓮', 0); const id2 = await ideal() || parseInt(await goal(AG()), 10) > n1 + n2; await setT('藤井 蓮', g1);
+  ok('メンバーの獲得が半分を超えて達成した箱だけ、黄緑で強める。リーダーが多く獲得した達成には付けない', id0 === 0 && id1 && !id2 && (await AG().locator('.obm b').innerText()) === pc(n1, n1 + n2) && !((await st()).master.org.edu || {}).t21); await setT('白石 悠', g2); await setT('見本 太郎', 12);
   await pick('白石 悠', ''); await pick('見本 太郎', 'lead'); ok('メンバーに戻すと、面談の一覧にも戻る', (await lst()) === l0);
   // 月の切り替え
   await pg.click('#orgp [data-a="orgMo"][data-d="1"]'); await H.w(150);
@@ -3458,12 +3496,52 @@ async function orgTree(b, width) {
   await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '&role=leader&name=' + encodeURIComponent('河村') + '#org'); await H.w(600);
   const before = JSON.stringify((await st()).master.org);
   const forced = await pg.evaluate(() => { const a = document.getElementById('app'), id = Object.keys(window.MV.app.state().master.org.nodes)[0]; let n = 0; for (const [x, d] of [['orgAdd', { kind: 'hq' }], ['orgEdit', { id }], ['orgMemAdd', { id }], ['orgPer', { tid: 't04' }]]) { const e = document.createElement('button'); e.dataset.a = x; Object.assign(e.dataset, d); a.append(e); e.click(); e.remove(); n += document.querySelectorAll('.modal').length; } const i = document.createElement('input'); Object.assign(i.dataset, { org: id, f: 'plan', t: 'int' }); i.value = '99'; a.append(i); i.dispatchEvent(new Event('change', { bubbles: true })); i.remove(); return n; });
-  ok('リーダーは全体を見られるが、入力欄と編集のボタンは無く、直接呼び出しても変えられない', (await nd('見本本社').count()) === 1 && (await cell(nd('見本本社'), '計画件数')) === '40件' && (await pg.locator('#orgp input, #orgp [data-a^="orgAdd"], #orgp [data-a="orgEdit"], #orgp [data-a="orgPer"], #orgp [data-a="orgMemAdd"]').count()) === 0 && forced === 0 && JSON.stringify((await st()).master.org) === before && await H.noHScroll());
+  ok('リーダーは全体を見られるが、入力欄と編集のボタンは無く、直接呼び出しても変えられない', (await nd('見本本社').count()) === 1 && /^\d+件計画（参考）40件$/.test(await cell(nd('見本本社'), '目標')) && (await pg.locator('#orgp input, #orgp [data-a^="orgAdd"], #orgp [data-a="orgEdit"], #orgp [data-a="orgPer"], #orgp [data-a="orgMemAdd"]').count()) === 0 && forced === 0 && JSON.stringify((await st()).master.org) === before && await H.noHScroll());
   await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '#org'); await H.w(500); await pg.evaluate(() => { const n = document.createElement('button'); n.dataset.a = 'delPpl'; document.getElementById('app').append(n); n.click(); n.remove(); }); await pg.check('[data-dl="t04"]'); await pg.click('[data-dla="ok"]'); await pg.locator('.modal [data-m="ok"]').click(); await H.w(500); s = await st();
   ok('人を削除すると、組織の所属とリーダーからも外れる', !('t04' in s.master.org.mem) && Object.values(s.master.org.nodes).every((n) => n.lead !== 't04') && !s.master.org.edu.t04);
   await H.ctx.close();
 }
 const mobileW = (w) => w < 500;
+
+/* グループと課の目標：メンバーとリーダー本人の個人目標の合計。全画面で同じ数字になる */
+async function unitGoal(b, width) {
+  const H = await open(b, width, `グループの目標${width}`), { pg, ok } = H, mob = mobileW(width); await H.reset();
+  const set = (o = {}) => pg.evaluate((x) => {
+    const S = window.MV.app.state(), M = S.master, N = {}, a = (id, kind, parent, name, ord, lead, plan) => { N[id] = { id, kind, parent, name, ord, lead, m: { '2026-12': { plan } } }; };
+    a('h', 'hq', '', '見本本社', 1, '', 999); a('d1', 'dept', 'h', '見本1課', 1, '', 500); a('g1', 'group', 'd1', '見本A', 1, 't21', 300); a('g2', 'group', 'd1', '見本B', 2, 't23', 200); a('d3', 'dept', 'h', '見本3課', 2, 't26', 100);
+    M.org = { nodes: N, mem: { t21: 'g1', t22: 'g1', t04: 'g1', t23: 'g2', t25: 'g2', t24: 'd1', t26: 'd3', t15: 'd3' }, edu: x.edu || {} };
+    const G = { t21: 22, t22: 18, t04: 20, t23: 9, t25: 12, t24: 15, t26: 25, t15: 7, ...x.goal }; M.targets = Object.fromEntries(Object.entries(G).map(([t, v]) => [t + '|2026-12', v])); M.tgdef = {};
+    M.edits.t15 = { ...M.edits.t15, start: x.pre ? '2027-01-05' : '2026-12-01' }; M.edits.t26 = { ...M.edits.t26, start: x.preLead ? '2027-01-05' : '2026-12-01' }; if (x.end) M.ended[x.end] = { reason: 'quit', end: '2026-12-10' };
+    window.MV.DataSource.useLocal(M); S.ui.week = '2026-12-13'; S.ui.orgOpen = { h: 1, d1: 1, d3: 1, g1: 1, g2: 1 };
+  }, o);
+  const IDS = ['h', 'd1', 'g1', 'g2', 'd3'], n1 = (t) => { const m = /目標\s*(?:([\d,]+)件|-)/.exec(t || ''); return m ? (m[1] ? +m[1] : null) : undefined; };
+  /** 各画面に出ている目標を、箱ごとに読む */
+  const read = async () => {
+    const R = {}; await H.go('#targets'); await H.go('#org'); R.org = await pg.evaluate((l) => Object.fromEntries(l.map((i) => [i, '目標' + document.querySelector(`#orgp li[data-node="${i}"]>.ob .otg`).textContent])), IDS);
+    R.side = await pg.evaluate((l) => Object.fromEntries(l.filter((i) => document.querySelector(`.pgx[data-g="org:${i}"]`)).map((i) => [i, document.querySelector(`.pgx[data-g="org:${i}"]>.gsum`).textContent])), IDS);
+    await H.go('#board'); if (!(await pg.locator('.bds').count())) await pg.click('.bdc[data-node="d1"]'); await H.w(120);
+    R.board = await pg.evaluate((l) => Object.fromEntries(l.map((i) => [i, document.querySelector(`.tgr[data-node="${i}"] .tkv, .bdc[data-node="${i}"] .tkv`).textContent])), IDS);
+    R.team = {}; for (const [i, h] of [['g1', '#p/t21/now'], ['g2', '#p/t23/now'], ['d3', '#p/t26/now']]) { await H.go(h); R.team[i] = await pg.evaluate(() => (document.querySelector('#teamp .tgr .tkv') || {}).textContent); }
+    await H.go('#targets'); await pg.evaluate(() => { const a = document.querySelector('.ldnav a'); a.click(); }); await H.w(250);
+    R.lead = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.lcd')].map((c) => [{ t21: 'g1', t23: 'g2', t26: 'd3' }[c.dataset.lead], '目標' + (/\/ ([\d,]+件|目標なし)/.exec(c.querySelector('.ltl>div').textContent) || [])[1].replace('目標なし', '-')])));
+    return Object.fromEntries(Object.entries(R).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([i, t]) => [i, n1(t)]))]));
+  };
+  const check = async (name, want, o) => { await set(o); const R = await read(), all = Object.entries(R).flatMap(([k, v]) => Object.entries(v).map(([i, x]) => [k, i, x])), bad = all.filter(([, i, x]) => x !== want[i]); ok(`${name}（${JSON.stringify(want)}${bad.length ? `　違う所 ${JSON.stringify(bad)}` : ''}）`, !bad.length && all.length >= (mob ? 15 : 17) && Object.keys(R.lead).length >= 2); return R; };
+  await check('リーダーに目標がある：グループは部下とリーダー本人の合計、課はグループと課の直下の人の合計、本社は課の合計。5つの画面で同じ', { g1: 60, g2: 21, d1: 96, d3: 32, h: 128 });
+  await check('リーダーに目標が無い：0として数え、部下の合計になる', { g1: 38, g2: 12, d1: 65, d3: 32, h: 97 }, { goal: { t21: null, t23: null } });
+  await check('教育担当のリーダーは、目標の数字が残っていても0として数える', { g1: 60, g2: 12, d1: 87, d3: 32, h: 119 }, { edu: { t23: true } });
+  await check('稼働開始日がまだ先の人は、目標に入れない', { g1: 60, g2: 21, d1: 96, d3: 25, h: 121 }, { pre: 1 });
+  await check('リーダー本人の稼働開始日がまだ先のときも、目標に入れない', { g1: 60, g2: 21, d1: 96, d3: 7, h: 103 }, { preLead: 1 });
+  const o = { end: 't04', edu: { t23: true }, pre: 1 }; await check('管理終了の人は、目標に入れない（教育担当と稼働前の人もいる場合）', { g1: 40, g2: 12, d1: 67, d3: 25, h: 92 }, o);
+  // 不足、上振れ、達成率、着地見込みも、この目標で計算する
+  await H.go('#org'); const v = await pg.evaluate(() => { const c = (i, l) => document.querySelector(`#orgp li[data-node="${i}"]>.ob [data-l="${l}"]`).textContent, s = document.querySelector('.pgx[data-g="org:g1"]>.gsum'); return { w: parseInt(c('g1', '実績'), 10), r: c('g1', '達成率'), s: s && s.textContent }; });
+  ok(`不足、達成率も、この目標で計算する（${v.r}、${v.s}）`, v.w > 0 && v.w < 40 && v.r === (v.w / 40 * 100).toFixed(2) + '%' && (mob || v.s.includes(`不足 ${40 - v.w}件`)));
+  ok('だれかの目標を直すと、グループ、課、本社の目標がそろって変わる', await (async () => { await pg.locator('#orgp .om[data-tid="t22"] [data-l="個人目標"] input').fill('28'); await H.blur(); await H.w(200); return (await pg.evaluate(() => ['g1', 'd1', 'h'].map((i) => document.querySelector(`#orgp li[data-node="${i}"]>.ob .otg`).textContent).join())) === '50件,77件,102件'; })());
+  ok('横スクロールが出ず、禁止記号もない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)));
+  await pg.evaluate(() => { const M = window.MV.app.state().master; Object.keys(M.targets).forEach((k) => { M.targets[k] = null; }); window.MV.DataSource.useLocal(M); }); await H.go('#board'); const no = await pg.evaluate(() => document.querySelector('.tgr .tkv').textContent);
+  ok(`だれにも目標が無い箱は「-」のまま（${no}）`, no.startsWith('目標-') && no.includes('達成率-'));
+  await H.ctx.close();
+}
 
 /* チーム一覧（閲覧用）、別の月への組織の当てはめ、左の一覧の課・グループ・人、教育担当を除いた人数、氏名の一致しない人 */
 async function orgView(b, width) {
@@ -3475,9 +3553,10 @@ async function orgView(b, width) {
     [['x1', '見本 一郎'], ['x4', '見本 四郎']].forEach(([id, name]) => { M.added[id] = { id, code: '', name, dept: '見本3課', label: '', join: '', start: '', main: '', subId: '' }; });
     M.org = { nodes: N, mem: { [T('藤井')]: 'g1', [T('白石')]: 'g1', x1: 'g1', [T('中野')]: 'g2', [T('森')]: 'g3', [T('岡')]: 'g3', x4: 'd3' }, edu: { [T('森')]: true } }; N.g1.lead = T('藤井'); N.g3.lead = T('森'); N.d3.lead = 'x4'; M.mvMiss = { x1: { why: 'none' } }; M.mvQueue = []; D.useLocal(M); window.MV.app.state().ui.week = '2026-12-13';
   });
+  const goalOf = (l) => pg.evaluate((n) => n.reduce((a, x) => { const D = window.MV.DataSource; return a + Math.round(D.target(D.trainees().find((t) => t.name.startsWith(x)).id, '2026-12') || 0); }, 0), l);
   await setup(); await H.go('#targets'); await pg.click('.bdnav a'); await H.w(200);
   ok('左の「チーム一覧」から開ける。本社のまとめの下に課の箱が並び、入力欄は無い', (await H.nav()) === 'board' && (await pg.locator('#boardp .bdc').evaluateAll((e) => e.map((x) => x.dataset.node).join())) === 'd1,d2,d3' && (await pg.locator('#boardp .tgr').count()) === 1 && (await pg.locator('#boardp input, #boardp textarea').count()) === 0);
-  ok('組織が未設定の12月は、1月の計画を当てはめて「1月の組織で表示中」と小さく出す。実績は12月のもの', (await pg.locator('.omo b').innerText()) === '2026年12月' && (await pg.locator('.ofn').innerText()) === '1月の組織で表示中' && (await tx('#boardp .tgr .tkv')).startsWith('計画60件実績') && !(await tx('#boardp .tgr .tkv')).includes('実績-'));
+  ok('組織が未設定の12月は、1月の計画を当てはめて「1月の組織で表示中」と小さく出す。実績と目標は12月のもの', (await pg.locator('.omo b').innerText()) === '2026年12月' && (await pg.locator('.ofn').innerText()) === '1月の組織で表示中' && (await tx('#boardp .tgr .tkv')).startsWith(`目標${await goalOf(['藤井', '白石', '中野', '岡'])}件実績`) && !(await tx('#boardp .tgr .tkv')).includes('実績-'));
   ok('人数は教育担当を除き、除いた人数を添える', (await tx('#boardp .tgr h2')) === '見本本社6名（教育担当1名を除く）' && (await tx('.bdc[data-node="d2"] .bdh')) === '見本2課1名（教育担当1名を除く）' && (await tx('.bdc[data-node="d1"] .bdh')) === '見本1課4名');
   await pg.click('.bdc[data-id="d1"]'); await H.w(100); const op = await pg.locator('.bds .bdc').evaluateAll((e) => e.map((x) => x.dataset.node).join());
   ok('課を押すとグループの箱が、その課のすぐ下に開く。横スクロールと禁止記号はない', op === 'g1,g2' && await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && await pg.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); return r('.bds').top >= r('.bdc[data-id="d1"]').bottom && [...document.querySelectorAll('.bdc')].every((e) => e.scrollWidth <= e.clientWidth + 1); }));
@@ -3495,17 +3574,17 @@ async function orgView(b, width) {
     const side = await pg.evaluate(() => { const kids = (e) => [...e.querySelector(':scope > .gb').children].map((x) => (x.matches('.pgx') ? x.dataset.g : x.matches('.ldp') ? 'L' : 'm')).join(), B = (g) => document.querySelector(`.pgx[data-g="${g}"]`), n = (g) => B(g).querySelector(':scope > .gh .gc').textContent; return { top: [...document.querySelectorAll('.plist > .pgx')].map((x) => x.dataset.g).slice(0, 3).join(), d1: kids(B('org:d1')), g1: kids(B('org:g1')), d3: kids(B('org:d3')), n: ['org:d1', 'org:g1', 'org:d2', 'org:d3'].map(n).join(), dup: ['t21', 'x1', 'x4'].map((i) => document.querySelectorAll(`.plist [data-tid="${i}"]`).length).join(), lead: !!document.querySelector('.pgx[data-g="lead"]'), old: [...document.querySelectorAll('.plist > .pgx')].map((x) => x.dataset.g).includes('dept:見本3課'), rk: document.querySelectorAll('.pgx[data-g="org:g1"] .rk').length, tag: document.querySelector('.pgx[data-g="org:g1"] .ldp .ldr').textContent, over: [...document.querySelectorAll('.plist .pp, .plist .ldp')].some((e) => e.scrollWidth > e.clientWidth + 1) }; });
     ok('左の一覧は課、グループ、人の順。リーダーは先頭に赤いタグ、新人は「新人」のタグ。「リーダー」の箱と、組織と同じ名前の空の箱は無い', side.top === 'org:d1,org:d2,org:d3' && side.d1 === 'org:g1,org:g2' && side.g1 === 'L,m,m' && side.d3 === 'L' && side.dup === '1,1,1' && !side.lead && !side.old && side.rk === 1 && side.tag === 'リーダー' && !side.over);
     ok('左の人数は、課の直下のリーダーも数え、教育担当は除く', side.n === '4名,3名,1名,1名' && (await tx('.pgx[data-g="org:d2"] > .gsum')).includes('教育担当1名を除く'));
-    // 課とグループの箱：目標、現状、差。数字はチーム一覧の計画と実績と同じ
+    // 課とグループの箱：目標、現状、差。数字はチーム一覧の目標と実績と同じ
     const gsum = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.pgx[data-g^="org:"]')].map((x) => { const g = x.querySelector(':scope > .gsum'), p = g && g.querySelector('p'); if (!p) return [x.dataset.g.slice(4), null]; const R = p.getBoundingClientRect(), ss = [...p.children].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); }); return [x.dataset.g.slice(4), { t: [...p.children].map((e) => e.textContent).join('｜'), n: [...g.querySelectorAll('small')].map((e) => e.textContent).join(), c: getComputedStyle(p.children[2]).color, fit: ss.every((r, i) => r.left >= R.left - 0.5 && r.right <= R.right + 0.5 && r.height < 24 && (!i || r.left >= ss[i - 1].right)) && x.scrollWidth <= x.clientWidth + 1 }]; })));
     const G = await gsum();
     ok(`グループの箱にも、課と同じ形で目標、現状、差が出る（${Object.entries(G).map(([k, v]) => k + ' ' + (v && v.t)).join('、')}）`, Object.values(G).every((v) => v && v.fit && /^目標 (\d+件|-)｜現状 (\d+件|-)｜(不足 \d+件|上振れ \d+件|目標どおり|差 未算出)$/.test(v.t)));
-    const pl0 = await pg.evaluate(() => { const o = window.MV.app.state().master.org; window.__og = JSON.stringify(o); const a = o.nodes.g1, b = o.nodes.g2, set = (n, plan) => { n.m['2026-12'] = Object.assign({}, n.m['2026-12'], { plan }); }; set(a, 188); set(b, 1); return a.lead; });
+    const pl0 = await pg.evaluate(() => { const o = window.MV.app.state().master.org; window.__og = JSON.stringify(o); const M = window.MV.app.state().master; window.__tg = JSON.stringify(M.targets); const on = (g) => Object.keys(o.mem).filter((t) => o.mem[t] === g), set = (g, v) => on(g).forEach((t, i) => { M.targets[t + '|2026-12'] = i ? 0 : v; }); set('g1', 188); set('g2', 1); return o.nodes.g1.lead; });
     await H.go('#board'); await H.go('#org'); const G2 = await gsum(), num1 = (t, k) => +(new RegExp(k + ' (\\d+)件').exec(t) || [])[1]; await pg.evaluate(() => { document.documentElement.style.setProperty('--sw', '232px'); }); await H.w(150); const G3 = await gsum(); await pg.evaluate(() => { document.documentElement.style.removeProperty('--sw'); });
     ok(`不足は赤、上振れは緑で、差は目標と現状の引き算と同じ。幅232pxでも切れない（${G2.g1.t}、${G2.g2.t}）`, !!pl0 && num1(G2.g1.t, '目標') === 188 && num1(G2.g1.t, '不足') === 188 - (num1(G2.g1.t, '現状') || 0) && G2.g1.c === 'rgb(185, 28, 28)' && num1(G2.g2.t, '上振れ') === num1(G2.g2.t, '現状') - 1 && G2.g2.c !== G2.g1.c && [G2, G3].every((g) => Object.values(g).every((v) => v.fit)));
     ok('グループの箱も、教育担当がいれば課と同じ注記を出し、人数から除く', G.g3.n === '教育担当1名を除く' && G.d2.n === G.g3.n && G.g1.n === '' && G.d1.n === '' && (await tx('.pgx[data-g="org:g3"] > .gh .gc')) === '1名');
-    await pg.evaluate(() => { const M = window.MV.app.state().master; M.org = JSON.parse(window.__og); window.MV.DataSource.useLocal(M); }); await H.go('#board'); await H.w(200);
+    await pg.evaluate(() => { const M = window.MV.app.state().master; M.org = JSON.parse(window.__og); M.targets = JSON.parse(window.__tg); window.MV.DataSource.useLocal(M); }); await H.go('#board'); await H.w(200);
     const card = {}; for (const [d, gs] of [['d1', ['g1', 'g2']], ['d2', ['g3']]]) { if ((await pg.locator(`.bdc[data-node="${d}"]`).getAttribute('aria-expanded')) !== 'true') await pg.click(`.bdc[data-node="${d}"] .bdh b`); await H.w(200); for (const k of [d, ...gs]) card[k] = await pg.locator(`.bdc[data-node="${k}"] .tkv b`).evaluateAll((e) => e.slice(0, 2).map((x) => x.textContent).join()); }
-    ok(`左の箱の目標と現状は、チーム一覧の計画と実績に一致する（${JSON.stringify(card)}）`, Object.entries(card).every(([k, v]) => /件/.test(v) && G[k].t.startsWith(`目標 ${v.split(',')[0]}｜現状 ${v.split(',')[1]}｜`)));
+    ok(`左の箱の目標と現状は、チーム一覧の目標と実績に一致する（${JSON.stringify(card)}）`, Object.entries(card).every(([k, v]) => /件/.test(v) && G[k].t.startsWith(`目標 ${v.split(',')[0]}｜現状 ${v.split(',')[1]}｜`)));
     await H.go('#org');
     const boxes = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.pgx[data-g^="org:"]')].map((x) => [x.dataset.g.slice(4), [x.querySelector(':scope > .gb').offsetHeight > 0, x.querySelectorAll(':scope > .gh [data-a="gTog"]').length, x.offsetHeight > 0]])));
     const shut = await boxes(); ok(`課の箱は開閉のボタンが無く、いつも開いている。グループの箱は閉じて始まり、すべて並んで見える（${JSON.stringify(shut)}）`, Object.entries(shut).every(([k, v]) => v[2] && (k[0] === 'd' ? v[0] && v[1] === 0 : !v[0] && v[1] === 1)) && await pg.locator('.pgx[data-g="org:d3"] > .gb > .ldp').isVisible());
@@ -4167,18 +4246,18 @@ async function leadAna(b, width) {
   let c = await LDROW(pg); const [a, e] = c;
   ok(`部下のいるリーダーだけを、課・グループの順に1枚ずつ（${c.map((x) => x.id)}）`, c.map((x) => x.id).join() === 't21,t23' && (await pg.locator('.lnt').innerText()).includes('中野 葵さんは、部下がいないため一覧に出していません'));
   ok(`状態ラベルは部下の生産性の前月からの動き（${c.map((x) => x.st)}）`, a.st === '部下が伸び悩んでいる' && e.st === '部下が伸びている');
-  ok(`部下の実績と目標、本人の実績と生産性、週報とアクションプラン（${a.tl}）`, /^部下の12月実績 29 \/ 53件 達成率 54\.72%$/.test(a.tl[0]) && /^リーダー本人の12月 14 \/ 22件 達成率 63\.64% ?生産性 1\.17$/.test(a.tl[1]) && /^10月〜12月の記録 週報 ?0週 アクションプラン 0件$/.test(a.tl[2]));
+  ok(`グループの実績と目標（部下とリーダー本人の合計）、本人の実績と生産性、週報とアクションプラン（${a.tl}）`, /^グループの12月実績 43 \/ 75件 達成率 57\.33% ?うち部下 29件$/.test(a.tl[0]) && /^リーダー本人の12月 14 \/ 22件 達成率 63\.64% ?生産性 1\.17$/.test(a.tl[1]) && /^10月〜12月の記録 週報 ?0週 アクションプラン 0件$/.test(a.tl[2]));
   ok(`教育担当は「目標なし（教育担当）」（${e.tl[1]}）`, e.tl[1].includes('6件') && e.tl[1].includes('目標なし（教育担当）') && !e.tl[1].includes('達成率'));
   ok(`部下ごとに、実績と目標、月ごとの生産性、前月からの動き（${a.ms[0]}）`, a.ms.length === 3 && a.ms[0].includes('7 / 20件') && a.ms[0].includes('0.90 10月 0.90 11月 0.58 12月') && a.ms[0].includes('低下 0.90から0.58') && a.ms[1].includes('上昇 0.70から1.08'));
   ok(`稼働前の人は灰色で「1/5から稼働」。人数、実績、目標に入れない（${e.ms}）`, e.ms.length === 2 && /小田 湊 1\/5から稼働/.test(e.ms[1]) && e.t.includes('部下1名（ほか稼働前1名）') && e.tl[0].includes('11 / 12件') && await pg.locator('.lms li.pre').count() === 1);
   const sum = await pg.locator('.lsum').innerText();
-  ok('全体のまとめは、数字から言えることを3行か4行', sum.includes('全体のまとめ（10月〜12月）') && (await pg.locator('.lsum li').count()) === 4 && sum.includes('比べられる4名のうち2名です（低下 2名、横ばい 0名）') && sum.includes('藤井 蓮 29/53件、森 千夏 11/12件'));
+  ok('全体のまとめは、数字から言えることを3行か4行', sum.includes('全体のまとめ（10月〜12月）') && (await pg.locator('.lsum li').count()) === 4 && sum.includes('比べられる4名のうち2名です（低下 2名、横ばい 0名）') && sum.includes('藤井 蓮 43/75件、森 千夏 11/12件'));
   ok('週報が3週未満の間は、AI所見を出さない', c.every((x) => x.t.includes('週報が3週たまるとAI所見が出ます（いま0週）')) && !sum.includes('NaN') && await H.noHScroll());
   const scan = async (n) => { const r = await pg.evaluate(BADSCAN); ok(`${n}に、禁止の記号や所要時間の言葉がない（${JSON.stringify(r)}）`, !r.plus && !r.sym && !r.emoji && !r.time); };
   await scan('一覧');
   // 月の切り替え
   await H.click('.lsw button', '11月'); c = await LDROW(pg);
-  ok(`11月に切り替えると、11月の実績と10月からの動きになる（${c.map((x) => x.st)}）`, c[0].tl[0].startsWith('部下の11月実績') && c[0].tl[2].startsWith('11月の記録') && c[0].ms[2].includes('上昇 0.60から0.80') && (await pg.locator('.lsum h2').innerText()) === '全体のまとめ（11月）');
+  ok(`11月に切り替えると、11月の実績と10月からの動きになる（${c.map((x) => x.st)}）`, c[0].tl[0].startsWith('グループの11月実績') && c[0].tl[2].startsWith('11月の記録') && c[0].ms[2].includes('上昇 0.60から0.80') && (await pg.locator('.lsum h2').innerText()) === '全体のまとめ（11月）');
   await H.click('.lsw button', '10月〜12月');
   // 詳細
   await H.click('.lcd[data-lead="t21"]'); await H.w(300);
@@ -4541,6 +4620,8 @@ async function noAdmin(b, width) {
   await sundayShared(b);
   await oneGreen(b);
   await boxLabel(b, 1440);
+  await labelShared(b);
+  await Promise.all([1440, 1280, 390].map((w) => unitGoal(b, w)));
   await teamTotals(b, 1440);
   await sideUi(b, 1440);
   await t22(b, 1440);

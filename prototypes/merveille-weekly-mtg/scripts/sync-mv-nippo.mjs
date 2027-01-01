@@ -521,6 +521,12 @@ export function applyDetail(state, tid, detail, now) {
   return { saved, data };
 }
 
+/* ---------- 毎朝の集計が、その日に済んでいるか ---------- */
+/** その日の分とみなす最初の時刻（日本時間）。これより前の集計は、前の日の入力が残っていることがあるので数えない */
+export const DAY_FROM = 4;
+/** 全員分を取得できた日（日本時間の日付）が今日か。1人でも取得できなかった日は印を付けないので、次の回がやり直す */
+export const doneToday = (state, now) => state?.master?.mvSync?.doneOn === jstDate(now);
+
 /* ---------- 月締め（予定稼働日数を、前月の実働にそろえる） ---------- */
 const CLOSE_DAYS = 3; // 締めるのは翌月の1日から3日まで。取得できなかった人は次の朝に補う
 /** 今日が月初なら、締める月（前月）を返す。それ以外の日は空 */
@@ -708,6 +714,13 @@ export function shapeOf(o) {
 
 export async function run(o) {
   const { env, now = new Date(), fetchImpl = fetch, wait = sleep, log = console.log } = o;
+  if (env.ONCE_A_DAY === '1' && env.QUEUE_ONLY !== '1' && env.INSPECT !== '1') {
+    // 毎朝の集計：その日の分がそろっていれば、MV日報には接続せずに終わる
+    const db = await openStore(o.store, env, fetchImpl, now);
+    if (!db) throw new SyncError('config', 'ONCE_A_DAY には、共有データを読み書きする環境変数が必要です');
+    if (doneToday((await db.read()).state, now)) { log('今日の分は保存済みです（MV日報には接続していません）'); return { code: EXIT.ok, wrote: false, results: [], skipped: [], failed: 0 }; }
+    return sync({ ...o, store: db });
+  }
   if (env.QUEUE_ONLY !== '1' || env.INSPECT === '1') return sync(o);
   // 即時取得：依頼が無ければ、MV日報には接続せずに終わる
   const db = await openStore(o.store, env, fetchImpl, now);
@@ -843,7 +856,11 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (quiet) log(`取得成功：${results.length}名／取得失敗：${failed}名`);
   const done = (wrote) => ({ code: failed ? EXIT.partial : EXIT.ok, wrote, results, skipped, failed });
   if (!doc) return done(false);
-  if (dry && !queue) (await import('./count-check.mjs')).checkCounts(doc.state, results, past.length ? past : period.months, monthOfWeek).forEach((l) => log(l));
+  if (dry && !queue) {
+    const C = await import('./count-check.mjs');
+    const day = jstDate(now), mo = day.slice(0, 7), last = new Date(Date.parse(`${mo}-01T00:00:00Z`) - 864e5).toISOString().slice(0, 7);
+    C.checkCounts(doc.state, results, past.length ? past : period.months, monthOfWeek).concat(C.oldLabels(doc.state), C.boxGoals(doc.state, mo, day), C.boxGoals(doc.state, last, day)).forEach((l) => log(l));
+  }
 
   for (let i = 0; i < 4; i++) {
     if (i) { await wait(1000 * i); doc = await db.read(); }
@@ -888,7 +905,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     // 取り込めた人・MV日報に見つからない人・登録から外れた人の依頼を消す（見つからない人は毎朝の集計で探す）
     const miss = markMiss(state, matched, skipped);
     if (queue) settleQueue(state, queue, missed);
-    else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now) };
+    else if (n) state.master.mvSync = { ...state.master.mvSync, allAt: jstStamp(now), ...(!failed && today === real && Number(jstStamp(now).slice(11, 13)) >= DAY_FROM ? { doneOn: real } : {}) };
     if ((!n && !queue && !miss) || dry) { lines.forEach((l) => log(l)); log(n ? `${n}名に更新があります（書き込みなし）` : '変わった数値がないため、書き込みません'); return done(false); }
     if (await db.write(state, doc.version)) { lines.forEach((l) => log(l)); log(!queue && !n ? '氏名の照合結果を保存しました' : queue && !n ? '変わった数値はありません。依頼を片付けました' : nd ? `${nd}名の数値を保存しました` : '取得時刻を保存しました'); return done(true); }
     log('ほかの人の保存と重なったため、読み直します');

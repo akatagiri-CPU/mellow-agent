@@ -1,9 +1,16 @@
-name: MV日報 自動集計（毎朝05:23・06:17 JST）
+name: MV日報 自動集計（毎朝）
 
+# GitHub の定時実行は5時間前後遅れて届くので、前の晩18:13から朝09:13（日本時間）まで30分おきに起動をかける。
+# 早く着いた回は朝05:00まで待ち、その日の分が保存済みなら MV日報に接続せずに終わる（scripts/morning.mjs、ONCE_A_DAY）
 on:
   schedule:
-    - cron: '23 20 * * *'
-    - cron: '17 21 * * *'
+    - cron: '13,43 9-23 * * *'
+    - cron: '13 0 * * *'
+  # 定時実行が届かない日の備え：人を追加したときの取得（1日に数回動いている）が終わったあとにも起動する
+  workflow_run:
+    workflows: ['MV日報 即時取得（人を追加したとき）']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,13 +32,37 @@ permissions:
   contents: read
   id-token: write
 
-concurrency:
-  group: mv-nippo-sync
-  cancel-in-progress: false
-
 jobs:
-  sync:
+  # 朝05:00まで待つ。待っている間も、手動の実行はすぐに動く（集計とは別の組にする）
+  wait:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 358
+    permissions:
+      contents: read
+    concurrency:
+      group: mv-nippo-wait
+      cancel-in-progress: false
+    steps:
+      - name: コードを取得
+        uses: actions/checkout@v5
+        with:
+          sparse-checkout: prototypes/merveille-weekly-mtg/scripts
+
+      - name: 朝05:00まで待つ（過ぎていれば待たない）
+        run: |
+          s=$(node prototypes/merveille-weekly-mtg/scripts/morning.mjs)
+          echo "待つ時間：$((s / 60))分"
+          sleep "$s"
+
+  sync:
+    needs: wait
+    if: ${{ !cancelled() && (needs.wait.result == 'success' || needs.wait.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    # 同時に2つ動かさない
+    concurrency:
+      group: mv-nippo-sync
+      cancel-in-progress: false
     timeout-minutes: 10
     steps:
       - name: コードを取得
@@ -76,6 +107,8 @@ jobs:
           MV_NIPPO_NAME_MAP: ${{ runner.temp }}/mv-name-map.json
           MV_NIPPO_STATE_FILE: ${{ runner.temp }}/mv-auth-notice.json
           MV_NIPPO_QUIET_LOGS: '1'
+          # 手動の実行は、その日の分が済んでいても必ず集計する
+          ONCE_A_DAY: ${{ github.event_name != 'workflow_dispatch' && '1' || '0' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           BACKFILL_MONTHS: ${{ inputs.backfill_months || '0' }}
           BACKFILL_FROM: ${{ inputs.backfill_from != 'しない' && inputs.backfill_from || '' }}

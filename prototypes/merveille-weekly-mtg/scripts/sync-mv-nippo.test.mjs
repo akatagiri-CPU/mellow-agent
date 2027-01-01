@@ -814,3 +814,58 @@ test('契約件数の照合：日別・見出し・週グラフ・月間累計�
   assert.ok(b.includes('1番 12月：日別5／見出し6／月間累計6／MV日報の最新6／日付不明1　不一致') && c.some((l) => l.endsWith('不一致')));
   assert.ok(![...a, ...b, ...c].some((l) => l.includes('見本')));
 });
+
+/* ---------- 毎朝の自動集計：何度動いても、その日に1回だけ ---------- */
+const ONCE = { ...env, ONCE_A_DAY: '1', MV_NIPPO_QUIET_LOGS: '1' }, jst = (s) => new Date(`${s}:00+09:00`);
+const once = async (db, when, o = {}) => { const a = o.api || mockApi(), r = await go({ store: db, env: { ...ONCE, ...o.env }, fetchImpl: a.f, now: jst(when) }); return { ...r, calls: a.calls.length }; };
+test('毎朝の集計：同じ日に2回動いても二重に更新せず、2回目は MV日報に接続しない', async () => {
+  const db = mockStore(), a = await once(db, '2026-12-17T05:00'); assert.ok(a.wrote && a.calls > 0); assert.equal(db.doc.master.mvSync.doneOn, '2026-12-17');
+  const was = JSON.stringify(db.doc);
+  for (const t of ['05:01', '06:31', '10:43', '23:05']) { const b = await once(db, `2026-12-17T${t}`); assert.deepEqual([b.code, b.wrote, b.calls, db.writes], [EXIT.ok, false, 0, 1]); assert.ok(b.lines.some((l) => l.includes('保存済み'))); }
+  assert.equal(JSON.stringify(db.doc), was);
+  const c = await once(db, '2026-12-18T05:00'); assert.ok(c.wrote && c.calls > 0); assert.equal(db.doc.master.mvSync.doneOn, '2026-12-18');
+});
+test('毎朝の集計：1人でも取得できなかった日と、接続できなかった日は済みにせず、次の回がやり直す', async () => {
+  const db = mockStore(), bad = mockApi((u) => (u.searchParams.get('personId') === 'p2' ? reply({}, 500) : null));
+  const a = await once(db, '2026-12-17T05:00', { api: bad }); assert.equal(a.code, EXIT.partial); assert.ok(!db.doc.master.mvSync.doneOn);
+  await assert.rejects(once(db, '2026-12-17T05:30', { api: mockApi(() => reply({}, 500)) }), kind('network')); assert.ok(!db.doc.master.mvSync.doneOn);
+  const c = await once(db, '2026-12-17T06:00'); assert.equal(c.code, EXIT.ok); assert.equal(db.doc.master.mvSync.doneOn, '2026-12-17');
+});
+test('毎朝の集計：朝04:00より前、日付を指定したやり直し、即時取得、DRY_RUN では済みにしない。手動の実行は済んだあとでも動く', async () => {
+  const db = mockStore(); await go({ store: db, now: jst('2026-12-17T03:59') }); assert.ok(db.writes === 1 && !db.doc.master.mvSync.doneOn);
+  await go({ store: db, now: jst('2026-12-17T07:00'), env: { ...env, TARGET_DATE: '2026-12-16' } }); assert.ok(!db.doc.master.mvSync.doneOn);
+  const q = mockStore(); q.doc.master.mvQueue = [{ tid: 'a1', at: 'x' }]; await go({ store: q, now: jst('2026-12-17T07:00'), env: { ...env, QUEUE_ONLY: '1' } }); assert.ok(!q.doc.master.mvSync.doneOn);
+  const d = mockStore(); await once(d, '2026-12-17T07:00', { env: { DRY_RUN: '1' } }); assert.equal(d.writes, 0);
+  await go({ store: db, now: jst('2026-12-17T06:25') }); assert.equal(db.doc.master.mvSync.doneOn, '2026-12-17'); // 手動の実行で済んだ日は、あとから届いた定時の回が何もしない
+  assert.equal((await once(db, '2026-12-17T10:43')).calls, 0);
+  const a = mockApi(); await go({ store: db, now: jst('2026-12-17T11:00'), fetchImpl: a.f }); assert.ok(a.calls.length > 0);
+  await assert.rejects(go({ env: ONCE }), kind('config'));
+});
+test('毎朝の集計：早く着いた回は05:00まで待ち、05:00から23:10までに着いた回は待たない', async () => {
+  const { waitSeconds: w, MAX_WAIT } = await import('./morning.mjs'), at = (t) => w(jst(`2026-12-17T${t}`)) / 60;
+  assert.deepEqual(['23:09', '23:10', '00:28', '03:25', '04:59', '05:00', '06:29', '10:43', '18:13'].map(at), [0, 350, 272, 95, 1, 0, 0, 0, 0]); assert.ok(MAX_WAIT < 358);
+  // 12/24夜から1/1朝までに、実際に定時実行が届いた時刻（UTC）。どの朝も07:00までに集計が始まる
+  const real = ['12-24T16:39', '12-24T21:29', '12-25T01:36', '12-25T15:37', '12-25T20:50', '12-26T18:25', '12-26T22:13', '12-27T14:47', '12-27T19:12', '12-28T10:06', '12-28T20:46', '12-29T18:46', '12-29T23:56', '12-30T19:41', '12-31T15:28', '12-31T21:29'];
+  const start = real.map((s) => { const d = new Date(`2026-${s}:00Z`); return new Date(d.getTime() + w(d) * 1000 + 9 * 36e5).toISOString().slice(0, 16); });
+  for (const d of ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']) assert.ok(start.some((s) => s >= `${d}T05:00` && s < `${d}T07:00`), d);
+});
+test('毎朝の集計：ワークフローは毎時0分と30分を避けて30分おきに起動し、同時に2つ動かさず、待つ間も手動の実行を止めない', async () => {
+  const y = await readFile(new URL('../../../.github/workflows/mv-nippo-sync.yml', import.meta.url), 'utf8'), q = await readFile(new URL('../../../.github/workflows/mv-nippo-queue.yml', import.meta.url), 'utf8');
+  const slots = [...y.matchAll(/- cron: '([\d,]+) ([\d-]+) \* \* \*'/g)].flatMap(([, m, h]) => { const [a, b = a] = h.split('-').map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i).flatMap((x) => m.split(',').map((z) => x * 60 + Number(z))); }).sort((a, b) => a - b);
+  assert.equal(slots.length, 31); assert.ok(slots.every((s) => s % 30)); assert.deepEqual([slots[0], slots.at(-1)], [13, 23 * 60 + 43]);
+  assert.ok(y.includes(`workflows: ['${q.match(/^name: (.+)$/m)[1]}']`));
+  assert.match(y, /\n  sync:\n[\s\S]*concurrency:\n\s+group: mv-nippo-sync\n\s+cancel-in-progress: false/); assert.match(y, /\n  wait:\n\s+if: github\.event_name != 'workflow_dispatch'[\s\S]*group: mv-nippo-wait/); assert.ok(!/^concurrency:/m.test(y));
+  assert.ok(y.includes("ONCE_A_DAY: ${{ github.event_name != 'workflow_dispatch' && '1' || '0' }}"));
+});
+test('以前の区分ラベルの人数：ラベルごとに数え、削除した人は除き、氏名は出さない', async () => {
+  const { oldLabels } = await import('./count-check.mjs'), s = state(); Object.assign(s.master.added, { a1: { name: '見本 太郎', label: 'インハウス' }, a2: { name: '見本 花子', label: '協力店' }, a3: { name: '見本 三郎', label: '協力会社' }, a4: { name: '見本 四郎', label: 'アウト（代理店）' }, a5: { name: '見本 五郎', label: '協力店' } });
+  s.master.edits = { a4: { label: '協力店' } }; s.master.deleted = { a5: {} }; s.master.ended = { a2: { end: '2026-12-01' } };
+  assert.equal(oldLabels(s), '以前の区分ラベルの人数：インハウス1名／協力店2名（うち管理終了1名）／協力会社1名（ほかの人：インハウス（自社）0名／インハウス（代理店）0名／アウト（代理店）0名／未設定0名／ほか0名）。以前の3つのうち選択肢に残る数0、箱の名前からの写しまだ、箱の名前に以前の言葉がある未設定の人0名');
+});
+test('課とグループの目標：個人目標の合計を、番号だけの名前に限って出す。教育担当、稼働前、管理終了は足さない', async () => {
+  const { boxGoals } = await import('./count-check.mjs'), s = state(), N = (id, kind, parent, name, ord, lead) => ({ id, kind, parent, name, ord, lead, m: { '2027-01': { plan: 99 } } });
+  s.master.added = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((k) => [k, { id: k, name: `見本 ${k}`, start: k === 'd' ? '2027-01-05' : '2026-12-01' }])); s.master.edits = {}; s.master.deleted = {}; s.master.ended = { e: { end: '2026-12-31' } }; s.master.tgdef = {};
+  s.master.targets = { 'a|2027-01': 20, 'b|2027-01': 15, 'c|2027-01': 9, 'd|2027-01': 7, 'e|2027-01': 5, 'f|2027-01': 10 };
+  s.master.org = { nodes: { h: N('h', 'hq', '', '見本本社', 1), x: N('x', 'dept', 'h', '1課', 1), g: N('g', 'group', 'x', '1-1', 1, 'a'), y: N('y', 'dept', 'h', '見本太郎の課', 2, 'c') }, mem: { a: 'g', b: 'g', d: 'g', e: 'g', f: 'x', c: 'y' }, edu: { c: true } };
+  assert.deepEqual(boxGoals(s, '2027-01', '2027-01-01').slice(1), ['　組織にいる稼働中の人3名のうち、この月の目標がある人3名', '本社：目標45件（以前の計画99件）', '　1課：目標45件（以前の計画99件）', '　　1-1：目標35件（以前の計画99件）', '　課：目標なし（以前の計画99件）']);
+});
