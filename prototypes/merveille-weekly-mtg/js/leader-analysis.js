@@ -122,7 +122,8 @@
       const ws = weeks(R.ms[0], R.mo), all = weeks(R.all[0], R.mo), wrote = (l) => l.filter((w) => on.some((p) => x.filled(p.t.id, w)));
       const plans = ws.flatMap((w) => on.flatMap((p) => x.plans(p.t.id, w).map((q) => ({ w, p, q })))), done = plans.filter((r) => r.q.judge === '○').length, miss = plans.filter((r) => r.q.judge === '×').length;
       const wins = sum(on.map((p) => p.o.wins)), plan = sum(on.map((p) => p.tg));
-      return { n, id: n.lead, name: me.t.name, path: x.path(n), me, edu, on, pre, wins, plan, noPlan: on.filter((p) => !num(p.tg)).length, st: judge(on.map((p) => p.mv)), ws, wrote: wrote(ws), gate: wrote(all).length, plans, done, miss };
+      const g = x.box(n, R.mo); // グループ（課）の目標と実績は、左の一覧やチーム一覧と同じ合計を使う
+      return { gp: g.plan, gw: g.wins, unit: n.kind === 'dept' ? '課' : 'グループ', n, id: n.lead, name: me.t.name, path: x.path(n), me, edu, on, pre, wins, plan, noPlan: on.filter((p) => !num(p.tg)).length, st: judge(on.map((p) => p.mv)), ws, wrote: wrote(ws), gate: wrote(all).length, plans, done, miss };
     }
     const teams = (R) => x.leads().map((n) => team(n, R));
 
@@ -137,7 +138,7 @@
     const wins = (a, b) => `${num(a) ? Math.round(a) : '-'}<small> / ${num(b) ? cnt(b) : '目標なし'}</small>`;
     function tiles(T, R, big) {
       const mo = mLabel(R.mo), box = (l, v, s) => `<div><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
-      const mem = box(`部下の${mo}実績`, T.on.length ? wins(T.wins, T.plan) : '-', T.on.length ? `達成率 ${rate(T.wins, T.plan)}${T.noPlan ? `（目標未入力${T.noPlan}名）` : ''}` : '稼働中の部下なし');
+      const mem = box(`${T.unit}の${mo}実績`, wins(T.gw, T.gp), T.on.length ? `達成率 ${rate(T.gw, T.gp)}　<span>うち部下 ${cnt(T.wins)}</span>${T.noPlan ? `（目標未入力${T.noPlan}名）` : ''}` : '稼働中の部下なし');
       const me = box(`リーダー本人の${mo}`, T.edu ? cnt(T.me.o.wins) : wins(T.me.o.wins, T.me.tg), `${T.edu ? '目標なし（教育担当）' : `達成率 ${rate(T.me.o.wins, T.me.tg)}`}　<span>生産性 ${p2(T.me.o.prod)}</span>`);
       const w = `${T.wrote.length}週`, pl = `${T.plans.length}件`, ox = `○ ${T.done}件　× ${T.miss}件${T.plans.length - T.done - T.miss ? `　未判定 ${T.plans.length - T.done - T.miss}件` : ''}`;
       return `<div class="ltl${big ? ' big' : ''}">${mem}${me}${big ? box('週報の記入', w, `${R.span}　部下${T.on.length}名のだれかが記入した週`) + box('アクションプラン', pl, ox) : box(`${R.span}の記録`, `<em>週報</em>${w}`, `アクションプラン ${pl}`)}</div>`;
@@ -154,8 +155,8 @@
       const mo = mLabel(R.mo), ps = L.flatMap((T) => T.on), cmp = ps.filter((p) => p.mv), n = (k) => cmp.filter((p) => p.mv === k).length, out = [];
       out.push(cmp.length ? `${mo}に生産性が前月より上がった部下は、比べられる${cmp.length}名のうち${n('up')}名です（低下 ${n('down')}名、横ばい ${n('flat')}名）` : `${mo}と前月の両方に数字がある部下がいないため、生産性の動きは比べられません`);
       if (R.ms.length > 2) { const a = ps.map((p) => move(p.by[R.ms[0]].prod, p.o.prod)).filter(Boolean); if (a.length) out.push(`${mLabel(R.ms[0])}と${mo}を比べると、${a.length}名のうち${a.filter((v) => v === 'up').length}名の生産性が上がり、${a.filter((v) => v === 'down').length}名が下がっています`); }
-      const has = L.filter((T) => T.plan > 0 && num(T.wins)), ng = has.filter((T) => T.wins < T.plan), live = R.mo === x.today().slice(0, 7);
-      if (has.length) out.push(ng.length ? `部下の合計が${mo}の目標に${live ? 'まだ' : ''}届いていないチームは、${has.length}チームのうち${ng.length}チームです（${ng.map((T) => `${esc(T.name)} ${Math.round(T.wins)}/${cnt(T.plan)}`).join('、')}）` : `目標のある${has.length}チームすべてで、部下の合計が${mo}の目標に届いています`);
+      const has = L.filter((T) => T.gp > 0 && num(T.gw)), ng = has.filter((T) => T.gw < T.gp), live = R.mo === x.today().slice(0, 7);
+      if (has.length) out.push(ng.length ? `グループの実績が${mo}の目標に${live ? 'まだ' : ''}届いていないチームは、${has.length}チームのうち${ng.length}チームです（${ng.map((T) => `${esc(T.name)} ${Math.round(T.gw)}/${cnt(T.gp)}`).join('、')}）` : `目標のある${has.length}チームすべてで、グループの実績が${mo}の目標に届いています`);
       const nw = L.filter((T) => !T.wrote.length).length, pl = L.reduce((a, T) => a + T.plans.length, 0);
       out.push(nw === L.length ? `${R.span}の週報は、どのチームにもまだ記入がありません。指導の中身は、週報が入ってから見られます` : `${R.span}に週報の記入があるのは${L.length}チームのうち${L.length - nw}チーム、アクションプランは合わせて${pl}件です`);
       return out;
@@ -247,7 +248,7 @@ ${s ? `<section class="card lask"><h3>${esc(T.name)}さんに次に聞くこと<
         kpi: { plan: T.plan, wins: T.wins, work, prod: work > 0 && num(T.wins) ? Math.round((T.wins / work) * 100) / 100 : null, visits: tot('visits'), face: tot('face'), main: tot('main'), talk: tot('talk'), deal: tot('deal') },
         recent: [...new Set(rows.map((r) => r.w))].slice(0, 4).map((w) => { const l = rows.filter((r) => r.w === w), seen = new Set(); return { week: md(w), issue: cut(l.filter((r) => r.is && !seen.has(r.p.t.id) && seen.add(r.p.t.id)).map((r) => `${r.p.t.name}：${r.is}`), 480), plan: '', results: l.filter((r) => r.q).slice(0, 10).map((r) => ({ what: `${r.p.t.name}：${r.q.what}`.slice(0, 500), judge: r.q.judge, note: num(r.b) ? `その後2週間の生産性 ${p2(r.b)}${num(r.d) ? `（前の2週間から${sg2(r.d)}）` : ''}` : '', why: r.q.why.slice(0, 250) })) }; }),
         input: {
-          issue: cut([`この資料は、リーダー（${T.name}）が部下${T.on.length}名をどう育てているかの振り返りです。kpi は部下全員の${mo}の合計です。`, `部下の生産性の変化を教育の結果として見ます。${up.length ? `${mo}に生産性が上がった部下は${up.join('、')}です。` : ''}`], 900),
+          issue: cut([`この資料は、リーダー（${T.name}）が部下${T.on.length}名をどう育てているかの振り返りです。kpi は部下全員の${mo}の合計です。${num(T.gp) ? `リーダー本人を含む${T.unit}の目標は${cnt(T.gp)}、実績は${cnt(T.gw)}です。` : ''}`, `部下の生産性の変化を教育の結果として見ます。${up.length ? `${mo}に生産性が上がった部下は${up.join('、')}です。` : ''}`], 900),
           cause: cut([`週報の記入は${T.gate}週。${mo}までのアクションプランのうち、指導のあと2週間で生産性が上がったものは${rows.filter((r) => r.q && move(r.a, r.b) === 'up').length}件、下がったものは${rows.filter((r) => r.q && move(r.a, r.b) === 'down').length}件です。`], 900),
           evidence: cut(nums, 900),
           plan: '部下ごとの数字の変化と、週報の課題、アクションプランの実行をつなげて、リーダーの指導の効いている点と足りない点を見る。所見には必ず根拠の数字を添え、言い切りすぎない。',
@@ -258,7 +259,7 @@ ${s ? `<section class="card lask"><h3>${esc(T.name)}さんに次に聞くこと<
       try {
         const r = await MV.coach.ask(MV.coach.payload(c)), f = (s) => who.al.unmask(s).trim().slice(0, 600); delete AI[k];
         const q = T.on.slice().sort((a, b) => Math.abs((b.mv ? b.o.prod - b.before : 0)) - Math.abs((a.mv ? a.o.prod - a.before : 0)))[0];
-        const one = q && q.mv ? `${q.t.name}さんの生産性は、${mLabel(prev(R.mo))}の${p2(q.before)}から${mo}は${p2(q.o.prod)}です。この変化は、どの行動の数字から来ていると見ていますか` : `部下の${mo}実績は、目標${cnt(T.plan)}に対して${cnt(T.wins)}です。この差は、どの行動の数字から来ていると見ていますか`;
+        const one = q && q.mv ? `${q.t.name}さんの生産性は、${mLabel(prev(R.mo))}の${p2(q.before)}から${mo}は${p2(q.o.prod)}です。この変化は、どの行動の数字から来ていると見ていますか` : `${T.unit}の${mo}実績は、目標${cnt(T.gp)}に対して${cnt(T.gw)}です。この差は、どの行動の数字から来ていると見ていますか`;
         const ok = Array.isArray(r.review) && r.review.length && r.questions.length; if (!ok) throw new Error('AIの返答を読み取れませんでした。もう一度押してください');
         // 待っている間に、初期データに戻したり、リーダーが外れたりしたときは残さない
         if (x.gen() === gen && x.leads().some((n) => n.lead === id)) store.save({ kind: 'ai', leaderId: id, month: R.mo, gen, label: LABEL[T.st], at: x.now(), by: x.me(), body: JSON.stringify({ review: r.review.slice(0, 3).map(f), asks: [one].concat(r.questions.slice(0, 2).map(f)), nums }) });
