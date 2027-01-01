@@ -339,7 +339,9 @@ export function buildValues(byMonth, fields, period) {
   } else warns.push(`${period.month} の対象者ではないため、月間の数字は入れません`);
   if (Object.values(byMonth).some((x) => x.sync?.pending)) warns.push('MV日報がまだ同期中です。次の朝に最新の値へ直ります');
   for (const k of Object.keys(v)) if (v[k] == null) delete v[k];
-  return { values: v, target: r ? read('月間目標', r.sales_target) ?? planSum(r, period.month, F) : null, warns };
+  // 月が変わった直後は、前日の月（画面の今月）の月間目標も入れる。月間の数字は buildDetail が前日の月のキーにも入れる
+  const nm = period.asOf.slice(0, 7), goalOf = (m) => (byMonth[m] ? read('月間目標', byMonth[m].sales_target) ?? planSum(byMonth[m], m, F) : null);
+  return { values: v, target: goalOf(period.month), ahead: nm === period.month ? null : { month: nm, target: goalOf(nm) }, warns };
 }
 /** 月間目標が空のときに使う、日別の計画の合計（月末まで）。1日も入っていなければ null */
 function planSum(r, month, F) {
@@ -453,6 +455,18 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** 前回この処理が入れた値から変わっていれば、人が直したとみなして残す */
 const mayWrite = (cur, last) => (last === undefined ? cur == null : same(cur, last));
 
+/** 画面で直した印がある目標と、初期値15件でも前回入れた値でもない目標は、手入力として残す */
+const freeTarget = (M, k) => { const cur = (M.targets || {})[k]; return (M.targetManual || {})[k] !== true && (cur == null || cur === FIRST_TG || same(cur, (M.mvSync?.targets || {})[k])); };
+/** 月間目標だけを入れる（月が変わった直後の、新しい月の分）。守り方は applyValues と同じ */
+export function applyTarget(state, tid, month, target, now) {
+  const M = state.master, k = `${tid}|${month}`, cur = (M.targets || {})[k];
+  if (target == null || same(cur, target)) return { changed: [], kept: [] };
+  if (!freeTarget(M, k)) return { changed: [], kept: ['target'] };
+  M.targets = { ...M.targets, [k]: target };
+  M.mvSync = { ...M.mvSync, targets: { ...M.mvSync?.targets, [k]: target }, at: jstStamp(now) };
+  return { changed: ['target'], kept: [] };
+}
+
 /** state を直接書き換え、変わった項目を返す。変わる項目が無ければ何も書き換えない。fill のときは、空の項目だけを埋めて、入っている値には触れない */
 export function applyValues(state, tid, period, { values, target }, now, fill = false) {
   const M = state.master, key = `${tid}|${period.week}`, tkey = `${tid}|${period.month}`;
@@ -479,10 +493,9 @@ export function applyValues(state, tid, period, { values, target }, now, fill = 
     .sort(([a], [b]) => { const x = a < key, y = b < key; return x !== y ? (x ? -1 : 1) : x ? (a < b ? 1 : -1) : (a < b ? -1 : 1); })[0]?.[1].planned;
   if (num(next.prod) && num(planned)) put('fc', Math.round(next.prod * Math.round(planned)));
 
-  const lastT = (SY.targets || {})[tkey], curT = (M.targets || {})[tkey];
+  const curT = (M.targets || {})[tkey];
   let setT = false;
-  // 画面で直した印がある目標と、初期値15件でも前回入れた値でもない目標は、手入力として残す
-  const freeT = (M.targetManual || {})[tkey] !== true && (curT == null || curT === FIRST_TG || same(curT, lastT));
+  const freeT = freeTarget(M, tkey);
   if (target != null && !same(curT, target) && !(fill && curT != null)) { if (freeT) { setT = true; changed.push('target'); } else kept.push('target'); }
   if (!changed.length) return { changed, kept };
 
@@ -854,6 +867,8 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
     }
   }
   if (quiet) log(`取得成功：${results.length}名／取得失敗：${failed}名`);
+  const ahead = results.filter((r) => r.ahead);
+  if (ahead.length) log(`新しい月（${ahead[0].ahead.month}）の月間目標：MV日報に入っている人${ahead.filter((r) => r.ahead.target != null).length}名／まだの人${ahead.filter((r) => r.ahead.target == null).length}名`);
   const done = (wrote) => ({ code: failed ? EXIT.partial : EXIT.ok, wrote, results, skipped, failed });
   if (!doc) return done(false);
   if (dry && !queue) {
@@ -882,6 +897,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       // 締めた月の予定稼働日数には触れない（そろえた実働と、そのあとに人が直した値を残す）
       const { planned, ...rest } = r.values;
       add(applyValues(state, r.tid, period, { ...r, values: isClosed(state, r.tid, period.month) ? rest : r.values }, now));
+      if (r.ahead) add(applyTarget(state, r.tid, r.ahead.month, r.ahead.target, now));
       const cl = closing ? closeMonth(state, r.tid, closing, r.work, now) : { closed: false, changed: false };
       if (cl.closed) closed++;
       if (cl.changed) { aligned++; if (!changed.includes('planned')) changed.push('planned'); }
