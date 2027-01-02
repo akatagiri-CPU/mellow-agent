@@ -281,6 +281,12 @@ ol h4{font-size:clamp(26px,3vw,54px);letter-spacing:-.035em}ol span{font-size:17
   .no3d .hero{padding-bottom:13vw}.no3d .hero::before{left:50%;top:auto;bottom:1vw;width:80vw;transform:translateX(-50%)}
   .sprue{position:relative;right:auto;top:auto;width:100%;height:auto;margin-top:30px}
   .no3d ol li{grid-template-columns:1fr;gap:18px;padding:40px 0}.no3d .fleet{display:block}.fleet svg{width:72%}.fleet svg:nth-child(2){margin:-8vw 0 0 14%}.fleet svg:nth-child(3){margin:-8vw 0 0 28%}
+  /* 最後の場面：3Dの画面を固定したまま文章を送り、相談ボタンが届いたら一緒に動かす。ボタンには重ねない */
+  html:not(.no3d) .kit{display:flow-root}
+  html:not(.no3d) .done{display:flex;flex-direction:column;align-items:flex-start;min-height:calc(50svh + 118px);padding-bottom:40px}
+  html:not(.no3d) .done .cta{margin-top:auto;height:54px;padding-block:0;display:flex;align-items:center;white-space:nowrap}
+  html:not(.no3d) .done p:last-of-type{margin-bottom:26px}
+  html:not(.no3d) .tail{height:0}html:not(.no3d) .steps{margin-bottom:-118px}html:not(.no3d) .sheet{margin-top:118px}
 }
 
 </style>
@@ -574,7 +580,7 @@ function kit(T, renderer, make) {
   const items = [...document.querySelectorAll('.biz li')]; root.classList.add('run3d');
   document.querySelectorAll('.biz ol').forEach(o => o.classList.add('live'));
 
-  let sp = false, W = 1, H = 1, pose = [], cams = [], time = 0;
+  let sp = false, W = 1, H = 1, pose = [], cams = [], time = 0, trip = 0; // trip：走り出してから進んだ距離。模型は画面の中に残し、車輪や波、床だけを流す
   const a = V(), b = V(), qa = new T.Quaternion(), qb = new T.Quaternion(), sum = V(), SLIDE = .9, [TH0, TH1] = D.turn;
   const aim = c => { const d = c.h / 2 / TAN; cam.position.set(c.x, c.y + d * Math.sin(c.up), c.z + d * Math.cos(c.up)); cam.lookAt(a.set(c.x, c.y, c.z)); cam.updateMatrixWorld(); };
   const pxBox = pts => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of pts) { a.copy(q).project(cam); const x = (a.x + 1) / 2 * W, y = (1 - a.y) / 2 * H; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, x1, y0, y1]; };
@@ -607,21 +613,21 @@ function kit(T, renderer, make) {
       sp = mobile; W = w; H = h; cam.aspect = w / h; cam.updateProjectionMatrix();
       const S = D.areas(sp, w, h), all = [];
       for (const th of [TH0, TH1]) for (const e of ends) all.push(spin(e, th));
-      const c0 = { x: 0, y: 0, z: 0, h: 7.5, up: .02 }, c1 = solve(all, D.up[0], S.build), last = ends.map(e => spin(e, TH1));
-      D.mates.forEach(([x, z]) => { for (const m of [0, -SLIDE]) for (const e of ends) last.push(spin(V(e.x + m, e.y, e.z), TH1, x, z)); });
+      const c0 = { x: 0, y: 0, z: 0, h: 7.5, up: .02 }, c1 = solve(all, D.up[0], S.build), last = [0, D.run || 0].flatMap(m => ends.map(e => spin(V(e.x + m, e.y, e.z), TH1)));
+      D.mates.forEach(([x, z]) => { for (const m of [-SLIDE, D.run || 0]) for (const e of ends) last.push(spin(V(e.x + m, e.y, e.z), TH1, x, z)); });
       cams = [c0, c1, solve(last, D.up[1], S.last)];
       pose = [fit(S.tilt[0], 0, S.hero, c0), fit(S.tilt[1], 0, S.think, c0), fit(S.tilt[2], D.back ?? -7, S.frame, c1)];
     },
     draw(k, dt = 0) {
       const r = (x0, x1) => ease(clamp((k - x0) / (x1 - x0)));
-      const t1 = r(0, 1), t2 = r(1, 1.55), t8 = r(7.15, 7.5), go = clamp((k - 8.3) / .7); time += dt;
+      const t1 = r(0, 1), t2 = r(1, 1.55), t8 = r(7.15, 7.5), go = clamp((k - 8.3) / .7); time += dt; trip += dt * go * (D.pace || 0);
       const c = {}; for (const i in cams[0]) c[i] = mix(mix(cams[0][i], cams[1][i], t2), cams[2][i], t8); aim(c);
       const [A, B, C] = pose, m3 = (x, y, z) => mix(mix(x, y, t1), z, t2);
       frame.rotation.set(m3(A.r[0], B.r[0], C.r[0]), m3(A.r[1], B.r[1], C.r[1]), m3(A.r[2], B.r[2], C.r[2]), 'YXZ');
       frame.position.lerpVectors(A.p, B.p, t1).lerp(C.p, t2); frame.scale.setScalar(m3(A.s, B.s, C.s)); frame.updateMatrixWorld();
       const gone = r(6.95, 7.2); frame.visible = gone < 1; fade(rails, frame, 1 - gone); D.rail?.(rails, t2, sp);
       const ground = mix(frame.position.y - Y * frame.scale.x - .05, 0, t2);
-      const th = mix(TH0, TH1, r(2, 7.4)), run = D.run ? go * go * D.run : 0;
+      const th = mix(TH0, TH1, r(2, 7.4)), run = D.run ? ease(go) * D.run : 0;
       unit.rotation.y = th; unit.position.set(Math.cos(th) * run, 0, -Math.sin(th) * run); unit.updateMatrixWorld();
       const now = k > 1.5 && k < 7.35 ? clamp(Math.round(k) - 1, 1, 6) : 0; let n = 0; sum.set(0, 0, 0);
       for (const p of P) {
@@ -632,7 +638,7 @@ function kit(T, renderer, make) {
         qa.copy(frame.quaternion).multiply(p.q0); qb.copy(unit.quaternion).multiply(p.q);
         p.m.quaternion.slerpQuaternions(qa, qb, t); p.m.scale.setScalar(mix(frame.scale.x * p.s0, 1, t));
         D.paint(p.mats, { wait: t2 * (1 - clamp(t * 4)), done: t, act: clamp((k - p.n - .42) * 9) * clamp((p.n + 1.6 - k) * 5), n: p.n, end: t8, sp });
-        if (t === 1) D.pose?.(p, time, run, k);
+        if (t === 1) D.pose?.(p, time, run + trip, k);
         if (p.n === now) { sum.add(p.m.position); n++; }
       }
       if (own) { own.visible = k > 3; D.glow(own, ownMats, { k, time, main: true, on: 1 }); }
@@ -646,13 +652,13 @@ function kit(T, renderer, make) {
       }
       // 追加のものは、全部が収まるまでカメラを引いた後、画面の中で薄く現れて定位置へ進む。そろってから走り出す
       mates.forEach((t, i) => {
-        const [mx, mz] = D.mates[i], late = clamp((k - 8.3 - .05 * (i + 1)) / .7), on = ease(clamp((k - 7.42 - i * .07) / .3)), m = (on - 1) * SLIDE + (D.run ? late * late * D.run : 0);
+        const [mx, mz] = D.mates[i], late = clamp((k - 8.3 - .05 * (i + 1)) / .55), on = ease(clamp((k - 7.42 - i * .07) / .3)), m = (on - 1) * SLIDE + (D.run ? ease(late) * D.run : 0);
         t.visible = on > .01; if (!t.visible) return; fade(t.userData.mats, t, on); D.paint(t.userData.mats, { wait: 0, done: 1, act: 0, n: 0, end: 1 });
         t.rotation.y = th; t.position.set(mx + Math.cos(th) * m, 0, mz - Math.sin(th) * m);
-        if (D.pose) for (const p of t.userData.live) { p.m.position.copy(p.pos); p.m.quaternion.copy(p.q); D.pose(p, time + i * .15, m, k, true); }
+        if (D.pose) for (const p of t.userData.live) { p.m.position.copy(p.pos); p.m.quaternion.copy(p.q); D.pose(p, time + i * .15, m + trip, k, true); }
         if (t.userData.own) D.glow(t.userData.own, t.userData.mats, { k, time, on });
       });
-      const alive = D.scene?.({ k, t1, t2, t8, go, ground, time, sp, th, dist: c.h / 2 / TAN }) || false;
+      const alive = D.scene?.({ k, t1, t2, t8, go, ground, time, trip, sp, th, dist: c.h / 2 / TAN }) || false;
       renderer.render(scene3, cam); return alive;
     }
   };
@@ -702,22 +708,22 @@ start((T, renderer) => kit(T, renderer, (t, D) => {
     [6, () => person(.86), 4.45, -2.45, V(-2.15, .5, 0)],
   ];
   D.frame = { X: 5.15, Y: 3.2, bars: [[2.62, -3.2, 2.62, 3.2], [-5.15, 1.25, 2.62, 1.25], [-5.15, -.62, 5.15, -.62], [-2.2, -3.2, -2.2, -.62], [-.5, -3.2, -.5, -.62]], tags: [[1, -4.7, 1.75], [2, -.8, -2.9], [3, 2.2, -1.1], [4, 2.95, .2], [5, 1.9, .3], [6, 4.8, -1.1]] };
-  D.lift = { 4: 1.1, 5: .3, 6: .5 }; D.turn = [-.5, -.85]; D.up = [.2, .6]; D.run = 20; D.mates = [[2.3, -5], [4.6, -10]]; D.back = -8;
+  D.lift = { 4: 1.1, 5: .3, 6: .5 }; D.turn = [-.5, -.85]; D.up = [.2, .6]; D.run = 1.5; D.pace = 2.2; D.mates = [[2.3, -5], [4.6, -10]]; D.back = -8;
   D.areas = sp => sp ? { tilt: [[-.1, -.4, .1], [-.1, -.2, 0], [-.05, -.12, 0]], hero: [.05, .95, .04, .95], think: [.05, .95, .1, .92], build: [.08, .92, .2, .94], frame: [.1, .9, .05, .55], last: [.06, .94, .06, .93] }
     : { tilt: [[-.06, -.34, .05], [0, -.3, 0], [0, -.2, 0]], hero: [.45, .965, .1, .6], think: [.55, .97, .1, .92], build: [.47, .96, .22, .95], frame: [.5, .96, .05, .56], last: [.42, .98, .05, .95] };
   D.rail = (m, t2) => { m.rail.color.lerpColors(WHITE, PALE, t2); m.tag.color.copy(m.rail.color); };
   D.paint = (m, s) => { m.main.color.lerpColors(WHITE, PALE, s.wait * .85); m.dark.color.lerpColors(INK, DIM, s.wait * .75); };
   // 漕ぐ動き。漕ぎ手は前後に揺れ、櫂は水をかく
   D.pose = (p, time, run, k, mate) => {
-    if (p.n !== 5) return; const s = time * 3.2 + run * .9, sw = Math.sin(s) * clamp((k - 6.9) * 3);
+    if (p.n !== 5) return; const s = time * 3.2, sw = Math.sin(s) * clamp((k - 6.9) * 3);
     if (Math.abs(p.pos.z) > 1) { const d = Math.sign(p.pos.z); p.m.rotateY(sw * .3 * d); p.m.rotateZ(-.16 + Math.cos(s) * .1 * clamp((k - 6.9) * 3)); } else p.m.rotateZ(sw * .16);
   };
   // 船の後ろに残る波
   const wakes = [0, 1, 2].map(() => { const g = new T.Group(), m = new T.MeshBasicMaterial({ color: '#fff8ee', transparent: true }); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const w = new T.Mesh(new T.PlaneGeometry(2.2 - i * .4, .06), m); w.rotation.set(-Math.PI / 2, 0, s * .22); w.position.set(-2.7 - i * 1.5, .012, s * (.85 + i * .42)); g.add(w); } scene3.add(g); return g; });
-  D.scene = ({ k, t1, t2, t8, ground, th }) => {
+  D.scene = ({ k, t1, t2, t8, ground, th, trip }) => {
     floor.position.y = ground; stage.style.setProperty('--t', mix(t1 * .25, 1, t8).toFixed(3));
-    wakes.forEach((g, i) => { const [x, z] = i ? D.mates[i - 1] : [0, 0], late = clamp((k - 8.3 - .05 * i) / .7), m = late * late * D.run; g.visible = late > 0; g.children[0].material.opacity = clamp(late * 5); g.rotation.y = th; g.position.set(x + Math.cos(th) * m, 0, z - Math.sin(th) * m); });
-    return k > 6.9 && k < 8.99;
+    wakes.forEach((g, i) => { const [x, z] = i ? D.mates[i - 1] : [0, 0], late = clamp((k - 8.3 - .05 * i) / .55), m = ease(late) * D.run; g.visible = late > 0; g.children[0].material.opacity = clamp(late * 5); g.children.forEach((w, j) => { const u = ((j % 3) / 3 + trip / 4.2) % 1; w.position.set(-2.3 - u * 2.6, .012, (j < 3 ? -1 : 1) * (.7 + u * .75)); w.scale.set((1 - u) * .8, 1, 1); }); g.rotation.y = th; g.position.set(x + Math.cos(th) * m, 0, z - Math.sin(th) * m); });
+    return k > 6.9;
   };
 }));
 }
