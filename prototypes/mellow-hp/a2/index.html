@@ -298,6 +298,8 @@ ol h4{font-size:clamp(19px,1.5vw,26px);letter-spacing:.03em}ol span{font-size:14
   .sprue{position:static;width:100%;height:auto;max-height:none;margin-top:26px}
   .no3d .biz ol{display:block;border-bottom:0}.no3d ol li{padding:30px 0}.no3d ol li+li{border-left:0;border-top:1px solid var(--rule)}.no3d ol li svg{width:78%;margin:0 auto 20px}
   .call .big{font-size:clamp(27px,8.2vw,56px)}.no3d .town{display:none}.no3d .town.sp{display:block;margin-top:44px}
+}
+@media(max-width:899px){
   /* 最後の場面：3Dの画面を固定したまま文章を送り、相談ボタンが届いたら一緒に動かす。ボタンには重ねない */
   html:not(.no3d) .kit{display:flow-root}
   html:not(.no3d) .done{display:flex;flex-direction:column;align-items:flex-start;min-height:calc(50svh + 118px);padding-bottom:40px}
@@ -630,7 +632,7 @@ function kit(T, renderer, make) {
     },
     draw(k, dt = 0) {
       const r = (x0, x1) => ease(clamp((k - x0) / (x1 - x0)));
-      const t1 = r(0, 1), t2 = r(1, 1.55), t8 = r(7.15, 7.5), go = clamp((k - 8.3) / .7); time += dt; trip += dt * go * (D.pace || 0);
+      const t1 = r(0, 1), t2 = r(1, 1.55), t8 = r(7.15, 7.5), go = clamp((k - (D.start || 8.3)) / .7); time += dt; trip += dt * go * (D.pace || 0);
       const c = {}; for (const i in cams[0]) c[i] = mix(mix(cams[0][i], cams[1][i], t2), cams[2][i], t8); aim(c);
       const [A, B, C] = pose, m3 = (x, y, z) => mix(mix(x, y, t1), z, t2);
       frame.rotation.set(m3(A.r[0], B.r[0], C.r[0]), m3(A.r[1], B.r[1], C.r[1]), m3(A.r[2], B.r[2], C.r[2]), 'YXZ');
@@ -648,7 +650,7 @@ function kit(T, renderer, make) {
         qa.copy(frame.quaternion).multiply(p.q0); qb.copy(unit.quaternion).multiply(p.q);
         p.m.quaternion.slerpQuaternions(qa, qb, t); p.m.scale.setScalar(mix(frame.scale.x * p.s0, 1, t));
         D.paint(p.mats, { wait: t2 * (1 - clamp(t * 4)), done: t, act: clamp((k - p.n - .42) * 9) * clamp((p.n + 1.6 - k) * 5), n: p.n, end: t8, sp });
-        if (t === 1) D.pose?.(p, time, run + trip, k);
+        if (t === 1) D.pose?.(p, time, run + trip, k, false, unit);
         if (p.n === now) { sum.add(p.m.position); n++; }
       }
       if (own) { own.visible = k > 3; D.glow(own, ownMats, { k, time, main: true, on: 1 }); }
