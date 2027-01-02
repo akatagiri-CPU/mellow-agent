@@ -95,8 +95,8 @@
     const p2 = (v) => (num(v) ? v.toFixed(2) : '-'), cnt = (v, u = '件') => (num(v) ? Math.round(v).toLocaleString('ja-JP') + u : '-');
     const rate = (a, b) => (num(a) && b > 0 ? pc2(a / b) : '-'), sum = (l) => { const v = l.filter(num); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
     const next = (mo) => x.add(mo + '-01', 31).slice(0, 7), prev = (mo) => x.add(mo + '-01', -1).slice(0, 7);
-    /** 見られる月：2026年10月から今月まで（多くなったら新しい6か月）。月初で、まだだれの実績も入っていない月は出さない */
-    const months = () => { const out = []; for (let m = START, i = 0; m <= x.today().slice(0, 7) && i < 120; m = next(m), i++) out.push(m); while (out.length > 1 && !x.hasMonth(out[out.length - 1])) out.pop(); return out.length ? out.slice(-6) : [x.today().slice(0, 7)]; };
+    /** 見られる月：2026年10月から今月まで（多くなったら新しい6か月）。今月は、まだだれの実績も入っていなくても出す */
+    const months = () => { const out = []; for (let m = START, i = 0; m <= x.today().slice(0, 7) && i < 120; m = next(m), i++) out.push(m); return out.length ? out.slice(-6) : [x.today().slice(0, 7)]; };
     /** 見ている期間：ms は対象の月、mo は当月（期間の最後の月）、span は表示の言葉 */
     function range() {
       const all = months(); if (period !== 'all' && !all.includes(period)) period = 'all';

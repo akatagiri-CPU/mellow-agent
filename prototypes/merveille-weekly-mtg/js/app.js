@@ -39,6 +39,10 @@
   let TODAY, WEEKS, CUR;
   function clock() { TODAY = DS.today(); WEEKS = DS.weeks(); CUR = WEEKS.filter((w) => w <= TODAY).pop() || WEEKS[0]; }
   const monthOf = (w) => add(w, -1).slice(0, 7); // 面談で見る日報の月（前週の土曜まで）
+  /** 月単位で見る画面（左の一覧、月間目標と目標達成基準）の月。今週を見ている間は暦の今日の月、前の週を選んだときはその週の面談の月 */
+  const listMo = (w) => (w >= CUR ? TODAY.slice(0, 7) : monthOf(w));
+  /** その月の月間の入力（予定稼働日数など）を置く週。月が変わった直後で、その月の面談の週がまだ来ていないときは、最初に来る週 */
+  const moWeek = (w, mo) => { if (monthOf(w) === mo) return w; const x = DS.weekStart(mo + '-01'); return monthOf(x) === mo ? x : add(x, 7); };
   const mtgOf = (w) => add(w, 4); // 面談日は毎週木曜（その週の日曜から4日後）。今週の面談の期限もこの日
   const mLabel = (m) => `${Number(m.slice(5, 7))}月`;
   const uname = (id) => (id === 'self' ? '本人' : (DS.user(id) || {}).name || '');
@@ -319,6 +323,12 @@
     if (carryDeleted(was, S) || lb) save(); // 届いた内容から削除の印が抜けていたら、足して保存し直す
     render();
   }
+  /** 開いたままの画面も、日付が変わったら今日の日付に合わせる。面談の画面では、見ている週を変えない。入力中は終わるまで待つ */
+  function dayTurn() {
+    if (document.visibilityState === 'hidden' || DS.today() === TODAY || saveTimer || editing() || document.querySelector('.modal')) return;
+    const was = CUR; clock(); if (S.ui.week === was && view !== 'box') S.ui.week = CUR;
+    render();
+  }
   function applyRemote(shared) { carryDeleted(shared, S); remoteWait = shared; tryRemote(); }
   /**
    * 人の削除の印を引き継ぐ。共有データは後から保存した方が残るため、削除前の画面を開いていた人が保存しても、削除した人が戻らないようにする。
@@ -492,8 +502,14 @@
   const optsOf = (k) => ((S.master.opts || {})[k] || []);
   /** 左の一覧の並び：面談する人、順調の順。
    * ログイン中の人のグループのメンバーがいれば、その人たち（own）を先に、ほかの担当（rest）を後に並べる。いなければ全員が rest */
+  /** 左の一覧の1人分の数字。月は listMo */
+  const listCalc = (t, w) => (listMo(w) === monthOf(w) ? mvCalc(t, w) : moTot(t, listMo(w)));
+  function listGap(t, w) {
+    if (listMo(w) === monthOf(w)) return nums(t.id, w).gap;
+    const o = moTot(t, listMo(w)); return num(o.fc) && num(o.plan) ? int(o.fc) - int(o.plan) : null;
+  }
   function groups(w) {
-    const list = activeAt(w).map((t) => ({ t, c: clsOf(t.id, w).c, gap: nums(t.id, w).gap }));
+    const list = activeAt(w).map((t) => ({ t, c: clsOf(t.id, w).c, gap: listGap(t, w) }));
     const by = (a, b) => (a.gap == null ? 1 : b.gap == null ? -1 : a.gap - b.gap);
     const rank = (a, b) => (a.c === b.c ? by(a, b) : a.c === 'focus' ? -1 : b.c === 'focus' ? 1 : a.c === 'normal' ? 1 : b.c === 'normal' ? -1 : 0);
     const meet = list.filter((x) => x.c !== 'normal').sort(rank);
@@ -991,13 +1007,13 @@ ${userChip()}</header>`;
     window.addEventListener('afterprint', off); window.print();
   }
 
-  const mobWin = (t, w) => { const o = mvCalc(t, w); return `<span class="gw">${num(o.wins) ? int(o.wins) + '件' : '-'}</span>`; };
+  const mobWin = (t, w) => { const o = listCalc(t, w); return `<span class="gw">${num(o.wins) ? int(o.wins) + '件' : '-'}</span>`; };
   function sidebar(w, cur) {
     const g = groups(w), gw = (t) => (MOB ? mobWin(t, w) : ''); // スマホの行は、氏名、注意、現状の件数だけを見せる
     // 1人ずつのカード：1行目は区分の点・氏名・差、2行目は区分ラベル（設定した人だけ）と、その週に記入がある人の「記入済」
     const row = (x) => `<a draggable="false" class="pp${x.t.id === cur ? ' on' : ''}" href="${hp(x.t.id, tab === 'end' && x.t.id !== cur ? 'now' : tab)}" data-tid="${x.t.id}" title="${esc(`${CLS[x.c]}　面談日 ${mdw(mtgOf(w))}`)}"><span class="pl1"><i class="dot ${x.c}"></i><span class="nb"><span class="nm">${esc(x.t.name)}</span>${x.c === 'pre' ? preTag(x.t) : alBadge(x.t, w)}</span>${x.c === 'pre' ? '' : `<span class="gp ${gapCls(x.gap)}">${x.gap == null ? '未算出' : sgn(x.gap)}</span>${gw(x.t)}`}</span><span class="pl2">${sgOf() === 'dept' && isRookie(x.t) && orgNode(orgOf().mem[x.t.id]) && !/新人/.test(labelOf(x.t)) ? '<span class="lbl rk">新人</span>' : ''}${labelOf(x.t) ? lblTag(x.t) : ''}<span class="pdue ok"${filled(x.t.id, w) ? '' : ' hidden'}>記入済</span></span></a>`;
     const opt = (x) => `<option value="${x.t.id}"${x.t.id === cur ? ' selected' : ''}>${esc(x.t.name)}（${filled(x.t.id, w) ? '記入済・' : ''}${x.c === 'pre' ? preTag(x.t).replace(/<[^>]*>/g, '') : `${CLS[x.c]}・${x.gap == null ? '未算出' : sgn(x.gap)}`}）</option>`;
-    const nNeed = activeAt(w).filter((t) => planOf(metP(t.id, w)) == null).length; // 予定稼働日数（月間）が未入力の人数
+    const nNeed = activeAt(w).filter((t) => planNeed(t, w)).length; // 予定稼働日数（月間）が未入力の人数
     const nEnd = DS.trainees().filter((t) => endOf(t.id)).length, act = activeAt(w).length > 0;
     // スマホの「人を選ぶ」も、自分の担当を一番上にまとめる
     const og = (l, xs) => (xs.length ? `<optgroup label="${l} ${xs.length}名">${xs.map(opt).join('')}</optgroup>` : ''), ot = (xs) => xs.filter((x) => g.rest.includes(x));
@@ -1054,10 +1070,10 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
   /** 箱の全員の月間合計（目標＝計画、現状＝獲得と、その差）。差は、足りなければ不足、超えていれば上振れ、同じなら目標どおり。計画と獲得がそろっている人だけを足し、そろっていない人数を添える */
   function boxSum(ts, w) {
     ts = ts.filter((t) => !preOf(t)); if (!ts.length) return '';
-    const xs = ts.map((t) => mvCalc(t, w)).filter((o) => num(o.plan) && num(o.wins));
+    const xs = ts.map((t) => listCalc(t, w)).filter((o) => num(o.plan) && num(o.wins));
     const plan = xs.reduce((a, o) => a + Math.round(o.plan), 0), wins = xs.reduce((a, o) => a + Math.round(o.wins), 0);
     // 計画が無い人は「-」、獲得が無い人は「未連携」。両方そろっていない人は、合計に入れず人数を添える
-    const os = ts.map((t) => mvCalc(t, w)), one = (k, na) => { const y = os.filter((o) => num(o[k])); return xs.length ? `<b>${k === 'plan' ? plan : wins}件</b>` : y.length ? `<b>${y.reduce((a, o) => a + Math.round(o[k]), 0)}件</b>` : na; };
+    const os = ts.map((t) => listCalc(t, w)), one = (k, na) => { const y = os.filter((o) => num(o[k])); return xs.length ? `<b>${k === 'plan' ? plan : wins}件</b>` : y.length ? `<b>${y.reduce((a, o) => a + Math.round(o[k]), 0)}件</b>` : na; };
     const np = os.filter((o) => !num(o.plan)).length, nw = os.filter((o) => num(o.plan) && !num(o.wins)).length;
     const note = [xs.length && xs.length < ts.length ? `集計済み${xs.length}名分（${[np ? `目標 未入力${np}名` : '', nw ? `実績 未連携${nw}名` : ''].filter(Boolean).join('・')}）` : ''].filter(Boolean);
     const d = plan - wins, gap = !xs.length ? '<span>差 未算出</span>' : d > 0 ? `<span class="lk">不足 <b>${d}件</b></span>` : d < 0 ? `<span class="ov">上振れ <b>${-d}件</b></span>` : '<span class="ov"><b>目標どおり</b></span>';
@@ -1080,7 +1096,7 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
   }
   /** 組織の箱：課、グループ、人の順。リーダーは箱の先頭に赤いタグで、新人は「新人」のタグで示す */
   function orgTreeBoxes(w, g, cur, row) {
-    const mo = monthOf(w), rs = orgRoots(), many = rs.filter((n) => n.kind === 'hq').length > 1;
+    const mo = listMo(w), rs = orgRoots(), many = rs.filter((n) => n.kind === 'hq').length > 1;
     const node = (n) => {
       const x = orgSum(n, mo), t = n.lead && DS.trainee(n.lead), mem = g.order.filter((y) => orgOf().mem[y.t.id] === n.id), ld = t && !endOf(t.id);
       const lead = ld ? `<a draggable="false" class="pe ldp${t.id === cur ? ' on' : ''}" href="${hp(t.id, 'now')}" data-tid="${t.id}"><span class="pen">${esc(t.name)}</span>${ldTag(orgRole(t.id))}${MOB && orgRole(t.id) !== 'edu' ? mobWin(t, w) : ''}</a>` : '';
@@ -1101,7 +1117,8 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
     const tree = org ? orgTreeBoxes(w, g, cur, row) + (out0.length ? gBox('noorg', '組織に未所属', out0.filter((x) => x.c !== 'pre').length, out0.map(row).join(''), { cur: has(out0) }) : '') : '';
     const box = ([nm, xs]) => gBox(md + ':' + nm, nm || '未設定', xs.filter((x) => x.c !== 'pre').length, xs.map(row).join(''), { cur: has(xs), box: { md, name: nm }, sum: boxSum(BOXT[md + ':' + nm], w) });
     const mine = shown.filter(([, xs]) => ownAt(xs) < g.own.length), them = shown.filter((x) => !mine.includes(x));
-    let out = '<p class="dhint">ドラッグで移動可</p>' + tree + mine.map(box).join('') + them.map(box).join('');
+    // 月が変わった直後は、右の週報（前の月）と月が違うので、一覧の月を添える
+    let out = '<p class="dhint">ドラッグで移動可</p>' + (listMo(w) === monthOf(w) ? '' : `<p class="lmo">${mLabel(listMo(w))}の目標と現状</p>`) + tree + mine.map(box).join('') + them.map(box).join('');
     const ended = DS.trainees().filter((t) => endOf(t.id));
     if (ended.length) out += gBox('ended', '管理終了', ended.length, ended.map((t) => '<a class="pe' + (t.id === cur ? ' on' : '') + '" href="' + hp(t.id, 'now') + '"><span class="pen">' + esc(t.name) + '</span><span class="mut sm">' + ymd(endOf(t.id).end) + '</span></a>').join(''), { cls: 'endg', cur: ended.some((t) => t.id === cur) });
     return out;
@@ -1553,7 +1570,7 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
     });
   }
   function saveNum(el) {
-    const k = el.dataset.num, tid = el.dataset.tid, w = S.ui.week, [l, u, ty] = NUML[k];
+    const k = el.dataset.num, tid = el.dataset.tid, w = el.dataset.w || S.ui.week, [l, u, ty] = NUML[k];
     const raw = String(el.value).trim().replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
     let v;
     if (raw === '') v = null;
@@ -2012,10 +2029,11 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
   }
   /** 月間累計（暦の1日から月末、当月は集計日まで） */
   function moTot(t, mo) {
-    const wm = WEEKS.filter((x) => monthOf(x) === mo && met(t.id, x)).pop();
+    const wm = WEEKS.filter((x) => monthOf(x) === mo && met(t.id, x)).pop() || [moWeek('', mo)].find((x) => met(t.id, x)); // 月が変わった直後は、先に入れた予定稼働日数だけがある
     const o = MV.nippo.calc({ month: mo, week: moEnd(mo), entry: mvOf(t.id, mo), rows: mvRows(t.id, mo), fb: wm ? metP(t.id, wm) || {} : {}, target: DS.target(t.id, mo) });
     // 予定稼働日数が無い月は、稼働日数の実績で代わりに計算する。まだ終わっていない月は、途中の日数で割ると高く出るので、残り日数が分かるときだけにする
     const pl = wm ? planOf(metP(t.id, wm)) : null, per = ((S.master.pstd || {}).per || {})[t.id], planned = pl != null ? pl : num(o.work) && num(o.rest) && o.has ? o.work + o.rest : num(o.work) && mo < moOf(TODAY) ? o.work : null;
+    o.planned = planned;
     o.std = num(per) ? per : num(o.plan) && planned > 0 ? Math.round((int(o.plan) / planned) * 100) / 100 : null;
     return o;
   }
@@ -2391,14 +2409,16 @@ ${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>'
 <div class="etabs" role="tablist" aria-label="理由で絞り込む">${tabs}</div>
 <div class="elist" id="elist" role="tabpanel" aria-labelledby="etab_${endTab}">${body}</div></section>`;
   }
+  /** 予定稼働日数（月間）が未入力か。月が変わった直後は、MV日報の稼働日数と残りの日数で分かっていれば未入力に数えない */
+  const planNeed = (t, w) => { const mo = listMo(w); return planOf(metP(t.id, moWeek(w, mo))) == null && (mo === monthOf(w) || moTot(t, mo).planned == null); };
   function viewTargets() {
-    const w = S.ui.week, mo = monthOf(w);
+    const w = S.ui.week, mo = listMo(w), pw = moWeek(w, mo);
     const ts = activeAt(w), cmn = DS.commonTarget(mo);
     if (getP(`master.tgdef.${mo}`) === undefined && cmn != null) setP(`master.tgdef.${mo}`, int(cmn)); // 前の月の共通値を引き継いで見せる
     return `<section class="box page"><header class="ph2"><h1>月間目標と目標達成基準<span>${mLabel(mo)}</span></h1><p class="mut sm">入れた値はその場で保存されます。区分の自動判定にすぐ反映されます。目標達成基準＝その月の月間目標 ÷ 予定稼働日数（目標を達成するのに必要な1日あたりの獲得件数）</p></header>
 <div class="pad"><div class="kv wide"><span class="k">${mLabel(mo)}の月間目標（全員共通）</span><div class="v">${ie(`master.tgdef.${mo}`, { int: 1, label: '月間目標（全員共通）', cls: 'n boxed', ph: '-', r: 1 })}<span class="unit">件</span><small class="mut">この人の月間目標が空の人は、この値を使います</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>予定稼働日数<br>（月間）</span><span>目標達成基準<br>（自動）</span><span>この人だけの<br>目標達成基準</span><span>着地予測</span><span>今の区分</span></div>
-${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, w), as = autoStd(t.id, w), np = x.planned == null; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-t="int" value="${np ? '' : x.planned}" placeholder="-" aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="目標達成基準（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの目標達成基準">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの目標達成基準`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${x.fc == null ? '未算出' : x.fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（目標達成基準・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
+${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, pw), mt = pw === w ? null : moTot(t, mo), as = mt && x.planned == null && num(x.tg) && mt.planned > 0 ? Math.round((x.tg / mt.planned) * 100) / 100 : autoStd(t.id, pw), np = planNeed(t, w), fc = x.fc == null && mt && num(mt.fc) ? int(mt.fc) : x.fc; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-w="${pw}" data-t="int" value="${x.planned == null ? '' : x.planned}" placeholder="${mt && x.planned == null && num(mt.planned) ? mt.planned : '-'}" aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="目標達成基準（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの目標達成基準">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの目標達成基準`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${fc == null ? '未算出' : fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（目標達成基準・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
 <div class="opsec"><h2 class="oph">所属の箱・区分ラベルの選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}</div></div></div></section>`;
   }
 
@@ -2410,7 +2430,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
    * リーダーは課とグループに1人ずつ。面談・アクションプラン・週報の対象にせず、選ぶとチーム一覧（viewTeam）を開く。それまでの記録は消さない
    * 個人の目標は「月間目標と目標達成基準」と同じ master.targets、働き手の区分は区分ラベルを使う。実績はMV日報の獲得件数 */
   const ORGK = { hq: '本社', dept: '課', group: 'グループ' }, ORGUP = { dept: 'hq', group: 'dept' }, ORGDN = { hq: 'dept', dept: 'group' };
-  let OMO = '';
+  let OMO = '', OMD = ''; // 月の切り替えで選んだ月と、選んだときの今月。月が変わったら今月に戻す
   const orgOf = () => (isObj(S.master.org) ? S.master.org : { nodes: {}, mem: {} });
   const orgW = () => { if (!isObj(S.master.org)) S.master.org = {}; const o = S.master.org; ['nodes', 'mem'].forEach((k) => { if (!isObj(o[k])) o[k] = {}; }); return o; };
   const orgNode = (id) => (Object.hasOwn(orgOf().nodes, id) ? orgOf().nodes[id] : null);
@@ -2438,7 +2458,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const orgLeads = () => { const out = [], go = (n) => { const t = n.lead && DS.trainee(n.lead); if (t && !endOf(t.id)) out.push(t); orgKids(n.id).forEach(go); }; orgRoots().forEach(go); return out; };
   const orgPath = (n) => { const a = []; for (let x = n; x; x = orgNode(x.parent)) a.unshift(x.name); return a.join(' '); };
   const orgMoOk = (mo) => mo >= add(TODAY.slice(0, 7) + '-01', -1).slice(0, 7) || Object.keys(S.master.mv || {}).some((k) => k.slice(-7) <= mo);
-  const orgMo = () => OMO || (OMO = TODAY.slice(0, 7));
+  const orgMo = () => (OMO && OMD === TODAY.slice(0, 7) ? OMO : TODAY.slice(0, 7));
   const orgStep = (mo, d) => (d > 0 ? add(mo + '-01', 31) : add(mo + '-01', -1)).slice(0, 7);
   const orgPl = (n, mo) => (isObj(n.m) && isObj(n.m[mo]) ? n.m[mo] : {});
   /** その月の計画がどの箱にも無いときに当てはめる月：前の月で一番近い月、無ければあとの月で一番近い月 */
@@ -2546,7 +2566,7 @@ ${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていま�
   const leadDraw = () => { if (view !== 'leaders' && view !== 'leader') return; const a = document.activeElement; if (a && a.id === 'ldmemo') { const b = a.selectionStart; render(); const e = document.getElementById('ldmemo'); if (e) { e.focus(); e.setSelectionRange(b, b); } } else render(); };
   const leadView = () => LDV || (LDV = MV.leaders.view({
     esc, md, add, mLabel, pc2, sg2, fmtTs, preTag, toast, today: () => TODAY, cur: () => CUR, mob: () => MOB, now: nowTs, me: () => ME, gen: () => S.master.gen || '', draw: leadDraw,
-    leads: leadNodes, members: leadMems, pre: preOf, role: orgRole, path: orgPath, trainee: (id) => DS.trainee(id), target: (id, mo) => DS.target(id, mo), month: moTot, box: orgSum, hasMonth: (mo) => DS.trainees().some((t) => mvOf(t.id, mo)), week: wkAct, filled,
+    leads: leadNodes, members: leadMems, pre: preOf, role: orgRole, path: orgPath, trainee: (id) => DS.trainee(id), target: (id, mo) => DS.target(id, mo), month: moTot, box: orgSum, week: wkAct, filled,
     issue: (tid, w) => { const r = rec(tid, w), p = r.pre || {}; return String((blankV(p.gap) ? r.issue : p.gap) || '').trim(); },
     plans: (tid, w) => promsOf(tid, w).filter((p) => !blankV(p.what)).map((p) => { const r = resOf(p), m = Object.values(p.meta || {}).find((v) => v && v.name); return { what: lineOf(p), judge: !r ? '未判定' : isX(r.v) ? '×' : '○', why: String((r && r.why) || ''), who: whoLabel(p.who, tid) || (m ? `記入 ${m.name}` : '') }; }),
     alias: () => { const all = aiAll(); return { al: aiAlias(all), id: (tid) => `M-${String(all.findIndex((t) => t.id === tid) + 1).padStart(2, '0')}` }; },
@@ -3214,7 +3234,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
       render();
     },
     addT() { openAdd(); },
-    orgMo(el) { OMO = orgStep(orgMo(), +el.dataset.d); render(); },
+    orgMo(el) { OMO = orgStep(orgMo(), +el.dataset.d); OMD = TODAY.slice(0, 7); render(); },
     bdOpen(el) { const id = el.dataset.id; BDOPEN = BDOPEN === id ? '' : id; render(); const b = root.querySelector(`.bdc[data-id="${CSS.escape(id)}"]`); if (b) b.focus({ preventScroll: true }); },
     orgFold(el) { const n = orgNode(el.dataset.id), id = el.dataset.id; if (!n) return; const v = orgOn(n) ? 0 : 1; (S.ui.orgOpen = S.ui.orgOpen || {})[id] = v; save(); render(); const b = root.querySelector(`.ogt[data-id="${id}"]`); if (b) b.focus({ preventScroll: true }); },
     orgAdd(el) { if (ownerOnly()) orgAdd(el.dataset.kind, el.dataset.id || ''); },
@@ -3533,7 +3553,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     // 共有先にまだ届いていない変更があるときは、閉じる前にブラウザの確認を出す
     if ((Store.pending && Store.pending()) || AILOG.pending() || (LDS && LDS.pending())) { e.preventDefault(); e.returnValue = ''; }
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else dayTurn(); });
+  setInterval(dayTurn, 60000);
   if (Store.cloud) { Store.onRemote = applyRemote; Store.onPeek = (x) => { if (carryDeleted(x, S)) save(); }; }
 
   /* 録音データ：タイトルとメモの変更（編集履歴を残す）、ファイルの選択・ドラッグ・貼り付け */

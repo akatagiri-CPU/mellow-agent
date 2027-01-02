@@ -869,3 +869,27 @@ test('課とグループの目標：個人目標の合計を、番号だけの�
   s.master.org = { nodes: { h: N('h', 'hq', '', '見本本社', 1), x: N('x', 'dept', 'h', '1課', 1), g: N('g', 'group', 'x', '1-1', 1, 'a'), y: N('y', 'dept', 'h', '見本太郎の課', 2, 'c') }, mem: { a: 'g', b: 'g', d: 'g', e: 'g', f: 'x', c: 'y' }, edu: { c: true } };
   assert.deepEqual(boxGoals(s, '2027-01', '2027-01-01').slice(1), ['　組織にいる稼働中の人3名のうち、この月の目標がある人3名', '本社：目標45件（以前の計画99件）', '　1課：目標45件（以前の計画99件）', '　　1-1：目標35件（以前の計画99件）', '　課：目標なし（以前の計画99件）']);
 });
+
+/* ---------- 月の境目：前日の月が面談の月と違う日は、新しい月の目標と月間の数字も入れる ---------- */
+const turnApi = (target = 9, o = {}) => mockApi((u) => {
+  if (!u.pathname.endsWith('monthly')) return null;
+  const jan = [...u.searchParams.values()].includes('2027-01');
+  return reply(jan ? monthly({ days: [{ ...day('2027-01-01', 1, 2), plan: 1 }, { ...day('2027-01-05', 0, 0), plan: 2 }], totals: { m_wins: 2, m_days: 1, m_plan: 18, m_face: 5, m_home: 1 }, sales_target: target, ...o }) : monthly({ days: [day('2026-12-29', 1, 1), day('2026-12-31', 1, 1)], sync: { pending: false, last_synced_at: '2027-01-01T21:30:00Z' } }));
+});
+test('月の境目：1/2の集計で、12月分に加えて2027-01の目標と月間の数字が入る。2回目は変わらない', async () => {
+  assert.deepEqual(periodOf('2027-01-02').months, ['2026-12', '2027-01']); assert.equal(periodOf('2027-01-02').month, '2026-12');
+  const db = mockStore(), a = await once(db, '2027-01-02T05:00', { api: turnApi() }), M = db.doc.master;
+  assert.ok(a.wrote); assert.deepEqual([M.targets['a1|2026-12'], M.targets['a1|2027-01'], M.targets['a2|2027-01']], [15, 9, 9]);
+  assert.equal(M.mv['a1|2027-01'].sum.wins, 2); assert.equal(M.mv['a1|2027-01'].asOf, '2027-01-01'); assert.equal(M.metrics['a1|2026-12-27'].month, '2026-12'); assert.equal(M.metrics['a1|2026-12-27'].cum, 7);
+  assert.equal(M.mvSync.doneOn, '2027-01-02'); assert.ok(a.lines.some((l) => l.includes('新しい月（2027-01）の月間目標：MV日報に入っている人2名／まだの人0名')));
+  const was = JSON.stringify(M.targets), c = turnApi(); const b = await once(db, '2027-01-02T07:00', { api: c }); assert.deepEqual([b.wrote, c.calls.length, JSON.stringify(db.doc.master.targets)], [false, 0, was]);
+});
+test('月の境目：sales_target が空なら日別の計画の合計。どちらも無ければ入れない', async () => {
+  const at = async (api) => { const db = mockStore(); await once(db, '2027-01-02T05:00', { api }); return db.doc.master.targets; };
+  assert.equal((await at(turnApi(null)))['a1|2027-01'], 3);
+  assert.ok(!('a1|2027-01' in await at(turnApi(null, { days: [day('2027-01-01', 1, 2)] }))));
+});
+test('月の境目：手で入れた1月の目標は上書きせず、前回の自動の値なら新しい値に変える', async () => {
+  const s = state(); Object.assign(s.master, { targets: { 'a1|2027-01': 30, 'a2|2027-01': 8 }, mvSync: { targets: { 'a2|2027-01': 8 } } }); const db = mockStore(s);
+  await once(db, '2027-01-02T05:00', { api: turnApi() }); assert.deepEqual([db.doc.master.targets['a1|2027-01'], db.doc.master.targets['a2|2027-01']], [30, 9]);
+});
