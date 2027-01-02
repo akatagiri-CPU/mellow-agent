@@ -61,7 +61,7 @@ footer{margin-top:90px;font-size:15px;line-height:1.9}
 // 試作用：見ていた案の、同じ表示方法へ戻す。直接開いたときは3案の一覧へ戻る。公開時はこの script を消す
 {
   const q = new URLSearchParams(location.search), from = q.get('from');
-  if (/^[abc]$/.test(from)) document.querySelectorAll('a[href="../index.html"]').forEach(a => a.setAttribute('href', `../${from}/index.html${q.has('no3d') ? '?no3d' : ''}`));
+  if (/^(a[123]?|b|c)$/.test(from)) document.querySelectorAll('a[href="../index.html"]').forEach(a => a.setAttribute('href', `../${from}/index.html${q.has('no3d') ? '?no3d' : ''}`));
 }
 </script>
 </body>
