@@ -381,8 +381,8 @@
   }
   /* 個人の月間の数字（目標、現状、生産性、着地予測、区分）は、左の一覧と同じ listMo の月で出す。月次まとめなど、面談の月で見る所だけ mo を渡す */
   const tgOf = (tid, w, mo = listMo(w)) => DS.target(tid, mo);
-  /** その月の予定稼働日数（月間）。月が変わった直後で未入力なら、MV日報の稼働日数と残りの日数から出す（計算だけに使い、保存しない） */
-  function plOf(tid, w, mo = listMo(w)) { const p = planOf(metP(tid, moWeek(w, mo))), t = DS.trainee(tid); return p != null || mo === monthOf(w) || !t ? p : moTot(t, mo).planned; }
+  /** その月の予定稼働日数（月間）。今月の分が未入力なら、MV日報の稼働日数と残りの日数から出す（計算だけに使い、保存しない）。残りの日数も無ければ未入力のまま */
+  function plOf(tid, w, mo = listMo(w)) { const p = planOf(metP(tid, moWeek(w, mo))), t = DS.trainee(tid); return p != null || mo !== TODAY.slice(0, 7) || !t ? p : moTot(t, mo).planned; }
   /** 未入力のまま計算に使っている、自動の予定稼働日数。入力欄に「自動20」のように薄く出す */
   const plAuto = (tid, w, mo = listMo(w)) => (planOf(metP(tid, moWeek(w, mo))) == null ? plOf(tid, w, mo) : null);
   /** 生産性の目標達成基準の自動計算：月間目標 ÷ 予定稼働日数（小数第2位）。どちらかが無ければ未算出 */
@@ -394,6 +394,7 @@
     // 見ている週と月が違うとき（月が変わった直後など）は、週の記録ではなく、その月の実績から出す
     const t = mo === monthOf(w) ? null : DS.trainee(tid);
     if (t) { const o = mvCalc(t, w, mo); m = Object.assign({}, m, { prod: o.prod, fc: o.fc }); }
+    else if (!num(m.fc) && plAuto(tid, w, mo) != null) m = Object.assign({}, m, { fc: mvCalc(DS.trainee(tid), w, mo).fc }); // 予定稼働日数が自動のときの着地予測
     const tg0 = tgOf(tid, w, mo), tg = num(tg0) ? int(tg0) : null, fc = num(m.fc) ? int(m.fc) : null, prod = num(m.prod) ? m.prod : null, std = stdOf(tid, w, mo);
     return { m, tg, fc, prod, std, planned: plOf(tid, w, mo), gap: fc != null && tg != null ? fc - tg : null };
   }
@@ -787,11 +788,12 @@
     if (!num(o.wins)) return { c: 'na', t: '現状がまだ入っていません' };
     const n = int(o.plan) - int(o.wins);
     if (n <= 0) return { c: 'ok', t: n < 0 ? `目標達成　${-n}件上振れ` : '目標達成' };
-    if (!num(o.rest)) return { c: 'na', t: `契約あと${n}件　残り日数は未算出` };
+    if (!num(o.rest)) return { c: 'na', t: `契約あと${n}件　残り日数は未算出`, s: '残り日数は未算出' };
     if (o.rest <= 0) return { c: 'lk', t: `残り0日　契約あと${n}件不足` };
     return { c: 'lk', a: `残り${int(o.rest)}日で`, b: `契約 1日${Math.ceil(n / int(o.rest))}件`, z: '必要' };
   }
-  const needHtml = (o) => { const x = needOf(o); return x.t ? `<b>${x.t}</b>` : `${x.a} <b>${x.b}</b> ${x.z}`; };
+  /** short：すぐ上に「目標まで○件」と出ている枠では、件数を繰り返さない */
+  const needHtml = (o, short) => { const x = needOf(o); return x.t ? `<b>${(short && x.s) || x.t}</b>` : `${x.a} <b>${x.b}</b> ${x.z}`; };
   /** 合算予実と目標の差 */
   const fcNote = (o) => { if (!num(o.fc) || !num(o.plan)) return '<span>-</span>'; const d = int(o.plan) - int(o.fc); return d > 0 ? `目標まで <em class="lk">あと${d}件不足</em>` : d < 0 ? `<em class="ov">目標より${-d}件上振れ</em>` : '<em class="ov">目標どおり</em>'; };
   const mNum = (v, u) => (num(v) ? `<b>${int(v).toLocaleString('ja-JP')}</b>${u}` : '<b>-</b>');
@@ -2804,7 +2806,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   const isRookie = (t) => /新人/.test(`${t.dept || ''} ${labelOf(t)}`);
   /** 今月の記録がまだ1日も無いときに、日別明細へ並べる1日から今日までの空の行 */
   const blankDays = (mo) => (mo !== TODAY.slice(0, 7) ? [] : Array.from({ length: +TODAY.slice(8) }, (_, i) => ({ date: `${mo}-${String(i + 1).padStart(2, '0')}`, work: null })));
-  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), pw: moWeek(w, listMo(w)), wait: mvWait(t.id, listMo(w)), blank: blankDays(listMo(w)), per: perGoal(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, moWeek(w, listMo(w)))), auto: plAuto(t.id, w), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w)) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(listMo(w)), of: ofMo(listMo(w)) });
+  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), pw: moWeek(w, listMo(w)), wait: mvWait(t.id, listMo(w)), blank: blankDays(listMo(w)), per: perGoal(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, moWeek(w, listMo(w)))), auto: plAuto(t.id, w), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w), true) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(listMo(w)), of: ofMo(listMo(w)) });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);

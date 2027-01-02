@@ -1763,7 +1763,10 @@ async function sideUi(b, width) {
   await put('岡 美月', '0'); ok('0日は入れられない', (await pl('岡 美月').evaluate((e) => e.classList.contains('bad'))) && (await st()).master.metrics['t24|2026-12-13'].planned === 20);
   await H.go('#id=t24&tab=info');
   ok('基本情報に計算のもとが出る', (await H.text()).includes('月間目標 11件 ÷ 予定稼働日数 20日。目標を達成するのに必要な1日あたりの獲得件数です'));
-  await H.go('#targets'); await put('岡 美月', '');
+  // 空にしても、MV日報の残りの日数があれば自動の日数で計算を続ける。残りの日数も無い人だけ、未入力を知らせる
+  await H.go('#targets'); await put('岡 美月', ''); const au = [await pl('岡 美月').inputValue(), await pl('岡 美月').getAttribute('placeholder'), await row('岡 美月').locator('.pneed').count(), (await row('岡 美月').innerText()).includes('未算出')].join();
+  ok(`空にすると自動の日数で計算を続け、目標達成基準・着地予測が出る（${au}）`, au === ',自動17,0,false' && (await st()).master.metrics['t24|2026-12-13'].planned == null);
+  await pg.evaluate(() => { const X = window.MV.app.state().master, k = 't24|2026-12', v = (X.mv || {})[k] || window.MV.seedExternal.mv[k]; X.mv = Object.assign({}, X.mv, { [k]: Object.assign({}, v, { sum: Object.assign({}, v.sum, { rest: null }) }) }); }); await H.go('#org'); await H.go('#targets');
   const y = await pl('岡 美月').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.borderTopWidth, c.borderTopStyle].join(); });
   ok(`空にすると黄色の枠と赤い注意が出て、目標達成基準・着地予測は未算出（${y}）`, y === 'rgb(255, 249, 219),rgb(227, 166, 0),2px,solid' && (await row('岡 美月').locator('.pneed').innerText()) === '予定稼働日数が未入力です（目標達成基準・着地予測は未算出）' && (await row('岡 美月').innerText()).split('未算出').length === 4);
   await H.go('#id=t24&tab=now');
@@ -2879,6 +2882,7 @@ async function planCard(b, width) {
   await inp.fill('18'); await inp.press('Tab'); await H.w(300);
   ok('欄を離れても保存し、次の欄（サポートあり）へ移る', (await st()).master.metrics['t24|2026-12-13'].planned === 18 && (await pg.evaluate(() => document.activeElement.dataset.sup)) === 'wins');
   for (const x of ['0', '32', '1.5', 'あ']) { await inp.fill(x); await inp.press('Enter'); await H.w(120); ok(`「${x}」は保存しない`, (await inp.evaluate((e) => e.classList.contains('bad'))) && (await st()).master.metrics['t24|2026-12-13'].planned === 18); }
+  await pg.evaluate(() => { const X = window.MV.app.state().master, k = 't24|2026-12', v = (X.mv || {})[k] || window.MV.seedExternal.mv[k]; X.mv = Object.assign({}, X.mv, { [k]: Object.assign({}, v, { sum: Object.assign({}, v.sum, { rest: null }) }) }); }); // MV日報の残りの日数も無い人
   await inp.fill(''); await inp.press('Enter'); await H.w(300);
   const c = await inp.evaluate((e) => { const x = getComputedStyle(e), p = getComputedStyle(e, '::placeholder'), cv = document.createElement('canvas').getContext('2d'); cv.font = `${p.fontWeight} ${p.fontSize} ${p.fontFamily}`; return { bg: x.backgroundColor, bd: x.borderTopColor, ph: p.color, t: e.placeholder, fit: cv.measureText(e.placeholder).width <= e.clientWidth + 1 }; });
   ok(`空にすると黄色の枠と赤い「予定 -」が出て、文字が切れない（${JSON.stringify(c)}）`, c.bg === 'rgb(255, 249, 219)' && c.bd === 'rgb(227, 166, 0)' && c.ph === RED && c.t === '-' && c.fit && (await lines())[0] === `予定|${RED}`);
@@ -2927,7 +2931,7 @@ async function noOldNums(b, width) {
   await pg.locator('#mvsec [data-sup="wins"]').click(); await pg.keyboard.type('1'); await pg.keyboard.press('Tab'); await H.w(500);
   ok('サポートありを入れると、その月の値として保存される', await pg.evaluate(() => window.MV.app.state().master.sup['t22|2026-12'].wins === 1));
   // 予定稼働日数の案内
-  await edit("Object.keys(s.master.metrics).concat(Object.keys(window.MV.seedExternal.metrics)).filter((k) => k.startsWith('t24|2026-12')).forEach((k) => { s.master.metrics[k] = Object.assign({}, window.MV.seedExternal.metrics[k], s.master.metrics[k], { planned: null, fc: null }); });");
+  await edit("Object.keys(s.master.metrics).concat(Object.keys(window.MV.seedExternal.metrics)).filter((k) => k.startsWith('t24|2026-12')).forEach((k) => { s.master.metrics[k] = Object.assign({}, window.MV.seedExternal.metrics[k], s.master.metrics[k], { planned: null, fc: null }); }); " + "const X = s.master, k = 't24|2026-12', v = (X.mv || {})[k] || window.MV.seedExternal.mv[k]; X.mv = Object.assign({}, X.mv, { [k]: Object.assign({}, v, { sum: Object.assign({}, v.sum, { rest: null }) }) });"); // MV日報の残りの日数も無い人
   await H.go('#id=t24&tab=now');
   ok('予定稼働日数が空の人は、見出しの行の欄が黄色になる', (await pg.locator('#mvsec .mvbar .kpl.need').count()) === 1);
   await H.go('#targets'); ok('「月間目標と目標達成基準」でも、その人の欄が黄色', (await pg.locator('.tr2.need', { hasText: '岡 美月' }).count()) === 1);
@@ -3625,7 +3629,7 @@ async function personMonth(b, width) {
   await H.go('#targets'); const tr = await pg.evaluate(() => { const r = [...document.querySelectorAll('.tr2')].map((e) => [e.querySelector('a').textContent, e.querySelector('.pld').value, e.querySelector('.pld').placeholder, e.querySelector('.ast').textContent, e.classList.contains('need')].join('/')), i = document.querySelector('.pld'); return { r, cut: i.scrollWidth > i.clientWidth + 1 }; });
   ok(`月間目標の表も同じ「自動20」で、計算できない人だけ未入力の印が付く（${tr.r.join('、')}）`, tr.r.join() === '見本 一郎//自動20/1.20/false,見本 二郎//-/未算出/true' && !tr.cut);
   await H.go('#org'); await H.w(900); await at('2027-01-04'); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.w(250); await pg.evaluate(() => { window.MV.app.state().ui.week = '2027-01-03'; }); const a2 = await see(), p2 = await pl();
-  ok(`次の週（1/3）からは今までどおり未入力として知らせ、自動の日数も出さない（${p2.ph}、${a2.std}）`, p2.v === '' && p2.ph === '-' && p2.need && a2.std.includes('未算出') && p2.saved === '');
+  ok(`次の週（1/3）に進んでも、自動の日数と目標達成基準で続ける（${p2.ph}、${a2.std}、${a2.why}）`, p2.v === '' && p2.ph === '自動20' && !p2.need && a2.std.includes('1.20') && !/未入力|未算出/.test(a2.why) && p2.saved === '');
   await pg.evaluate(() => { const i = document.querySelector('#mvsec [data-num="planned"]'); i.value = '24'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await H.w(500); const a3 = await see(), p3 = await pl();
   ok(`入力すると、その日数が優先される（${p3.v}日、${a3.std}）`, p3.v === '24' && a3.std.includes('1.00') && p3.saved === 'q1|2027-01-03=24');
   await at('2027-01-02'); await pg.evaluate(() => { const M = window.MV.app.state().master; M.metrics['q1|2027-01-03'].planned = 20; window.MV.DataSource.useLocal(M); document.dispatchEvent(new Event('visibilitychange')); });
