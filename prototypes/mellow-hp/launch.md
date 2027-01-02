@@ -33,15 +33,15 @@ mellow-jp.biz をそのまま使うには、ネームサーバーを Cloudflare 
 
 ## 置くファイル
 
-採用した案のフォルダを、公開用フォルダの直下に置く。
+採用案は A2-3（2027年1月2日に確定）。`a2-3/` の中身を、公開用フォルダの直下に置く。
 
 | 公開用フォルダ | 元のファイル |
 | --- | --- |
-| index.html、hero.webp、hero-sp.webp、ogp.jpg、favicon.svg | 採用した案のフォルダ |
+| index.html、hero.webp、hero-sp.webp、ogp.jpg、favicon.svg | a2-3/ |
 | column/index.html | column/ |
 | sitemap.xml、robots.txt | このフォルダ |
 
-- 採用案の中の、コラムへのリンク（上部メニュー、スマホ用メニュー、ページ下部の3か所）は、`../column/index.html?from=案の記号` を `column/` に直す。`?from=` を残さない。
+- 採用案の中の、コラムへのリンク（上部メニュー、スマホ用メニュー、ページ下部の3か所）は、`../column/index.html?from=a2-3` を `column/` に直す。`?from=` を残さない。
 - 採用案の script のうち、「コラムへ、3Dなしの指定を引き継ぐ」の1行を消す。
 - column/index.html の `../index.html`（ロゴとホームの2か所）は `../` に直す。公開用フォルダでは、これがトップページになる。
 - column/index.html の最後にある「試作用」の script を消す。残すと、`?from=` 付きで開かれたときに、公開していない案のページへ進んでしまう。
