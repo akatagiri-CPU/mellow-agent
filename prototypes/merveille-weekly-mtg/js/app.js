@@ -381,8 +381,10 @@
   }
   /* 個人の月間の数字（目標、現状、生産性、着地予測、区分）は、左の一覧と同じ listMo の月で出す。月次まとめなど、面談の月で見る所だけ mo を渡す */
   const tgOf = (tid, w, mo = listMo(w)) => DS.target(tid, mo);
-  /** その月の予定稼働日数（月間）。月が変わった直後で未入力なら、MV日報の稼働日数と残りの日数から出す */
+  /** その月の予定稼働日数（月間）。月が変わった直後で未入力なら、MV日報の稼働日数と残りの日数から出す（計算だけに使い、保存しない） */
   function plOf(tid, w, mo = listMo(w)) { const p = planOf(metP(tid, moWeek(w, mo))), t = DS.trainee(tid); return p != null || mo === monthOf(w) || !t ? p : moTot(t, mo).planned; }
+  /** 未入力のまま計算に使っている、自動の予定稼働日数。入力欄に「自動20」のように薄く出す */
+  const plAuto = (tid, w, mo = listMo(w)) => (planOf(metP(tid, moWeek(w, mo))) == null ? plOf(tid, w, mo) : null);
   /** 生産性の目標達成基準の自動計算：月間目標 ÷ 予定稼働日数（小数第2位）。どちらかが無ければ未算出 */
   function autoStd(tid, w, mo = listMo(w)) { const tg = tgOf(tid, w, mo), pl = plOf(tid, w, mo); return num(tg) && pl != null ? Math.round((int(tg) / pl) * 100) / 100 : null; }
   /** この人だけの目標達成基準があればその値、なければ自動計算。以前の全員共通の値（pstd.def）は使わない */
@@ -2135,8 +2137,8 @@ ${MOB && !o.noHead ? `<p class="mut mwho2">何を・誰が・いつまでに を
   function mbEffect(t, x) {
     const nx = add(x.w, 7); if (nx > CUR) return '<p class="mut">翌週の実績が入ると出ます</p>';
     const a = x.act, b = wkAct(t, nx), mid = nx === CUR, out = [];
-    if (num(a.prod) && num(b.prod)) { const d = b.prod - a.prod, c = d >= 0.05 - 1e-9 ? 'g' : d <= -0.05 + 1e-9 ? 'r' : 'n'; out.push(`<p><b class="c-${c}">${{ g: '上向き', r: '下向き', n: '横ばい' }[c]}</b>${mid ? '<span class="mut">（翌週は途中）</span>' : ''}</p><p>生産性 ${a.prod.toFixed(2)}から${b.prod.toFixed(2)}（${sg2(d)}）</p>`); }
-    if (num(a.wins) && num(b.wins)) out.push(`<p>獲得 ${a.wins}件から${b.wins}件（${sgn(b.wins - a.wins)}件）</p>`);
+    if (num(a.prod) && num(b.prod)) { const d = b.prod - a.prod, c = d >= 0.05 - 1e-9 ? 'g' : d <= -0.05 + 1e-9 ? 'r' : 'n'; out.push(`<p><b class="c-${c}">${{ g: '上向き', r: '下向き', n: '横ばい' }[c]}</b>${mid ? '<span class="mut">（翌週は途中）</span>' : ''}</p><p>生産性 ${a.prod.toFixed(2)}から${b.prod.toFixed(2)}<span class="dfb">（${sg2(d)}）</span></p>`); }
+    if (num(a.wins) && num(b.wins)) out.push(`<p>獲得 ${a.wins}件から${b.wins}件<span class="dfb">（${sgn(b.wins - a.wins)}件）</span></p>`);
     const s = STG.map(([p, q, name], i) => { const u = rt(a[p], a[q]), v = rt(b[p], b[q]); return num(u) && num(v) && u > 0 ? { i, name, u, v, r: Math.abs(v / u - 1) } : null; }).filter(Boolean).sort((p, q) => q.r - p.r)[0];
     if (s && s.r >= 0.05) out.push(`<p>${s.name} ${stTxt(s.i, s.u)}から${stTxt(s.i, s.v)}</p>`);
     const ev = {}; promsOf(t.id, x.w).forEach((p) => { const e = evOf(p); if (e && e !== 'wait') ev[e] = (ev[e] || 0) + 1; });
@@ -2423,7 +2425,7 @@ ${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>'
 <div class="elist" id="elist" role="tabpanel" aria-labelledby="etab_${endTab}">${body}</div></section>`;
   }
   /** 予定稼働日数（月間）が未入力か。月が変わった直後は、MV日報の稼働日数と残りの日数で分かっていれば未入力に数えない */
-  const planNeed = (t, w) => { const mo = listMo(w); return planOf(metP(t.id, moWeek(w, mo))) == null && (mo === monthOf(w) || moTot(t, mo).planned == null); };
+  const planNeed = (t, w) => { const mo = listMo(w); return plOf(t.id, w, mo) == null; };
   function viewTargets() {
     const w = S.ui.week, mo = listMo(w), pw = moWeek(w, mo);
     const ts = activeAt(w), cmn = DS.commonTarget(mo);
@@ -2431,7 +2433,7 @@ ${cell('最終着地予測', x.fc == null ? '<span class="mut">未算出</span>'
     return `<section class="box page"><header class="ph2"><h1>月間目標と目標達成基準<span>${mLabel(mo)}</span></h1><p class="mut sm">入れた値はその場で保存されます。区分の自動判定にすぐ反映されます。目標達成基準＝その月の月間目標 ÷ 予定稼働日数（目標を達成するのに必要な1日あたりの獲得件数）</p></header>
 <div class="pad"><div class="kv wide"><span class="k">${mLabel(mo)}の月間目標（全員共通）</span><div class="v">${ie(`master.tgdef.${mo}`, { int: 1, label: '月間目標（全員共通）', cls: 'n boxed', ph: '-', r: 1 })}<span class="unit">件</span><small class="mut">この人の月間目標が空の人は、この値を使います</small></div></div>
 <div class="tl"><div class="th"><span>名前</span><span>${mLabel(mo)}の月間目標</span><span>予定稼働日数<br>（月間）</span><span>目標達成基準<br>（自動）</span><span>この人だけの<br>目標達成基準</span><span>着地予測</span><span>今の区分</span></div>
-${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, pw), mt = pw === w ? null : moTot(t, mo), as = mt && x.planned == null && num(x.tg) && mt.planned > 0 ? Math.round((x.tg / mt.planned) * 100) / 100 : autoStd(t.id, pw), np = planNeed(t, w), fc = x.fc == null && mt && num(mt.fc) ? int(mt.fc) : x.fc; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-w="${pw}" data-t="int" value="${x.planned == null ? '' : x.planned}" placeholder="${mt && x.planned == null && num(mt.planned) ? mt.planned : '-'}" aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="目標達成基準（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの目標達成基準">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの目標達成基準`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${fc == null ? '未算出' : fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（目標達成基準・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
+${ts.length ? '' : '<p class="empty-note">まだ新人が登録されていません。</p>'}${ts.map((t) => { const tk = `master.targets.${t.id}|${mo}`; if (getP(tk) === undefined) { const v0 = DS.ownTarget(t.id, mo); if (v0 != null) setP(tk, int(v0)); } const x = nums(t.id, pw), mt = pw === w ? null : moTot(t, mo), pv = planOf(metP(t.id, pw)), pa = plAuto(t.id, w), as = autoStd(t.id, w), np = planNeed(t, w), fc = x.fc == null && mt && num(mt.fc) ? int(mt.fc) : x.fc; return `<div class="tr2${np ? ' need' : ''}"><a href="${hp(t.id, 'info')}">${esc(t.name)}</a><span data-l="月間目標">${ie(tk, { int: 1, label: `${t.name}の月間目標`, cls: 'n boxed tg' + (x.tg == null ? ' need' : ''), ph: cmn != null ? `共通 ${int(cmn)}` : '-', r: 1 })}<span class="unit">件</span></span><span data-l="予定稼働日数"><input class="ie boxed n pld" type="text" inputmode="numeric" autocomplete="off" data-num="planned" data-tid="${t.id}" data-w="${pw}" data-t="int" value="${pv == null ? '' : pv}" placeholder="${pa == null ? '-' : '自動' + pa}"${pa == null ? '' : ` title="${MV.nippo.AUTOT}"`} aria-label="${esc(t.name)}の予定稼働日数（月間）"${np ? ` aria-describedby="pn_${t.id}"` : ''}><span class="unit">日</span></span><span data-l="目標達成基準（自動）" class="ast">${as == null ? '未算出' : as.toFixed(2)}</span><span data-l="この人だけの目標達成基準">${ie(`master.pstd.per.${t.id}`, { num: 1, label: `${t.name}だけの目標達成基準`, cls: 'n boxed', ph: '未設定', r: 1 })}</span><span data-l="着地予測">${fc == null ? '未算出' : fc + '件'}</span><span>${badge(clsOf(t.id, w).c)}</span>${np ? `<p class="pneed" id="pn_${t.id}">予定稼働日数が未入力です（目標達成基準・着地予測は未算出）</p>` : ''}</div>`; }).join('')}</div>
 <div class="opsec"><h2 class="oph">所属の箱・区分ラベルの選択肢</h2><p class="mut sm">人を追加と基本情報で選ぶ選択肢です。追加と削除ができ、全員で共通です。</p><div class="opgrid">${optEd('dept')}${optEd('label')}</div></div></div></section>`;
   }
 
@@ -2802,7 +2804,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   const isRookie = (t) => /新人/.test(`${t.dept || ''} ${labelOf(t)}`);
   /** 今月の記録がまだ1日も無いときに、日別明細へ並べる1日から今日までの空の行 */
   const blankDays = (mo) => (mo !== TODAY.slice(0, 7) ? [] : Array.from({ length: +TODAY.slice(8) }, (_, i) => ({ date: `${mo}-${String(i + 1).padStart(2, '0')}`, work: null })));
-  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), pw: moWeek(w, listMo(w)), wait: mvWait(t.id, listMo(w)), blank: blankDays(listMo(w)), per: perGoal(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, moWeek(w, listMo(w)))), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w)) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(listMo(w)), of: ofMo(listMo(w)) });
+  const mvSec = (t, w) => MV.nippo.section({ o: mvCalc(t, w), pw: moWeek(w, listMo(w)), wait: mvWait(t.id, listMo(w)), blank: blankDays(listMo(w)), per: perGoal(t, w), sup: supOf(t.id, w), tid: t.id, tab: S.ui.mvTab, ro: !!endOf(t.id), planned: planOf(metP(t.id, moWeek(w, listMo(w)))), auto: plAuto(t.id, w), std: stdOf(t.id, w), rookie: isRookie(t), mob: MOB, open: !!S.ui.open.mvmore, need: MOB ? needHtml(mvCalc(t, w)) : '', needc: MOB ? needOf(mvCalc(t, w)).c : '', fcn: MOB ? fcNote(mvCalc(t, w)) : '', mon: mLabel(listMo(w)), of: ofMo(listMo(w)) });
   /** サポートありの手入力（獲得のみ。その月の合計）。自動計算だけを描き直し、入力中の欄はそのままにする */
   function saveSup(el) {
     const tid = el.dataset.tid, w = S.ui.week, k = el.dataset.sup, t = DS.trainee(tid);

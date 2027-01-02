@@ -200,12 +200,15 @@
     window.addEventListener('scroll', hide, true);
   })();
 
+  const AUTOT = '未入力のため、MV日報の稼働日数と残りの日数の合計を自動で使っています。1から31の整数を入れると、その値を使います';
   /** 手で入れる欄と詳しい表。PCとスマホで同じものを使う */
   function parts(x) {
     const { o } = x;
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
-    const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '-' : `<strong>${x.planned}</strong>日`}</p>`
-      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}"${x.pw ? ` data-w="${esc(x.pw)}"` : ''} value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
+    // 未入力でも今月の分を自動で計算できたときは、入力欄に「自動20」と薄く出す。入力済みの値とは見た目を分け、保存もしない
+    const np = !num(x.planned), au = np && num(x.auto), ng = np && !au, ttl = '予定稼働日数（月間）。' + (au ? AUTOT : '1から31の整数');
+    const plan = x.ro ? `<p class="kpx${ng ? ' ng' : ''}">予定 ${ng ? '-' : `<strong>${np ? x.auto : x.planned}</strong>日${au ? '（自動計算）' : ''}`}</p>`
+      : `<label class="kpx${ng ? ' ng' : ''}">予定<input class="ie kpl${ng ? ' need' : au ? ' auto' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}"${x.pw ? ` data-w="${esc(x.pw)}"` : ''} value="${np ? '' : x.planned}" placeholder="${au ? '自動' + x.auto : '-'}" title="${ttl}" aria-label="予定稼働日数（月間）${au ? `。未入力のため自動計算の${x.auto}日を使用中` : ''}">${ng ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">${x.of || ""}目標達成基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
@@ -262,5 +265,5 @@ ${P.tabs}</section>`;
     m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-m="no"]')) close(); });
     m.querySelector('[data-m="no"]').focus();
   }
-  MV.nippo = { perCards, NOLINK, BLANK, COL, rowsOf, hitCnt, counter, calc, support, coachKpi, coachComparison, supportHtml, section, openBig };
+  MV.nippo = { AUTOT, perCards, NOLINK, BLANK, COL, rowsOf, hitCnt, counter, calc, support, coachKpi, coachComparison, supportHtml, section, openBig };
 })();
