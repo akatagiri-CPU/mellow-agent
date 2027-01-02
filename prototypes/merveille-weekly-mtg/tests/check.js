@@ -142,7 +142,7 @@ async function open(b, width, tag, hash = '', o = {}) {
   H.openAll = async () => { await pg.evaluate(() => document.querySelectorAll('.plist .pgx:not(.open):not(.qopen) :is(.gcbtn, button.gbt)').forEach((b) => b.click())); await H.w(); };
   /** 月間レビューで、その週の詳しい記録を開く */
   H.week = async (d) => { if (await pg.locator('[data-a="mbBack"]').count()) await H.click('[data-a="mbBack"]'); await H.click(`.mbm [data-v="${d.slice(0, 7)}"]`); await H.click(`[data-a="mbOpen"][data-w="${d}"]`); };
-  H.boxName = async () => (await pg.locator('.bh h1').innerText()).split('\n')[0].replace(/(重点|要注意|順調|管理終了)$/, '').trim();
+  H.boxName = async () => (await pg.locator('.bh h1').innerText()).split('\n')[0].replace(/(重点|要注意|順調|管理終了|判定前)$/, '').trim();
   H.noHScroll = async () => pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   H.typeCe = async (loc, txt) => { await loc.click(); await pg.keyboard.press('Control+End'); await pg.keyboard.type(txt); await H.w(); };
   H.blur = async () => { await pg.evaluate(() => document.activeElement && document.activeElement.blur()); await H.w(); };
@@ -2293,7 +2293,9 @@ async function trendBackAt(b, width, today) {
   ok('予定稼働日数を入れると目標達成基準の点線が出る（12件 ÷ 20日 = 0.60）', x.sd === 1 && x.t.includes('0.60') && !x.t.includes('目標達成基準は未設定'));
   await H.go('#id=z1&tab=past');
   const thu = await pg.evaluate(() => new Date().getDay() >= 4); // 空から始めたデータは端末の日付で動く。木曜（面談日）からは、書いていない今週の1週だけを未記入に数える
-  let rowsN = 0; for (const m of await pg.locator('.mbm button').evaluateAll((a) => a.map((e) => e.dataset.v))) { await H.click(`.mbm [data-v="${m}"]`); rowsN += await pg.locator('.mbtb tbody tr').count(); }
+  let rowsN = 0; // 1月は新しい年の画面から始まるので、年を順に選んで全部の月を見る。最後に、今週がある月へ戻って未記入を読む
+  for (const y of await pg.locator('.mbs select option').allInnerTexts()) { await pg.locator('.mbs select').selectOption(y); await H.w(120); for (const m of (await pg.locator('.mbm button').evaluateAll((a) => a.map((e) => e.dataset.v))).filter((v) => v.startsWith(y))) { await H.click(`.mbm [data-v="${m}"]`); rowsN += await pg.locator('.mbtb tbody tr').count(); } }
+  const cw = wk.ws[11].slice(0, 7); await pg.locator('.mbs select').selectOption(cw.slice(0, 4)); await H.w(120); await H.click(`.mbm [data-v="${cw}"]`);
   ok(`月間レビューにも、始めた週より前の取り込んだ週が並び、未記入には数えない（${rowsN}週）`, rowsN >= 10 && (await pg.locator('.mbs').innerText()).includes(`未記入 ${thu ? 1 : 0}週`));
   // 取り込んだ数字が1つも無い人
   await H.go('#id=z2&tab=trend');
@@ -3543,7 +3545,7 @@ async function monthTurn(b, width) {
   ok('開いたままでも、1/1になると組織と計画が1月に切り替わる', (await tx('.omo b')) === '2027年1月');
   await pg.clock.setFixedTime(new Date('2027-01-02T10:00:00')); await boot(); const c = await see();
   ok(`1/2（土）は、数字が無くても月単位の画面がすべて1月（${[c.org, c.board, c.tg, c.side, c.card, c.lead, c.sw].join('、')}）`, c.org === '2027年1月' && c.board === '2027年1月' && c.tg === '1月' && c.side === '目標 -現状 -差 未算出' && c.card.startsWith('目標-実績-') && c.lead.startsWith('グループの1月実績') && c.sw.endsWith('〜1月') && c.lmo === '1月の目標と現状' && c.gp === '未算出,未算出');
-  ok('1/2の週報は、今までどおり12月の実績を振り返る', /12月/.test(c.now) && !/1月の実績/.test(c.now.replace(/1[12]月の実績/g, '')) && (await pg.evaluate(() => window.MV.app.state().ui.week)) === '2026-12-27' && c.now.includes('11件'));
+  ok('1/2の個人画面も、月間の実績は1月。12月の件数と基準を出さない', /1月/.test(c.now) && !/12月の(実績|目標達成基準)/.test(c.now) && (await pg.evaluate(() => window.MV.app.state().ui.week)) === '2026-12-27' && !c.now.includes('11件'));
   ok('横スクロール、計算できない表示、禁止記号がない', await H.noHScroll() && !/NaN|undefined|Infinity/.test(c.now) && !(await pg.evaluate(BADSCAN)));
   // 1月の目標と予定稼働日数を入れる。12月の値は変わらない
   const s0 = await st(); await H.go('#targets'); const row = pg.locator('.tr2', { hasText: '見本 二郎' }); ok('1月の予定稼働日数は、12月の値を写さず未入力', (await row.locator('.pld').inputValue()) === '' && (await pg.locator('.tr2.need').count()) === 2);
@@ -3557,6 +3559,68 @@ async function monthTurn(b, width) {
   ok('前の週を選ぶと、左の一覧と月間目標はその週の月（12月）に戻る', (await tx('.ph2 h1 span')) === '12月' && (await tx('.pgx[data-g="org:g1"] > .gsum p')) === '目標 40件現状 33件不足 7件' && (await tx('.lmo')) === '');
   await pg.clock.setFixedTime(new Date('2027-01-04T10:00:00')); await boot(); await H.go('#targets');
   ok('1/3の週に進んでも、先に入れた予定稼働日数と目標がそのまま使われる', (await tx('.ph2 h1 span')) === '1月' && (await row.locator('.pld').inputValue()) === '20' && (await row.locator('.tg').inputValue()) === '10' && (await tx('.lmo')) === '');
+  await H.ctx.close();
+}
+
+/* 個人画面の月間の数字：月が変わった日から、暦の今月の実績と目標で出す。前の月は月間レビューで見る */
+async function personMonth(b, width) {
+  const H = await open(b, width, `個人画面の月${width}`), { pg, ok } = H, K = 'merveille-weekly-mtg:v2', mob = mobileW(width), at = (d) => pg.clock.setFixedTime(new Date(d + 'T10:00:00'));
+  await at('2026-12-31'); await H.reset(); await H.w(700);
+  await pg.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k)), M = s.master, P = ['q1', 'q2'];
+    Object.assign(M, { blank: true, since: '2026-12-06', added: Object.fromEntries(P.map((id, i) => [id, { id, name: `見本 ${'一二'[i]}郎`, main: '', dept: '見本課', label: '', join: '', start: '2026-11-01' }])), edits: {}, ended: {}, metrics: {}, cls: {}, targetManual: {}, tgdef: {}, pstd: { per: {} } });
+    M.targets = { 'q1|2026-12': 30, 'q1|2027-01': 24, 'q1|2027-02': 21, 'q2|2026-12': 10 };
+    const D = (n, f) => Array.from({ length: n }, (_, i) => [i + 1, i < 25 ? 1 : 0, i < 25 ? 1 : 0, i < 25 ? 1 : 0, 40, 60, 12, 6, 4, 1, 1, 0]);
+    M.mv = { 'q1|2026-12': { at: '2026-12-31T05:00', asOf: '2026-12-30', days: D(31), sum: { work: 25, wins: 25, visits: 1000, face: 300, main: 150, rest: 0, fc: 25 } } };
+    M.mvSync = { at: '2027-01-02T05:00', allAt: '2027-01-02T05:00' };
+    M.metrics['q1|2026-12-27'] = { month: '2026-12', planned: 24, worked: 25, cum: 25, prod: 1, fc: 25, asOf: '2026-12-30' };
+    s.prom = {}; s.pres = {}; s.com = {}; s.wk = { 'q1|2026-12-27': { pre: { gap: '見本の課題' } } }; s.ui = {}; addEventListener('pagehide', () => { if (!window.__keep) localStorage.setItem(k, JSON.stringify(s)); });
+  }, K);
+  const boot = async () => { await pg.reload(); await H.w(500); }, tx = (q) => pg.evaluate((x) => { const e = document.querySelector(x); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, q);
+  const see = async () => {
+    await H.go('#org'); await H.go('#id=q1&tab=now'); if (mob) { await pg.locator('.mtabs [data-v="num"], .mfoot [data-v="num"], [data-a="mTab"][data-v="num"]').first().click().catch(() => {}); await H.w(150); }
+    return pg.evaluate(() => {
+      const t = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : ''), sec = document.querySelector('#mvsec'), c = window.MV.DataSource, kp = {};
+      sec.querySelectorAll('.kp').forEach((e) => { kp[t(e.querySelector('span'))] = [t(e.querySelector('b')), t(e.querySelector('small'))].join('|'); });
+      const days = [...sec.querySelectorAll('[data-mvp="day"] tbody th')].map(t);
+      return { kp, days, tab: t(sec.querySelector('#mvt_day')), std: t([...sec.querySelectorAll('.mvbar .kpx')].pop()), plan: (sec.querySelector('[data-num="planned"]') || {}).value, pw: (sec.querySelector('[data-num="planned"]') || { dataset: {} }).dataset.w, goal: t(sec.querySelector('.mvgoal')), all: t(sec), cls: t(document.querySelector('.bh .bd, .mwho .bd')), why: t(document.querySelector('.why')), pill: t(document.querySelector('.mvpl')), al: [...document.querySelectorAll('#alerts .wal')].map(t).join() };
+    });
+  };
+  await boot(); const d = await see(), g = (x, k) => x.kp[k] || '';
+  ok(`月末の12/31は12月のまま（${g(d, '現状')}、${d.std}、${d.cls}、${d.why}）`, g(d, '現状').startsWith('25件') && g(d, '現状').includes('30件') && g(d, '稼働日数').startsWith('25日') && d.std.includes('1.25') && d.cls === '要注意' && d.days[0] === '12/1' && d.days.length === 31 && d.plan === '24');
+  // 開いたまま日付が変わったとき
+  await H.w(900); await at('2027-01-01'); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.w(250); const live = await pg.evaluate(() => document.querySelector('#mvsec').textContent);
+  ok('個人画面を開いたままでも、1/1になると1月に切り替わる', live.includes('24件') && !live.includes('25件') && !live.includes('12/1'));
+  await at('2027-01-02'); await boot(); const e = await see();
+  ok(`1/2は、実績が無くても1月の目標と空の実績になる（${JSON.stringify(e.kp)}）`, g(e, '現状').startsWith('-') && g(e, '現状').includes('24件') && g(e, '稼働日数').startsWith('-') && g(e, '月間生産性').startsWith(mob ? '-' : '未算出') && ['訪問', '総対面', '主権対面'].every((k) => g(e, k).startsWith('-')) && !e.all.includes('未連携') && e.std.includes('未算出') && e.plan === '' && e.goal.includes('24件') && !e.goal.includes('30件'));
+  ok(`日別明細は1/1から今日まで並ぶ（${e.days.join('、')}、${e.tab}）`, e.days.join() === '1/1,1/2' && e.tab.includes('0日分'));
+  ok(`12月の結果では要注意にせず「判定前」と出す（${e.cls}、${e.why}、${e.pill}）`, e.cls === '判定前' && e.why === '1月の実績が入ると判定します' && e.al === '' && (mob || e.pill === '1月の実績はまだありません'));
+  ok('左の一覧の目標と区分も同じ1月', await pg.evaluate(() => { const a = document.querySelector('.plist .pp[data-tid="q1"]'); return !!a && a.title.startsWith('判定前') && a.querySelector('.gp').textContent === '未算出'; }));
+  ok('横スクロール、計算できない表示、禁止記号がない', await H.noHScroll() && !(await pg.evaluate(BADSCAN)) && !/NaN|Infinity|undefined/.test(e.all));
+  if (process.env.SHOT) await pg.screenshot({ path: `${process.env.SHOT}_${width}.png`, fullPage: true });
+  // 基本情報、月間レビュー、推移
+  await H.go('#id=q1&tab=info'); const inf = await tx('.info');
+  ok('基本情報の月間目標と区分の決まり方も1月', inf.includes('1月の月間目標') && !inf.includes('12月の') && inf.includes('1月の実績が入ると判定します'));
+  await H.go('#id=q1&tab=past'); const m1 = await tx('.mbm .on'); await pg.click('.mbm [data-v="2026-12"]'); await H.w(200); const rv = await tx('#mboard');
+  ok(`月間レビューは1月から始まり、12月を選ぶと12月の数字が見られる（${m1}）`, m1 === '1月' && rv.includes('月間累計 25件') && rv.includes('目標30件') && rv.includes('12月の目標達成基準1.25') && rv.includes('見本の課題') && await (async () => { await pg.click('.mbm [data-v="2027-01"]'); await H.w(150); const r = (await tx('.mbm .on')) === '1月'; await pg.click('.mbm [data-v="2026-12"]'); await H.w(150); return r; })());
+  await H.go('#id=q1&tab=trend'); const cal = await tx('.cmo b'); await pg.click('#mcal [data-d="-1"]'); await H.w(150);
+  ok(`推移のカレンダーも1月から始まり、12月に戻せる（${cal}）`, cal === '1月' && (await tx('#mcal .mcsum')).includes('契約合計 25件'));
+  // 予定稼働日数は1月の分に入り、12月は変わらない
+  await see(); if (mob) await pg.evaluate(() => { const i = document.querySelector('#mvsec [data-num="planned"]'); i.value = '20'; i.dispatchEvent(new Event('change', { bubbles: true })); }); else { await pg.fill('#mvsec [data-num="planned"]', '20'); await H.blur(); } await H.w(700);
+  const sv = await pg.evaluate(() => { const M = window.MV.app.state().master; return [M.metrics['q1|2027-01-03'] && M.metrics['q1|2027-01-03'].planned, M.metrics['q1|2026-12-27'].planned, M.mv['q1|2026-12'].days.length, M.targets['q1|2026-12']].join(); }), f = await see();
+  ok(`個人画面で入れた予定稼働日数は1月に入り、12月の記録は変わらない（${sv}、${f.std}）`, sv === '20,24,31,30' && f.plan === '20' && f.std.includes('1.20'));
+  // 1月の実績が入った日
+  await pg.evaluate(() => { const M = window.MV.app.state().master; M.mv['q1|2027-01'] = { at: '2027-01-03T05:00', asOf: '2027-01-02', days: [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [2, 1, 1, 1, 40, 60, 12, 6, 4, 1, 1, 0]], sum: { work: 1, wins: 1, visits: 40, face: 12, main: 6, rest: 19, fc: 20 } }; window.MV.DataSource.useLocal(M); });
+  const n = await see(); ok(`1月の実績が入ると、1月の数字で判定する（${g(n, '現状')}、${n.cls}、${n.why}）`, g(n, '現状').startsWith('1件') && g(n, '稼働日数').startsWith('1日') && n.days.join() === '1/1,1/2' && n.cls === '要注意' && n.why.includes('今月の目標達成基準を下回る') && !n.why.includes('12月'));
+  // 前の週を選ぶと、その週の月に戻る
+  await pg.evaluate(() => { window.MV.app.state().ui.week = '2026-12-20'; }); const pv = await see();
+  ok('前の週を選ぶと、その週の月（12月）の数字になる', g(pv, '現状').includes('30件') && pv.days[0] === '12/1' && pv.days[pv.days.length - 1] === '12/26');
+  // 実績が届かないまま8日になったら、記録なしを知らせる。ほかの月の変わり目（1/31から2/1）
+  await pg.evaluate(() => { const A = window.MV.app, M = A.state().master; delete M.mv['q1|2027-01']; window.MV.DataSource.useLocal(M); A.state().ui.week = '2026-12-27'; });
+  await H.go('#org'); await H.w(900); const turn = async (x) => { await at(x); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.w(200); };
+  await turn('2027-01-08'); const w8 = await see(); ok(`8日になっても実績が無ければ、記録なしを知らせる（${w8.why}）`, w8.cls === '要注意' && w8.why.includes('生産性の記録なし'));
+  await H.go('#org'); await H.w(900); await turn('2027-01-31'); const j31 = await see(); await H.go('#org'); await H.w(900); await turn('2027-02-01'); const f1 = await see();
+  ok(`1/31は1月、2/1は2月に切り替わる（${g(j31, '現状')}、${g(f1, '現状')}）`, g(j31, '現状').includes('24件') && g(f1, '現状').includes('21件') && f1.days.every((x) => x.startsWith('2/')) && f1.cls === '判定前');
   await H.ctx.close();
 }
 
@@ -4770,6 +4834,7 @@ async function noAdmin(b, width) {
   await labelShared(b);
   await Promise.all([1440, 1280, 390].map((w) => unitGoal(b, w)));
   await Promise.all([1280, 390].map((w) => monthTurn(b, w)));
+  await Promise.all([1280, 390].map((w) => personMonth(b, w)));
   await teamTotals(b, 1440);
   await sideUi(b, 1440);
   await t22(b, 1440);

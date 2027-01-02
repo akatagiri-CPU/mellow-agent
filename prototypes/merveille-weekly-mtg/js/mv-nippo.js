@@ -205,19 +205,19 @@
     const { o } = x;
     // 予定稼働日数は、見出しの行で直接入れる（保存は app.js の saveNum）。管理終了の人は表示だけ
     const np = !num(x.planned), plan = x.ro ? `<p class="kpx${np ? ' ng' : ''}">予定 ${np ? '-' : `<strong>${x.planned}</strong>日`}</p>`
-      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}" value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
+      : `<label class="kpx${np ? ' ng' : ''}">予定<input class="ie kpl${np ? ' need' : ''}" type="text" inputmode="numeric" autocomplete="off" maxlength="3" data-num="planned" data-tid="${esc(x.tid)}"${x.pw ? ` data-w="${esc(x.pw)}"` : ''} value="${np ? '' : x.planned}" placeholder="-" title="予定稼働日数（月間）。1から31の整数" aria-label="予定稼働日数（月間）">${np ? '' : '日'}</label>`;
     const std = `<p class="kpx${num(x.std) ? '' : ' ng'}">${x.of || ""}目標達成基準 ${num(x.std) ? `<strong>${x.std.toFixed(2)}</strong>` : '未算出'}</p>`;
     const s = x.sup || {}, inp = (key, l, u) => `<label><span>${l}</span><input type="text" inputmode="numeric" maxlength="4" data-sup="${key}" data-tid="${esc(x.tid)}" value="${num(s[key]) ? Math.round(s[key]) : ''}" aria-label="サポートありの${l}"${x.ro ? ' disabled' : ''}><i>${u}</i></label>`;
     const nd = o.days.length, TAB = [['act', '行動量・転換率'], ['week', '平日・土日／先週比'], ['day', `日別明細（${nd}日分）`]], tab = TAB.some((t) => t[0] === x.tab) ? x.tab : 'act';
     const pane = (id, html) => `<div class="mvp" role="tabpanel" id="mvp_${id}" data-mvp="${id}" aria-labelledby="mvt_${id}" tabindex="0"${tab === id ? '' : ' hidden'}>${html}</div>`;
     return { bar: `<div class="mvbar">${plan}${std}</div>`, sup: `${x.rookie ? `<div class="spr"><b>サポートあり<span>（新人のみ手入力）</span></b><div class="spi">${inp('wins', '獲得', '件')}</div><p class="spa" id="supauto" role="status">${supportHtml(o, s)}</p></div>` : ''}`, tabs: `<div class="mvtabs"><div role="tablist" aria-label="実績の詳しい表">${TAB.map(([id, l]) => `<button type="button" role="tab" id="mvt_${id}" data-a="mvTab" data-v="${id}" aria-controls="mvp_${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div><button type="button" class="btn sec sm mvbig" data-a="mvBig"${tab === 'day' && nd ? '' : ' hidden'}>一覧で大きく見る</button></div>
-${pane('act', o.has || num(o.wins) ? actTable(o, x.per) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}` };
+${pane('act', o.has || x.wait || num(o.wins) ? actTable(o, x.per) : none('MV日報の実績がまだありません。「氏名紐付け」で登録すると、翌朝の自動集計から入ります。'))}${pane('week', weekTable(o))}${pane('day', nd ? LEGEND + dayTable(o) : x.wait && (x.blank || []).length ? LEGEND + dayTable({ days: x.blank }) : none('日別の記録がまだありません。毎朝の自動集計で入ります。'))}` };
   }
   /** 契約1件に必要な数（訪問・対面・主権対面） */
   const perCards = (o, per) => { const B = per ? per.b || {} : o; return `<div class="mper1">${[['訪問', 'visits'], ['対面', 'face'], ['主権対面', 'main']].map(([l, k]) => `<div><span>${l}</span><p>${B.wins > 0 && num(B[k]) ? `<b>${Math.round(B[k] / B.wins).toLocaleString('ja-JP')}</b>件` : '<b>-</b>'}</p></div>`).join('')}</div>${per && per.note ? `<p class="pnote">${per.note}</p>` : ''}`; };
   /** スマホの実績：表の代わりに枠で見せる。手で入れる欄と詳しい表は下に置く */
   function mobSection(x) {
-    const { o } = x, P = parts(x), T = TIPS(o), na = o.has ? BLANK : NOLINK, v = (n, u = '件') => (num(n) ? `${Math.round(n).toLocaleString('ja-JP')}<i>${u}</i>` : na), t = (n, u) => (num(n) ? Math.round(n).toLocaleString('ja-JP') + u : '-');
+    const { o } = x, P = parts(x), T = TIPS(o), na = o.has || x.wait ? BLANK : NOLINK, v = (n, u = '件') => (num(n) ? `${Math.round(n).toLocaleString('ja-JP')}<i>${u}</i>` : na), t = (n, u) => (num(n) ? Math.round(n).toLocaleString('ja-JP') + u : '-');
     const k = (l, b, s, tip, c = '') => `<div class="kp${c}" tabindex="0" data-tip="${esc(tip)}"><span>${l}</span><b>${b}</b><small>${s}</small></div>`, pair = (a, b) => (num(a) || num(b) ? `<i>内</i>${num(a) ? a : '-'}<i class="sl">/</i><i>外</i>${num(b) ? b : '-'}` : na);
     const left = num(o.plan) && num(o.wins) ? o.plan - o.wins : null;
     const a = [k('現状', v(o.wins), `目標 ${t(o.plan, '件')}`, T[1], ' hi'), k('月間生産性', num(o.prod) ? o.prod.toFixed(2) : na, `${x.of || ""}目標達成基準 ${num(x.std) ? x.std.toFixed(2) : '未算出'}`, T[2], ' hi'),
@@ -235,11 +235,11 @@ ${pane('act', o.has || num(o.wins) ? actTable(o, x.per) : none('MV日報の実�
     if (x.mob) return mobSection(x);
     const { o } = x, tips = TIPS(o); let ki = 0;
     const k = (l, v, s, hi) => `<div class="kp${hi ? ' hi' : ''}" tabindex="0" data-tip="${esc(tips[ki++])}"><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
-    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`), na = o.has ? BLANK : NOLINK;
+    const pair = (a, b) => (num(a) || num(b) ? `${n0(a)} / ${n0(b)}` : na), sub = (l, v, u) => (num(v) ? `${l} ${Math.round(v).toLocaleString('ja-JP')}${u}` : `${l} -`), na = o.has || x.wait ? BLANK : NOLINK;
     const kpi = [k('稼働日数', n0(o.work, '日', na), sub('残', o.rest, '日')), k('現状', n0(o.wins, '件', na), sub('目標', o.plan, '件'), 1), k('月間生産性', r2(o.prod), sub('合算予実', o.fc, '件'), 1), k('訪問', n0(o.visits, '', na), sub('1日', num(o.visits) && o.work > 0 ? o.visits / o.work : null, '')),
       k('総対面', n0(o.face, '', na), '率 ' + pct(o.face, o.visits)), k('主権対面', n0(o.main, '', na), '率 ' + pct(o.main, o.face)), k('商談（内/外）', pair(o.inTalk, o.outTalk), `率 ${pct(o.inTalk, o.face)} <i>/ ${pct(o.outTalk, o.face)}</i>`), k('契約（内/外）', pair(o.inDeal, o.outDeal), `率 ${pct(o.inDeal, o.inTalk)} <i>/ ${pct(o.outDeal, o.outTalk)}</i>`)].join('');
     const P = parts(x);
-    return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）</h3>${P.bar}</div><div class="kpis">${kpi}</div>
+    return `<section class="sec mv" id="mvsec"><div class="sh"><h3>月間・週次の実績（MV日報 自動反映）${x.mon ? `<span class="mvmon">${x.mon}</span>` : ''}</h3>${P.bar}</div><div class="kpis">${kpi}</div>
 ${P.sup}
 ${P.tabs}</section>`;
   }
