@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 下書き。公開時に、採用案を / に置いた状態のURL。記事を追加したら url を足す -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://mellow-jp.biz/</loc></url>
+  <url><loc>https://mellow-jp.biz/column/</loc></url>
+</urlset>
