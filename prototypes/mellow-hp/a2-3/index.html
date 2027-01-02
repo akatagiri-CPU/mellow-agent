@@ -369,7 +369,7 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
 #ask :is(input,textarea):focus-visible{outline:3px solid var(--ink);outline-offset:1px}#ask .bad{border:2px solid #B23A00!important}
 #ask .er{display:block;color:#B23A00;font-size:15px;font-weight:500}#ask .er:empty{display:none}
 #ask .ck{grid-column:1/-1;border:1px dashed var(--hot);padding:16px 18px;font-size:15px;line-height:1.8}#ask .ck label{display:flex;gap:12px;align-items:center;font-weight:500;cursor:pointer}#ask .ck input{width:20px;height:20px;accent-color:var(--ink)}#ask .ck ul{padding-left:1.3em;margin:8px 0 0}
-#ask .tr{position:absolute;left:-9999px}#ask .go{grid-column:1/-1}#ask .go p{font-size:14px;line-height:1.8}#ask .go .tb{margin-top:14px}#ask button{font-family:inherit;border:0;border-radius:0;cursor:pointer;margin:16px 0 0}#ask button:disabled{opacity:.55;cursor:default}
+#ask .tr{position:absolute;left:-9999px}#ask .go{grid-column:1/-1}#ask .go p{font-size:14px;line-height:1.8}#ask .go .tb{margin-top:14px}#ask button{font-family:inherit;border:0;border-radius:0;cursor:pointer;margin:16px 0 0}#ask .go .er{font-size:15px;margin-top:14px}#ask button:disabled{opacity:.7;cursor:default}
 #sent{border-top:3px solid var(--hot);padding-top:26px}#sent h3{font-size:clamp(21px,1.9vw,30px);font-weight:500;line-height:1.6;margin:0 0 12px}#sent:focus{outline:0}
 .call .hl{margin-top:22px}
 @media(max-width:899px){#ask{gap:20px}#ask .h{grid-column:1/-1}#ask .cta{width:100%}}
@@ -492,7 +492,7 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
     <h2 class="big" id="kh"><span class="n">営業の型を、</span><br><span class="n">一緒につくる。</span></h2>
     <div class="in">
       <div><p>営業が<wbr>特定の<wbr>人に<wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p><p class="hl">困りごとは、<wbr><span class="w">まとまっていなくても</span>かまいません。<wbr>いまの<wbr>状況を、<wbr><span class="w">そのままお書きください</span>。</p></div>
-      <div><form id="ask" novalidate>
+      <div><form id="ask" novalidate action="https://script.google.com/macros/s/AKfycbxvWY15SIueXCI520U7y6VsPLexp2YC9_ahwGPV11kwRjt7jxFJ31DuBs68igwciYw/exec" method="post">
       <label class="f h">会社名<input name="company" autocomplete="organization" required><span class="er"></span></label>
       <label class="f h">お名前<input name="name" autocomplete="name" required><span class="er"></span></label>
       <label class="f">メールアドレス<input name="email" type="email" autocomplete="email" required><span class="er"></span></label>
@@ -502,7 +502,7 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
       <div class="ck" hidden><label><input type="checkbox" checked>自社の<wbr>点検で<wbr>選んだ<wbr>項目も<wbr>送る</label><ul></ul></div>
       <label class="tr" aria-hidden="true">この<wbr>欄は<wbr>空の<wbr>ままに<wbr>してください<input name="website" tabindex="-1" autocomplete="off"></label>
       <div class="go"><p>ご記入いただいた<wbr>内容は、<wbr>ご相談への<wbr>返信と、<wbr>ご相談の<wbr>対応の<wbr>ために<wbr>使います。</p>
-        <p class="tb">送信先：要確認</p><br><button class="cta" type="submit">この<wbr>内容で<wbr>相談する</button><p class="er" role="alert"></p></div>
+        <button class="cta" type="submit">この<wbr>内容で<wbr>相談する</button><p class="er" role="alert"></p></div>
     </form>
     <div id="sent" tabindex="-1" hidden><h3>ご相談を<wbr>受け付けました。</h3><p>内容を<wbr>確認し、<wbr>ご記入の<wbr>メールアドレスへ<wbr>ご連絡します。</p></div></div>
     </div>
@@ -544,19 +544,18 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { menu.o
   };
   ask.addEventListener('input', e => { if (e.target.classList.contains('bad')) check(e.target); });
   ask.addEventListener('submit', async e => {
-    e.preventDefault(); note.textContent = '';
+    e.preventDefault(); if (btn.disabled) return; // 送信中は、もう一度押しても送らない
+    note.textContent = '';
     const ng = [...ask.querySelectorAll('[required]')].filter(el => !check(el));
     if (ng.length) { ng[0].focus(); return; }
-    const url = ask.getAttribute('action');
-    if (!url) { note.textContent = '送信先が決まっていないため、まだ送信できません。'; return; }
     const data = new URLSearchParams(new FormData(ask));
     if (!ck.hidden && ck.querySelector('input').checked) data.set('check', picked().join('、'));
-    btn.disabled = true; btn.textContent = '送信しています';
+    btn.disabled = true; btn.textContent = '送信しています'; ask.setAttribute('aria-busy', 'true');
     try {
-      const r = await fetch(url, { method: 'POST', body: data, signal: AbortSignal.timeout(30000) });
+      const r = await fetch(ask.getAttribute('action'), { method: 'POST', body: data, signal: AbortSignal.timeout(30000) });
       if (!(await r.json()).ok) throw new Error('受付に失敗');
       ask.hidden = true; const s = document.getElementById('sent'); s.hidden = false; s.focus({ preventScroll: true }); s.scrollIntoView({ block: 'center' });
-    } catch { note.textContent = '送信を確認できませんでした。入力した内容は残っています。時間をおいて、もう一度お試しください。'; btn.disabled = false; btn.textContent = 'この内容で相談する'; }
+    } catch { note.textContent = '送信を確認できませんでした。入力した内容は残っています。時間をおいて、もう一度お試しください。'; btn.disabled = false; btn.textContent = 'この内容で相談する'; ask.removeAttribute('aria-busy'); }
   });
 }
 // Three.js は、ページの読み込みが終わり、3Dの場所が画面に近づいてから取りに行く
