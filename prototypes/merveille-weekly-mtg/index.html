@@ -1179,6 +1179,16 @@ html.noscroll{overflow:hidden}
   .ltb thead{display:none}.ltb,.ltb tbody,.ltb tr{display:block}.ltb tr{padding:10px 0;border-top:1px solid var(--line)}.ltb tr:first-child{border-top:0}.ltb.cmp tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px}.ltb :is(th[scope=row],.pre td){display:block;grid-column:1/-1;padding:0;border:0;font-weight:700}.ltb td[data-l],.ltb.cmp td[data-l]{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border:0;white-space:normal;text-align:right}.ldpg .card{padding:12px}.ltb td[data-l]:before{content:attr(data-l);flex:none;color:var(--mut);text-align:left}.ltb.cmp td:last-child,.ltb.cmp td:nth-of-type(3){grid-column:1/-1}.lnk2 td[data-l]{text-align:left!important;justify-content:flex-start!important;white-space:normal!important}.lnk2 td[data-l]:before{width:8.5em}
 }
 @media print{.ldpg{display:none}}
+/* リーダー表示：切り替えのボタン、選ぶ一覧、表示中の帯。帯の高さの分だけ、上に固定した部品を下げる */
+.pvb{flex:none;gap:0;white-space:nowrap}@media (min-width:821px) and (max-width:999px){.pvb span{display:none}}.side>.pvb{display:flex;width:calc(100% - 24px);min-height:44px;margin:10px 12px 0}
+.pvl{list-style:none;margin:10px 0 0;padding:0;max-height:min(46vh,420px);overflow:auto;border:1px solid var(--line);border-radius:8px}.pvl li+li{border-top:1px solid var(--line)}.pvl label{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;cursor:pointer}.pvl label:has(:checked){background:var(--g2)}.pvl span{min-width:0;overflow-wrap:anywhere}.pvl b{display:block;font-size:14px}.pvl small{color:var(--mut);font-size:12px}
+#pvbar{position:fixed;inset:0 0 auto;z-index:70;height:var(--pv);box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:18px;padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));background:var(--g-bd);border-bottom:3px solid var(--g-bar);color:var(--ink);font-size:14px}
+#pvbar p{display:flex;flex-wrap:wrap;gap:0 16px;margin:0;min-width:0}#pvbar b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pvbar em{font-style:normal;font-weight:700;color:#8f1d14}#pvbar .btn{flex:none;height:32px}
+body.pv{--pv:46px;padding-top:var(--pv)}body.pv .layout{min-height:calc(100vh - var(--pv))}body.pv .modal{top:var(--pv)}body.pv .modal>.mdl{max-height:calc(100dvh - var(--pv) - 32px);overflow:auto}body.pv .appbar{top:var(--pv)}
+@media (min-width:821px){body.pv .side{top:calc(56px + var(--pv));height:calc(100vh - 56px - var(--pv))}body.pv .now>.cm{top:calc(56px + var(--pv));height:calc(100vh - 56px - var(--pv));max-height:calc(100vh - 56px - var(--pv))}}
+@media (max-width:820px){body.pv{--pv:calc(56px + env(safe-area-inset-top));--mbar:52px}body.pv .appbar,body.pv .msh{padding-top:0}#pvbar{justify-content:space-between;gap:10px;font-size:13px}#pvbar p{flex-direction:column;flex-wrap:nowrap}#pvbar .btn{height:44px}
+  body.pv [data-sh]>.side{top:var(--pv)}body.pv .mstep{top:calc(var(--mbar) + var(--pv))}body.pv #memo{max-height:calc(100dvh - var(--mbar) - var(--pv) - 8px)}body.pv .modal.mvbigm>.mvm{height:calc(100dvh - var(--pv));max-height:none}}
+@media print{#pvbar{display:none}body.pv{padding-top:0}}
 @media (max-width:374px){.mwho .bd{display:none}}
 </style>
 </head>
