@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HPデザイン案 一覧｜MELLOW株式会社</title>
+<meta name="description" content="MELLOW株式会社のホームページリニューアル、第1段階のデザイン案3つの一覧です。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;900&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#fff;color:#141414;font:500 17px/1.9 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;font-feature-settings:"palt"}
+header{padding:clamp(28px,4vw,60px) clamp(20px,4.4vw,72px)}
+h1{font-weight:900;font-size:clamp(22px,2vw,32px)}
+ul{list-style:none;padding:0}
+li a{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);text-decoration:none;color:var(--c);background:var(--b);overflow:hidden}
+.t{padding:clamp(28px,4vw,60px) clamp(20px,4.4vw,72px);display:flex;flex-direction:column;justify-content:space-between;gap:30px}
+h2{font-weight:900;font-size:clamp(90px,15vw,240px);line-height:.85}
+.t p{font-weight:900;font-size:clamp(18px,1.6vw,25px);line-height:1.7;text-wrap:balance}
+.t span{display:block;font-weight:500;font-size:16px;margin-top:10px}
+img{width:100%;height:auto;aspect-ratio:1200/630;display:block;transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+a:hover img{transform:scale(1.025)}a:focus-visible{outline:5px solid #141414;outline-offset:-5px}
+@media(max-width:800px){li a{grid-template-columns:1fr}.t{flex-direction:row;align-items:flex-end}.t>div{flex:1}h2{font-size:110px}}
+@media(prefers-reduced-motion:reduce){img{transition:none}}
+</style>
+</head>
+<body>
+<header><h1>MELLOW株式会社　HPデザイン案</h1></header>
+<main><ul>
+  <li><a href="a/index.html" style="--b:#F7C50C;--c:#16130A"><div class="t"><h2>A</h2><div><p>営業車の模型を、6つの支援で組み上げる。<span>仕組みを見せる案</span></p></div></div><img src="a/ogp.jpg" width="1200" height="630" alt="案Aの最初の画面。黄色い地に、営業車の部品が枠に並ぶ組み立て模型。"></a></li>
+  <li><a href="b/index.html" style="--b:#F6F6F3;--c:#121212"><div class="t"><h2>B</h2><div><p>営業の感覚を活字に組み、何度でも刷る。<span>型を見せる案</span></p></div></div><img src="b/ogp.jpg" width="1200" height="630" alt="案Bの最初の画面。白い紙の上に「型」の大きな活字と小さな活字が散らばる。"></a></li>
+  <li><a href="c/index.html" style="--b:#0E4638;--c:#F3EEDF"><div class="t"><h2>C</h2><div><p>押した玉が、やがて押さなくても回り続ける。<span>再現性を見せる案</span></p></div></div><img src="c/ogp.jpg" width="1200" height="630" alt="案Cの最初の画面。深緑の壁に、玉の転がる道とすり鉢が取り付けられている。"></a></li>
+</ul></main>
+</body>
+</html>

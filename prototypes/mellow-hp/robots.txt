@@ -1,0 +1,6 @@
+# 下書き。公開時にドメイン直下へ置く
+# AI検索の巡回も含め、すべて許可する
+User-agent: *
+Allow: /
+
+Sitemap: https://mellow-jp.biz/sitemap.xml
