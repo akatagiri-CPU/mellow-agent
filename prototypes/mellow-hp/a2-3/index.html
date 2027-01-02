@@ -60,8 +60,7 @@
    "description": "MELLOW株式会社の代表。営業の育成と仕組み化を、複数の中小企業で支援している。",
    "knowsAbout": [
     "営業の育成",
-    "営業の仕組み化",
-    "営業の面談"
+    "営業の仕組み化"
    ]
   },
   {
@@ -72,7 +71,7 @@
    "provider": {
     "@id": "https://mellow-jp.biz/#organization"
    },
-   "description": "売れる人のやり方を手順と手引きにまとめ、毎週の数字を見て直していく支援。営業プロセスの標準化、営業マニュアル整備、KPI設計と運用支援を行う。"
+   "description": "売れる人のやり方を手順と手引きにまとめ、数字と行動を毎週管理して根づかせる支援。営業プロセスの標準化、営業マニュアル整備、KPI設計と運用支援を行う。"
   },
   {
    "@type": "Service",
@@ -90,6 +89,14 @@
    "mainEntity": [
     {
      "@type": "Question",
+     "name": "社員10人くらいの小さな会社でも、頼めますか。",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "はい、お受けします。"
+     }
+    },
+    {
+     "@type": "Question",
      "name": "どんな業種に向いていますか。",
      "acceptedAnswer": {
       "@type": "Answer",
@@ -98,18 +105,26 @@
     },
     {
      "@type": "Question",
-     "name": "社長が忙しくても、進みますか。",
+     "name": "どれくらいで、変化が出ますか。",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "はい、進みます。毎週の面談は営業の社員と行い、社長には判断が必要な場面で関わっていただきます。"
+      "text": "会社の状況によって変わります。営業の様子をうかがったうえで、初回相談で目安をご提示します。"
      }
     },
     {
      "@type": "Question",
-     "name": "訪問してもらえますか。",
+     "name": "社長が忙しくても、進みますか。",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "はい、訪問します。現状をつかむ段階で、営業に同行するためです。"
+      "text": "はい、進みます。毎週の管理は営業の社員と進め、社長には判断が必要な場面で関わっていただきます。頻度と時間は、初回相談でご提示します。"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "訪問でも、オンラインでも対応してもらえますか。",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "はい。訪問とオンラインのどちらでも対応します。"
      }
     },
     {
@@ -117,7 +132,7 @@
      "name": "営業を丸ごと任せられますか。",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "いいえ、丸ごとはお引き受けしていません。営業の社員にも、毎週の面談に加わっていただきます。"
+      "text": "いいえ、丸ごとはお引き受けしていません。社員が自分で考えて動けるようになることを目指し、営業の社員と一緒に進めます。"
      }
     },
     {
@@ -126,6 +141,30 @@
      "acceptedAnswer": {
       "@type": "Answer",
       "text": "いいえ、採用だけでは解決しません。売れる理由が、その人の中に残るからです。先に営業の型があれば、新しく入った人も同じ手順で動き出せます。"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "料金はいくらですか。",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "会社の状況をうかがったうえで、初回相談でご提示します。初回相談は無料です。"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "契約期間と、途中でやめるときの条件を教えてください。",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "どちらも、会社の状況をうかがったうえで、初回相談でご提示します。"
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "相談すると、そのあと何が起きますか。",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "ご記入のメールアドレスへご連絡し、日程を決めて初回相談を行います。無理な売り込みはしません。"
      }
     },
     {
@@ -392,21 +431,16 @@ header>nav,.ask,.menu summary{white-space:nowrap;flex:none}
 }
 
 /* ---- 中身の磨き上げで足した節 */
-.yk::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--hot);margin-right:10px;vertical-align:1px}.yk{font-weight:500}
 ol .pt dd,.row p,.qa p{text-wrap:pretty}ol .pt dd,.st p{text-wrap:balance}ol .pt{margin:18px 0 0;font-size:16px;line-height:1.8}.pt dt{font-size:14px;color:#6B6455;margin-top:12px}.pt dd{margin:0}.pt dt:last-of-type{color:#B23A00}.pt dd:last-of-type{font-weight:500}
-.mt{margin:28px 0 0;border-top:1px solid var(--rule);font-size:16px;line-height:1.8}.mt dt{font-weight:500;padding-top:13px}.mt dd{margin:0;padding-bottom:13px;border-bottom:1px solid var(--rule)}
-.think .qt{font-size:clamp(19px,1.5vw,26px);font-weight:500;line-height:1.6;margin-top:34px}.think .af{margin-top:14px}
 html:not(.no3d) #weekly{padding:6vh 0 30vh}
 .sheet .row{display:grid;grid-template-columns:3fr 8fr;gap:0 5vw;padding-top:clamp(56px,9vh,96px);margin-bottom:clamp(56px,9vh,96px);border-top:1px solid var(--ink)}.sheet .row h2{margin:0}.row p{font-size:16px;max-width:36em}.row p+p{margin-top:18px}.row h3{font-weight:500}
-.me{display:grid;grid-template-columns:minmax(0,260px) 1fr;gap:0 4vw}.ph{aspect-ratio:4/5;border:1px dashed #8A8271;display:grid;place-items:center}.me h3{font-size:clamp(22px,1.9vw,30px);margin-bottom:20px;letter-spacing:.08em}.me .ro{font-size:14px;color:#6B6455}
+.me{display:grid;grid-template-columns:minmax(0,260px) 1fr;gap:0 4vw}.ph{aspect-ratio:4/5;border:1px solid var(--rule);background:#F7F3E8;display:grid;place-items:end center;overflow:hidden}.ph svg{display:block;width:62%;margin-bottom:-4%;fill:none;stroke:var(--ink);stroke-width:1.1;stroke-linejoin:round}.nt2{grid-column:2;margin-top:26px}.me h3{font-size:clamp(22px,1.9vw,30px);margin-bottom:20px;letter-spacing:.08em}.me .ro{font-size:14px;color:#6B6455}
 .pr{display:grid;grid-template-columns:max-content 1fr;gap:4px 22px;margin:18px 0 0;font-size:16px;line-height:1.8}.pr dt{font-size:14px;line-height:2.05;color:#6B6455}.pr dd{margin:0}
 .sheet .st{margin:0;border-top:0}.st li{display:grid!important;grid-template-columns:5fr 7fr;gap:0 24px;padding:26px 0!important;border-bottom:1px solid var(--rule);counter-increment:st;align-items:start}.st{counter-reset:st}.st li:first-child{padding-top:0!important}
 .st h3{font-size:clamp(18px,1.4vw,22px);line-height:1.7}.st h3::before{content:counter(st);display:inline-block;width:1.6em;color:#B23A00}.st li{border-left:0!important}:is(.st,.pt) .s{display:inline;font-size:inherit;line-height:inherit;margin:0}.st .pr{margin-top:10px}
 .in4{list-style:none;margin:0 0 26px;padding:0;display:flex;flex-wrap:wrap;gap:6px 34px;font-size:clamp(18px,1.4vw,22px);font-weight:500;line-height:1.8}#now h3{font-size:clamp(18px,1.4vw,22px);margin:44px 0 12px}
-.qa .yk{margin-top:0}.qa p+.yk{margin-top:10px}
 @media(min-width:900px){#faq button{all:unset}}.fs{margin-top:44px;border-top:1px solid var(--ink);padding-top:24px}.fs h3{font-size:clamp(18px,1.4vw,22px);font-weight:500;margin-bottom:12px}.fs ul{margin:0 0 12px;padding:0;list-style:none}.fs li{font-size:17px;font-weight:500;padding:9px 0;border-bottom:1px solid var(--rule)}
 html:not(.no3d) .biz ol li{padding:19vh 0}
-.no3d .mt,.no3d #weekly .qt,.no3d #weekly .af{grid-column:2}.no3d #weekly h2{grid-row:1/6}
 @media(max-width:899px){
   .s .s{display:inline}:is(.st,.pt) .s{display:block}
   html:not(.no3d) .biz ol li{padding:8vh 0}html:not(.no3d) #weekly{padding:6vh 0 14vh}
@@ -471,21 +505,15 @@ html:not(.no3d) .biz ol li{padding:19vh 0}
         <p class="fit">営業を<wbr>任せられる<wbr>右腕が、<wbr>まだいない<wbr>会社へ。</p>
         <ol start="4">
           <li data-k="5"><b>4</b><h4>営業戦略策定と<wbr>実行<span>部品4　床と柱</span></h4><dl class="pt"><dt>こんな会社に</dt><dd>年初に<wbr>立てた<wbr>方針を、<wbr>夏には<wbr>誰も口に<wbr>していない</dd><dt>やること</dt><dd>どの客に、<wbr>何を、<wbr>どの順で<wbr>売るかを<wbr>決め、<wbr>今週の<wbr>行動まで<wbr>落とし込む</dd><dt>終わったとき</dt><dd>今週どの会社へ<wbr>行くのかを、<wbr>全員が<wbr><span class="w">理由をつけて</span><wbr>言える</dd></dl><svg class="fig s4" viewBox="-170 -412 340 416" aria-hidden="true"><use href="#m" x="-170" y="-412" width="340" height="416"/></svg></li>
-          <li data-k="6"><b>5</b><h4>メンバー育成と<wbr>組織開発<span>部品5　人</span></h4><dl class="pt"><dt>こんな会社に</dt><dd>社長が<wbr>同行しないと、<wbr>大きな商談が<wbr>決まらない</dd><dt>やること</dt><dd>毎週の<wbr>面談の<wbr>型を<wbr><span class="w">リーダーにも渡し、</span><wbr>部下と<wbr>自分で<wbr>面談できるように<wbr>する</dd><dt>終わったとき</dt><dd>部下の<wbr>相談が、<wbr>社長ではなく<wbr>リーダーに<wbr>集まる</dd></dl><svg class="fig s5" viewBox="-170 -412 340 416" aria-hidden="true"><use href="#m" x="-170" y="-412" width="340" height="416"/></svg></li>
+          <li data-k="6"><b>5</b><h4>メンバー育成と<wbr>組織開発<span>部品5　人</span></h4><dl class="pt"><dt>こんな会社に</dt><dd>社長が<wbr>同行しないと、<wbr>大きな商談が<wbr>決まらない</dd><dt>やること</dt><dd><span class="w">毎週の管理を</span><wbr><span class="w">リーダーに引き継ぎ、</span><wbr>リーダーが<wbr>自分で<wbr>回せるように<wbr>する</dd><dt>終わったとき</dt><dd>部下の<wbr>相談が、<wbr>社長ではなく<wbr>リーダーに<wbr>集まる</dd></dl><svg class="fig s5" viewBox="-170 -412 340 416" aria-hidden="true"><use href="#m" x="-170" y="-412" width="340" height="416"/></svg></li>
           <li data-k="7"><b>6</b><h4>経営判断の<wbr>意思決定支援<span>部品6　屋根</span></h4><dl class="pt"><dt>こんな会社に</dt><dd>値引きも<wbr>採用も、<wbr>社長が<wbr>一人で<wbr>抱えて<wbr>決めている</dd><dt>やること</dt><dd><span class="s">判断に<wbr>要る<wbr>数字と<wbr><span class="w">選択肢を並べ、</span><wbr>社長と<wbr>決める。</span><span class="s">その基準を<wbr>言葉で<wbr>残す</span></dd><dt>終わったとき</dt><dd>値引きの<wbr>可否を<wbr><span class="w">幹部がその場で決め、</span><wbr>社長には<wbr>結果が<wbr>届く</dd></dl><svg class="fig s6" viewBox="-170 -412 340 416" aria-hidden="true"><use href="#m" x="-170" y="-412" width="340" height="416"/></svg></li>
         </ol>
       </div>
     </section>
     <section class="think" id="weekly" data-k="8">
-      <h2><span class="n">動かすのは、</span><br><span class="n">毎週の面談。</span></h2>
-      <p><span class="s">部品が<wbr>そろっても、<wbr>使う<wbr>人が<wbr>動かなければ、<wbr>会社は<wbr>変わりません。</span><span class="s">だから<wbr>毎週、<wbr>営業の<wbr>社員と<wbr>面談します。</span><span class="s">する<wbr>ことは、<wbr>いつも<wbr><span class="w">同じ3つです。</span></span></p>
-      <dl class="mt">
-        <dt>数字を確かめる</dt><dd><span class="s">先週決めた<wbr>ことは<wbr>できたか。</span><span class="s"><span class="w">数字はどう動いたか。</span></span></dd>
-        <dt>課題を<wbr>言葉に<wbr>する</dt><dd><span class="s">どこで<wbr>止まったのか。</span><span class="s">なぜ止まったのか。</span></dd>
-        <dt>次の一手を<wbr>本人が<wbr>言う</dt><dd><span class="s">今週、<wbr>何をするか。</span><span class="s">自分の<wbr>口で<wbr>決めて<wbr>もらう。</span></dd>
-      </dl>
-      <p class="qt">「それ、<wbr><span class="w">試したこと</span><wbr>ありますか」</p>
-      <p class="af"><span class="s">答えは<wbr>先に<wbr>渡しません。</span><span class="s">一歩引いて、<wbr><span class="w">考えてもらいます。</span></span><span class="s">だから<wbr>支援が<wbr>終わっても、<wbr>社員が<wbr>自分で<wbr>考えて<wbr>動けます。</span></p>
+      <h2><span class="n">仕組みは、</span><br><span class="n">毎週の管理で根づく。</span></h2>
+      <p><span class="s">手順や<wbr>手引きは、<wbr>作っただけでは<wbr>使われません。</span><span class="s">MELLOWが<wbr>毎週、<wbr>営業の<wbr>数字と<wbr>行動を<wbr>管理し、<wbr>決めたことが<wbr>実行されるまで<wbr>見届けます。</span></p>
+      <p><span class="s">管理の<wbr>しかたは、<wbr><span class="w">リーダーに引き継ぎ</span>ます。</span><span class="s">だから<wbr>支援が<wbr>終わっても、<wbr>社員が<wbr>自分で<wbr>考えて<wbr>動けます。</span></p>
     </section>
     <section class="done" data-k="8">
       <h2><span class="n">組織が、</span><br><span class="n">自分で回り出す。</span></h2>
@@ -519,39 +547,40 @@ html:not(.no3d) .biz ol li{padding:19vh 0}
   </section>
   <section class="row" id="who" aria-labelledby="wh">
     <h2 id="wh"><span class="n">支援するのは、</span><br><span class="n">この人です。</span></h2>
-    <div class="me"><div class="ph"><p class="yk">写真：要確認</p></div>
+    <div class="me"><div class="ph"><svg viewBox="0 0 80 120" aria-hidden="true"><circle cx="40" cy="24" r="17"/><path d="M29 46H51L66 112H14Z"/></svg></div>
       <div><p class="ro">代表</p><h3>片桐 明生</h3>
       <p>営業の<wbr>育成と<wbr>仕組み化を、<wbr><span class="w">複数の中小企業で</span><wbr>支援しています。</p>
-      <p>商談の<wbr>録音を<wbr>聞き、<wbr>営業に<wbr>同行して、<wbr><span class="w">実際の動きを</span><wbr>見る<wbr>ところから<wbr>始めます。</p>
-      <dl class="pr"><dt>経歴</dt><dd class="yk">要確認</dd><dt>支援の<wbr>年数と<wbr>実績</dt><dd class="yk">要確認</dd></dl></div></div>
+      <p>商談の<wbr>録音を<wbr>聞き、<wbr>営業に<wbr>同行して、<wbr><span class="w">実際の動きを</span><wbr>見る<wbr>ところから<wbr>始めます。</p></div></div>
   </section>
   <section class="row" id="flow" aria-labelledby="fl">
     <h2 id="fl"><span class="n">初回相談から、</span><br><span class="n">手を離すまで。</span></h2>
     <ol class="st">
-      <li><h3>初回相談</h3><div><p><span class="s">困りごとを<wbr>聞きます。</span><span class="s">自社の<wbr>点検の<wbr>結果が<wbr>あれば、<wbr><span class="w">それをもとに</span><wbr>話します。</span></p><dl class="pr"><dt>誰が</dt><dd>社長と<wbr>MELLOW</dd><dt>期間</dt><dd class="yk">要確認</dd></dl></div></li>
-      <li><h3>現状をつかむ</h3><div><p><span class="s">営業の<wbr>数字と、<wbr>商談の<wbr>録音を<wbr>確かめます。</span><span class="s">同行して、<wbr>実際の<wbr>動きも<wbr>見ます。</span></p><dl class="pr"><dt>誰が</dt><dd>MELLOWと<wbr>営業の<wbr>社員</dd><dt>期間</dt><dd class="yk">要確認</dd></dl></div></li>
-      <li><h3><span class="w">最初の一手を</span><wbr>試す</h3><div><p>抜けている<wbr>部品を<wbr>決め、<wbr><span class="w">最初の一手を</span><wbr>小さく<wbr>試します。</p><dl class="pr"><dt>誰が</dt><dd>社長、<wbr>MELLOW、<wbr>営業の<wbr>社員</dd><dt>期間</dt><dd class="yk">要確認</dd></dl></div></li>
-      <li><h3>毎週の<wbr>面談で<wbr>直す</h3><div><p>数字を<wbr>見て、<wbr>うまく<wbr>いかなかった<wbr><span class="w">ところを</span><wbr><span class="w">次の週に</span><wbr>直します。</p><dl class="pr"><dt>誰が</dt><dd>MELLOW、<wbr>リーダー、<wbr>営業の<wbr>社員</dd><dt>期間</dt><dd class="yk">要確認</dd></dl></div></li>
-      <li><h3>手を離す</h3><div><p>リーダーが<wbr><span class="w">同じ型で</span><wbr>面談し、<wbr>社内だけで<wbr>回るようにします。</p><dl class="pr"><dt>誰が</dt><dd>リーダーと<wbr>営業の<wbr>社員</dd><dt>期間</dt><dd class="yk">要確認</dd></dl></div></li>
+      <li><h3>初回相談</h3><div><p><span class="s">困りごとを<wbr>聞きます。</span><span class="s">自社の<wbr>点検の<wbr>結果が<wbr>あれば、<wbr><span class="w">それをもとに</span><wbr>話します。</span></p><dl class="pr"><dt>誰が</dt><dd>社長と<wbr>MELLOW</dd></dl></div></li>
+      <li><h3>現状をつかむ</h3><div><p><span class="s">営業の<wbr>数字と、<wbr>商談の<wbr>録音を<wbr>確かめます。</span><span class="s">同行して、<wbr>実際の<wbr>動きも<wbr>見ます。</span></p><dl class="pr"><dt>誰が</dt><dd>MELLOWと<wbr>営業の<wbr>社員</dd></dl></div></li>
+      <li><h3><span class="w">最初の一手を</span><wbr>試す</h3><div><p>抜けている<wbr>部品を<wbr>決め、<wbr><span class="w">最初の一手を</span><wbr>小さく<wbr>試します。</p><dl class="pr"><dt>誰が</dt><dd>社長、<wbr>MELLOW、<wbr>営業の<wbr>社員</dd></dl></div></li>
+      <li><h3><span class="w">毎週の管理で</span><wbr>直す</h3><div><p>数字と<wbr>行動を<wbr><span class="w">毎週管理し、</span><wbr><span class="w">うまくいかなかったところを</span><wbr>直します。</p><dl class="pr"><dt>誰が</dt><dd>MELLOW、<wbr>リーダー、<wbr>営業の<wbr>社員</dd></dl></div></li>
+      <li><h3>手を離す</h3><div><p>リーダーが<wbr><span class="w">毎週の管理を</span><wbr>引き継ぎ、<wbr>社内だけで<wbr>回るようにします。</p><dl class="pr"><dt>誰が</dt><dd>リーダーと<wbr>営業の<wbr>社員</dd></dl></div></li>
     </ol>
+    <p class="nt2">各段階の<wbr>期間は、<wbr><span class="w">会社の状況を</span><wbr>うかがったうえで、<wbr><span class="w">初回相談でご提示します。</span></p>
   </section>
   <section class="row" id="now" aria-labelledby="nw">
     <h2 id="nw"><span class="n">いま、</span><span class="n">支援している業種。</span></h2>
     <div><ul class="in4"><li>訪問販売</li><li>システム開発</li><li>住宅・工務店</li><li>ペット同伴施設などのサービス業</li></ul>
-      <h3><span class="w">面談の記録と</span><wbr>数字を、<wbr><span class="w">一か所に</span><wbr>残す</h3>
-      <p><span class="s">支援先ごとに、<wbr>専用の<wbr>管理画面を<wbr>作っています。</span><span class="s">リーダーは、<wbr><span class="w">週ごとの</span><wbr><span class="w">面談の記録と</span><wbr><span class="w">営業の数字を</span><wbr>見ながら、<wbr><span class="w">同じ型で</span><wbr>部下と<wbr>面談できます。</span><span class="s">訪問販売の<wbr>会社で、<wbr>実際に<wbr>使われています。</span></p></div>
+      <h3>数字と<wbr>行動の<wbr><span class="w">記録を、</span><wbr><span class="w">一か所に</span><wbr>残す</h3>
+      <p><span class="s">支援先ごとに、<wbr>専用の<wbr>管理画面を<wbr>作っています。</span><span class="s">リーダーは、<wbr><span class="w">週ごとの記録と</span><wbr><span class="w">営業の数字を</span><wbr>見ながら、<wbr>自分で<wbr>管理を<wbr>続けられます。</span><span class="s">訪問販売の<wbr>会社で、<wbr>実際に<wbr>使われています。</span></p></div>
   </section>
   <section id="faq" aria-labelledby="fh">
     <h2 id="fh">よくある質問</h2>
-<div class="qa"><h3>社員10人くらいの<wbr><span class="w">小さな会社でも、</span><wbr>頼めますか。</h3><div><p class="yk">社員10人くらいの<wbr>会社を<wbr>お受けできるか<wbr>：要確認</p></div></div>
+<div class="qa"><h3>社員10人くらいの<wbr><span class="w">小さな会社でも、</span><wbr>頼めますか。</h3><div><p>はい、<wbr>お受けします。</p></div></div>
 <div class="qa"><h3>どんな<wbr>業種に<wbr>向いていますか。</h3><div><p><span class="s">訪問販売、<wbr>システム開発、<wbr>住宅・工務店、<wbr>サービス業などの会社を<wbr>支援しています。</span><span class="s">業種よりも、<wbr>売れる<wbr>人と<wbr>ほかの<wbr>人の<wbr>差が<wbr>大きい<wbr>会社や、<wbr>営業を<wbr><span class="w">任せられる人が</span><wbr>いない<wbr>会社に<wbr>向いています。</span></p></div></div>
-<div class="qa"><h3>どれくらいで、<wbr>変化が<wbr>出ますか。</h3><div><p class="yk">変化が<wbr>出るまでの<wbr>期間：要確認</p></div></div>
-<div class="qa"><h3>社長が<wbr>忙しくても、<wbr>進みますか。</h3><div><p><span class="s">は<wbr>い、<wbr>進みます。</span><span class="s">毎週の<wbr>面談は<wbr>営業の<wbr>社員と<wbr>行い、<wbr>社長には<wbr>判断が<wbr>必要な<wbr>場面で<wbr>関わっていただきます。</span></p><p class="yk">社長に<wbr>関わっていただく<wbr>頻度と<wbr>時間：要確認</p></div></div>
-<div class="qa"><h3>訪問して<wbr>もらえますか。</h3><div><p><span class="s">は<wbr>い、<wbr>訪問します。</span><span class="s">現状を<wbr>つかむ<wbr>段階で、<wbr>営業に<wbr>同行する<wbr>ためです。</span></p><p class="yk"><span class="w">訪問できる地域</span>と、<wbr>オンラインで<wbr>対応できる<wbr>範囲：要確認</p></div></div>
-<div class="qa"><h3>営業を<wbr>丸ごと<wbr>任せられますか。</h3><div><p><span class="s">いいえ、<wbr>丸ごとは<wbr>お引き受けしていません。</span><span class="s"><span class="w">営業の社員にも、</span><wbr>毎週の<wbr>面談に<wbr>加わっていただきます。</span></p></div></div>
+<div class="qa"><h3>どれくらいで、<wbr>変化が<wbr>出ますか。</h3><div><p><span class="s"><span class="w">会社の状況に</span><wbr>よって<wbr>変わります。</span><span class="s">営業の<wbr>様子を<wbr>うかがったうえで、<wbr><span class="w">初回相談で目安を</span><wbr>ご提示します。</span></p></div></div>
+<div class="qa"><h3>社長が<wbr>忙しくても、<wbr>進みますか。</h3><div><p><span class="s">は<wbr>い、<wbr>進みます。</span><span class="s"><span class="w">毎週の管理は</span><wbr><span class="w">営業の社員と</span><wbr>進め、<wbr>社長には<wbr>判断が<wbr>必要な<wbr>場面で<wbr>関わっていただきます。</span><span class="s">頻度と<wbr>時間は、<wbr><span class="w">初回相談でご提示します。</span></span></p></div></div>
+<div class="qa"><h3>訪問でも、<wbr>オンラインでも<wbr>対応して<wbr>もらえますか。</h3><div><p><span class="s">はい。</span><span class="s">訪問と<wbr>オンラインの<wbr>どちらでも<wbr>対応します。</span></p></div></div>
+<div class="qa"><h3>営業を<wbr>丸ごと<wbr>任せられますか。</h3><div><p><span class="s">いいえ、<wbr>丸ごとは<wbr>お引き受けしていません。</span><span class="s">社員が<wbr>自分で<wbr>考えて<wbr>動けるようになる<wbr>ことを<wbr>目指し、<wbr><span class="w">営業の社員と</span><wbr><span class="w">一緒に進めます。</span></span></p></div></div>
 <div class="qa"><h3><span class="w">売れる営業マンを採用すれば、</span><wbr>解決しませんか。</h3><div><p><span class="s">いいえ、<wbr>採用だけでは<wbr>解決しません。</span><span class="s"><span class="w">売れる理由が、</span><wbr><span class="w">その人の中に</span><wbr>残るからです。</span><span class="s">先に<wbr>営業の<wbr><span class="w">型があれば、</span><wbr><span class="w">新しく入った人も</span><wbr><span class="w">同じ手順で</span><wbr>動き出せます。</span></p></div></div>
-<div class="qa"><h3>料金は<wbr>いくらですか。</h3><div><p class="yk">料金：要確認</p></div></div>
-<div class="qa"><h3>契約の<wbr>途中で、<wbr>やめられますか。</h3><div><p class="yk">契約期間と、<wbr>途中で<wbr>やめる<wbr>ときの<wbr>条件：要確認</p></div></div>
+<div class="qa"><h3>料金は<wbr>いくらですか。</h3><div><p><span class="s"><span class="w">会社の状況を</span><wbr>うかがったうえで、<wbr><span class="w">初回相談でご提示します。</span></span><span class="s">初回相談は<wbr>無料です。</span></p></div></div>
+<div class="qa"><h3>契約期間と、<wbr><span class="w">途中でやめるときの</span><wbr><span class="w">条件を教えてください。</span></h3><div><p>どちらも、<wbr><span class="w">会社の状況を</span><wbr>うかがったうえで、<wbr><span class="w">初回相談でご提示します。</span></p></div></div>
+<div class="qa"><h3>相談すると、<wbr>そのあと<wbr>何が<wbr>起きますか。</h3><div><p><span class="s">ご記入の<wbr>メールアドレスへ<wbr>ご連絡し、<wbr><span class="w">日程を決めて</span><wbr>初回相談を<wbr>行います。</span><span class="s"><span class="w">無理な売り込みは</span><wbr>しません。</span></p></div></div>
 <div class="qa"><h3>MELLOW株式会社は、<wbr><span class="w">何をする会社ですか。</span></h3><div><p><span class="s">営業の<wbr>「型」を<wbr>つくり、<wbr>「売れない」を<wbr>なくす会社です。</span><span class="s"><span class="w">営業組織の仕組み化支援</span><wbr>（コンサルティング）と、<wbr><span class="w">COO代行の2つを</span><wbr>行っています。</span></p></div></div>
   </section>
   <section class="col" aria-labelledby="ch"><h2 id="ch">コラム</h2><a href="../column/index.html?from=a2-3">一覧を見る</a></section>
@@ -564,7 +593,7 @@ html:not(.no3d) .biz ol li{padding:19vh 0}
       <div><p>営業が<wbr><span class="w">特定の人に</span><wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p><p class="hl"><span class="s">困りごとは、<wbr><span class="w fw">まとまっていなくてもかまいません。</span></span><span class="s"><span class="w">いまの状況を、</span><wbr><span class="w">そのままお書きください。</span></span></p><div class="fs"><h3>初回相談で、<wbr>持ち帰れる<wbr>もの</h3>
         <ul><li>自社に<wbr>抜けている<wbr>部品</li><li>最初に試す一手</li></ul>
         <p>自社の<wbr><span class="w">点検の結果をもとに、</span><wbr>一緒に<wbr>決めます。</p>
-        <dl class="pr"><dt>費用</dt><dd class="yk">要確認</dd><dt>時間</dt><dd class="yk">要確認</dd><dt>オンライン</dt><dd class="yk">要確認</dd><dt>相談後の連絡</dt><dd class="yk">要確認</dd></dl></div></div>
+        <dl class="pr"><dt>費用</dt><dd>無料</dd><dt>方法</dt><dd>オンラインでも<wbr>できます。</dd><dt>ご連絡</dt><dd><span class="s">ご記入の<wbr>メールアドレスへ<wbr>ご連絡します。</span><span class="s"><span class="w">無理な売り込みは</span><wbr>しません。</span></dd></dl></div></div>
       <div><form id="ask" novalidate action="https://script.google.com/macros/s/AKfycbxvWY15SIueXCI520U7y6VsPLexp2YC9_ahwGPV11kwRjt7jxFJ31DuBs68igwciYw/exec" method="post">
       <label class="f h">会社名<input name="company" autocomplete="organization" required><span class="er"></span></label>
       <label class="f h">お名前<input name="name" autocomplete="name" required><span class="er"></span></label>
