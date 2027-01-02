@@ -37,6 +37,7 @@ main{flex:1}
 h1{font-weight:900;font-size:clamp(48px,9vw,150px);line-height:1.2;margin:10px 0 clamp(50px,7vw,110px)}
 .wb{word-break:keep-all;overflow-wrap:anywhere}@supports(word-break:auto-phrase){.wb{word-break:auto-phrase}}
 header a,nav a{display:inline-block;padding:8px 0}
+.w{white-space:nowrap}
 .list{border-top:3px solid;padding-top:34px;max-width:none}
 footer{margin-top:90px;font-size:15px;line-height:1.9}
 </style>
@@ -55,7 +56,7 @@ footer{margin-top:90px;font-size:15px;line-height:1.9}
     -->
   </section>
 </main>
-<footer><p>MELLOW株式会社<br>愛知県名古屋市中区丸の内2-17-13 NK丸の内ビル511</p></footer>
+<footer><p>MELLOW株式会社<br>愛知県名古屋市中区<span class="w">丸の内</span>2-17-13<br><span class="w">NK丸の内ビル511</span></p></footer>
 <script>
 // 試作用：見ていた案の、同じ表示方法へ戻す。直接開いたときは3案の一覧へ戻る。公開時はこの script を消す
 {

@@ -220,7 +220,6 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   .under{position:static;margin-top:18px}.hero p{font-size:16px;line-height:1.6;margin-bottom:12px}.cta{font-size:16px;padding:12px 24px}
   html:not(.no3d) .steps [id]{scroll-margin-top:48svh}
   .step:last-child{height:auto}
-  .s{display:block}
   #stage{height:50vh;height:50svh;min-height:0;background:var(--paper);z-index:4}
   .step{display:block;height:auto;min-height:62vh;padding:7vh 20px 12vh}
   .step .v{writing-mode:horizontal-tb;display:block;max-height:none}
@@ -242,7 +241,7 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
 /* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
 body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 @supports(word-break:auto-phrase){body{word-break:auto-phrase}}
-/* Chrome の auto-phrase は「感覚論」を「感／覚論」と区切るため、1語として固定する */
+/* 途中で折り返さない語。Chrome の auto-phrase が「感／覚論」と区切るものなどを1語として固定する */
 .w{white-space:nowrap}
 .menu{display:none}
 .hero a,.steps a{pointer-events:auto}
@@ -258,6 +257,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
   .menu nav{position:absolute;left:0;right:0;top:100%;display:grid;gap:0;padding:6px 20px 22px;background:var(--panel);color:var(--panelink);box-shadow:0 18px 30px rgb(0 0 0/.16)}
   .menu nav a{display:block;padding:14px 0;font-size:18px;font-weight:700;text-decoration:none;border-bottom:1px solid}
   .menu nav a:last-child{border:0}
+  .s{display:block}
   h1 .n,h2 .n{white-space:normal}
   .foot{gap:0 26px}.foot a:last-child{margin-left:0}
 }
@@ -282,7 +282,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
   <div class="steps">
     <section class="step" id="think" data-k="1"><div class="fig one" aria-hidden="true">型</div><div class="v">
       <h2><span class="n">優秀な営業マンより、</span><br><span class="n"><mark>売れる仕組み</mark>が</span><br><span class="n">経営資産になる。</span></h2>
-      <div><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現できる<wbr>営業へ。</p></div>
+      <div><p>属人化した<wbr>営業から<wbr>脱却し、<wbr><span class="w">組織として</span><wbr>再現できる<wbr>営業へ。</p></div>
     </div></section>
     <section class="step" data-k="2"><div class="fig rows cast" aria-hidden="true"><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div class="v">
       <h2><span class="n">感覚を、</span><br><span class="n">言葉にする。</span></h2>
@@ -294,7 +294,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
     </div></section>
     <section class="step" data-k="4"><div class="fig rows pr ba" aria-hidden="true"><div><small>直す前</small><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b class="bad">準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div><small>直した後</small><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div></div><div class="v">
       <h2><span class="n">直しながら、</span><br><span class="n">何度でも。</span></h2>
-      <div><p>言葉に<wbr>なっていれば、<wbr>改善できます。</p><p>丸投げでも<wbr>一時的な<wbr>改善でもなく、<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>伴走します。</p></div>
+      <div><p>言葉に<wbr>なっていれば、<wbr>改善できます。</p><p>丸投げでも<wbr>一時的な<wbr>改善でもなく、<wbr><span class="w">人の成長</span>と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>伴走します。</p></div>
     </div></section>
   </div>
 </div>
@@ -304,7 +304,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
   <div class="pages">
     <article class="page">
       <h3><span class="n">営業組織の</span><br><span class="n">仕組み化支援</span></h3>
-      <p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作る<wbr>コンサルティングです。</p>
+      <p><span class="s">属人化した<wbr>営業から<wbr>脱却し、</span><span class="s"><span class="w">組織として</span><wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作る<wbr>コンサルティングです。</span></p>
       <ul><li>営業プロセスの<wbr>標準化</li><li>営業マニュアル整備</li><li><span class="up">KPI</span>設計と運用支援</li></ul>
     </article>
     <article class="page">
@@ -321,11 +321,11 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
     <h2 id="fh">よくある質問</h2>
     <div>
 <div class="qa"><h3>MELLOW株式会社は、<wbr>何を<wbr>する<wbr>会社ですか。</h3><p>営業の<wbr>「型」を<wbr>つくり、<wbr>「売れない」を<wbr>なくす会社です。<wbr>営業組織の<wbr>仕組み化支援<wbr>（コンサルティング）と、<wbr>COO代行の<wbr>2つを<wbr>行っています。</p></div>
-<div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
+<div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr><span class="w">組織として</span><wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
 <div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
-<div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
+<div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p><span class="s">丸投げを<wbr>前提とした<wbr>支援ではありません。</span><span class="s"><span class="w">人の成長</span>と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</span></p></div>
 <div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
-<div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
+<div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p><span class="s">愛知県名古屋市中区<span class="w">丸の内</span>2-17-13 </span><span class="s"><span class="w">NK丸の内ビル511</span>に<wbr>あります。</span></p></div>
 <div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
 <div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>
 <div class="qa tbd"><h3>対応している<wbr>地域は<wbr>どこですか。</h3><p>要確認</p></div>
@@ -341,7 +341,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
   </section>
   <footer>
     <nav class="foot" aria-label="フッター"><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="#contact">相談する</a><a href="#top">ページの先頭へ</a></nav>
-    <address>MELLOW株式会社<br>愛知県名古屋市中区丸の<wbr>内2-17-13<br>NK丸の<wbr>内ビル511</address>
+    <address>MELLOW株式会社<br>愛知県名古屋市中区<span class="w">丸の内</span>2-17-13<br><span class="w">NK丸の内ビル511</span></address>
     <small>© MELLOW株式会社</small>
   </footer>
 </div>
