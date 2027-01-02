@@ -38,6 +38,7 @@
     }
     async function send(id) {
       const m = mine.get(id); if (!m || m.state === 'saving') return;
+      if (session.preview) { m.state = 'done'; emit(); return; } // リーダー表示中は、この画面に出すだけで保存しない
       m.state = 'saving'; m.err = ''; emit();
       try { await io.put(id, m.log, m.bef); m.state = 'done'; } catch (e) { m.state = 'error'; m.err = saveErr(e, owner); }
       // 読み込みが止まっていたら、つなぎ直す（ルールを反映したあとの再試行で、過去の分も出るようにする）

@@ -10,6 +10,7 @@
  window.MV.startApp = function (opts) {
   const MV = window.MV, DS = MV.DataSource, Store = opts.store;
   const SES = opts.session || { email: '', owner: false };
+  const PV = SES.preview || ''; // リーダー表示中は、選んだリーダーの番号（auth.js の「リーダー表示」）。保存はされない
   const INV = opts.invites || null;
   const ROLE = { admin: '管理者', leader: 'リーダー' };
   const REC = opts.recordings || null, AILOG = opts.aiLogs, LDS = (SES.owner && opts.leaderAnalysis) || null;
@@ -61,7 +62,8 @@
   };
   /** その人のグループと、その上の課のリーダー（本人は除く）。近い順 */
   const leadsOf = (tid) => { const o = orgOf(), out = []; for (let n = Object.hasOwn(o.mem, tid) ? orgNode(o.mem[tid]) : null, i = 0; n && i < 9; n = orgNode(n.parent), i++) if (n.lead && n.lead !== tid && DS.trainee(n.lead) && !endOf(n.lead)) out.push(n.lead); return out; };
-  const isMine = (tid) => { const p = personOf(ME); return !!p && leadsOf(tid).includes(p.id); };
+  const meP = () => (PV ? DS.trainee(PV) : personOf(ME)); // ログイン中の人の、組織での登録
+  const isMine = (tid) => { const p = meP(); return !!p && leadsOf(tid).includes(p.id); };
   /** 編集できる人：管理者は全員分、リーダーは自分のグループ（課のリーダーは課の全員）だけ。閲覧は全員分できる */
   const canEd = (tid) => !!SES.owner || (!!tid && isMine(tid));
   const p2 = (n) => String(n).padStart(2, '0');
@@ -296,7 +298,7 @@
   /* ---------- 保存の状態（左下に控えめに出す） ---------- */
   let sync = Store.cloud ? Store.status || 'saved' : 'saved';
   const SYNC = { saved: '保存済み', syncing: '同期中', offline: 'オフラインのため未保存', error: '保存できませんでした' };
-  const syncMsg = () => `<i class="sd ${sync}" aria-hidden="true"></i>${SYNC[sync] || ''}${sync === 'error' && Store.lastError ? '（' + esc(Store.lastError) + '）' : ''}${sync === 'error' ? ' <button type="button" class="lnk" data-a="syncRetry">もう一度保存する</button>' : ''}`;
+  const syncMsg = () => (PV ? '保存されません' : `<i class="sd ${sync}" aria-hidden="true"></i>${SYNC[sync] || ''}${sync === 'error' && Store.lastError ? '（' + esc(Store.lastError) + '）' : ''}${sync === 'error' ? ' <button type="button" class="lnk" data-a="syncRetry">もう一度保存する</button>' : ''}`);
   let COMPEND = 0;
   function setSync(s) {
     if (s === 'error' && COMPEND && Date.now() - COMPEND < 15000) { COMPEND = 0; toast('メモを保存できませんでした' + (Store.lastError ? '（' + Store.lastError + '）' : '') + '。通信状況を確かめて「もう一度保存する」を押してください'); }
@@ -838,13 +840,14 @@
   }
   const weekSw = (w) => { const i = WEEKS.indexOf(w); return `<div class="wsw"><button class="ib" data-a="week" data-d="-1"${i <= 0 ? ' disabled' : ''} aria-label="前の週">${CHEV(-1)}</button><b>${mdw(w)} の週</b><span class="wmtg">${MOB ? '実施日' : '面談日'} ${mdw(mtgOf(w))}</span><button class="ib" data-a="week" data-d="1"${i >= WEEKS.length - 1 ? ' disabled' : ''} aria-label="次の週">${CHEV(1)}</button></div>`; };
   const userChip = () => `<span class="uchip" title="${esc(SES.email)}"><b>${esc(ME)}</b><em${SES.owner ? '' : ' class="ld"'}>${ROLE[SES.owner ? 'admin' : 'leader']}</em></span>`;
+  const pvBtn = () => (opts.leaderView && SES.rootOwner ? '<button type="button" class="btn sec sm pvb" data-a="pvOpen" aria-label="リーダー表示に切り替え">リーダー表示<span>に切り替え</span></button>' : '');
   /** 上の帯：アプリ名、週の切り替え（曜日つき）、氏名で探す、ログイン中の人 */
   function appbar(w) {
     if (MOB) return mobBar(w);
     return `<header class="appbar"><button type="button" class="brand" data-a="home" aria-label="週次面談のトップへ戻る" title="トップへ戻る">${MV.logo()}<span class="bsep" aria-hidden="true"></span><b>週次面談</b></button>
 ${weekSw(w)}
 <label class="srch"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.6 10.6l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><input type="search" id="srchq" maxlength="60" value="${esc(SQ)}" placeholder="氏名で探す" aria-label="氏名で探す" autocomplete="off"></label>
-${userChip()}</header>`;
+${userChip()}${pvBtn()}</header>`;
   }
   let SQ = ''; // 上の帯の検索（氏名）
   let BOXT = {}, QON = false; // 箱ごとの全員、検索で箱の合計を絞っているか
@@ -1020,7 +1023,7 @@ ${userChip()}</header>`;
     // 人と箱の操作。箱の操作は、一覧が出るPCだけに出す（CSS）
     const ab = (a, l, c = '') => `<button type="button" class="addt${c}" data-a="${a}">${l}</button>`;
     const tools = `<div class="addrow">${ab('addT', '人を追加')}${act ? ab('boxOrg', '箱を整理', ' boxorg') + (orgHas() ? '' : ab('gAdd', '箱を追加', ' boxadd')) : ''}${SES.owner ? ab('mvMap', '氏名紐付け') : ''}${SES.owner && DS.trainees().length ? ab('delPpl', '人を削除') : ''}</div>${act && GADD ? '<div class="bxinl"><input class="ie boxed" id="gaddn" maxlength="20" placeholder="新しい箱の名前" aria-label="新しい箱の名前"><button type="button" class="btn sec sm" data-a="gAddOk">追加する</button><button type="button" class="lnk" data-a="gAddNo">やめる</button></div>' : ''}`;
-    return `<aside class="side">${MOB ? `<div class="msh"><button type="button" class="mico mham" data-a="shClose" aria-label="一覧を閉じる"><i></i><i></i><i></i></button>${MV.logo()}<b>週報の対象者</b><button type="button" class="mico mx" data-a="shClose" aria-label="閉じる">×</button></div><div class="mtop">${weekSw(w)}</div>` : ''}
+    return `<aside class="side">${MOB ? `<div class="msh"><button type="button" class="mico mham" data-a="shClose" aria-label="一覧を閉じる"><i></i><i></i><i></i></button>${MV.logo()}<b>週報の対象者</b><button type="button" class="mico mx" data-a="shClose" aria-label="閉じる">×</button></div>${pvBtn()}<div class="mtop">${weekSw(w)}</div>` : ''}
 <label class="psel"><span>人を選ぶ</span><select data-a2="pick" aria-label="人を選ぶ">${cur ? '' : '<option value="">選んでください</option>'}${og('自分のグループ', g.own)}${og('面談する人', ot(g.meet))}${og('順調', ot(g.norm))}${og('稼働前', ot(g.pre))}${orgLeads().length ? `<optgroup label="リーダー ${orgLeads().length}名">${orgLeads().map((t) => `<option value="${t.id}"${t.id === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : ''}</select></label>
 <div class="plist">${plistBody(w, g, cur, row)}</div>
 <div class="navs"><nav class="snav tgnav" aria-label="月間目標と目標達成基準"><a href="#targets"${view === 'targets' ? ' class="on"' : ''}>月間目標と目標達成基準${nNeed ? `<em class="needb" title="予定稼働日数（月間）が未入力の人数">未入力 ${nNeed}名</em>` : ''}</a></nav><nav class="snav bdnav" aria-label="チーム一覧"><a href="#board"${view === 'board' || view === 'team' ? ' class="on"' : ''}>チーム一覧</a></nav><nav class="snav orgnav" aria-label="組織と計画"><a href="#org"${view === 'org' ? ' class="on"' : ''}>組織と計画</a></nav>
@@ -1728,6 +1731,7 @@ ${capMsg()}`}<div class="sfoot">${MOB ? userChip() : ''}<p class="sync ${sync}" 
     const tr = trackOf(path); if (!tr) return false;
     const cur = getP(path);
     if (String(cur ?? '') === String(prev ?? '')) return false;
+    if (PV) toast(MV.PV_NOTE);
     const o = tr.own, ts = nowTs(), log = (o.log = o.log || []);
     if (String(prev ?? '').trim() && !log.some((e) => e.g === tr.g && e.f === tr.f)) {
       // その項目の最初の内容：同じまとまりの最初の記入者（なければ最新の記入者）が書いたものとして残す
@@ -2849,7 +2853,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     // 月間目標は空のまま登録し、MV日報の計画から入れる。追加した人の分だけ、すぐに取り込むよう依頼する
     S.master.mvQueue = (S.master.mvQueue || []).filter((x) => x.tid !== id).concat({ tid: id, at: ts });
     // リーダーが追加した人は、そのまま編集できるように自分のグループへ入れる
-    const p = SES.owner ? null : personOf(ME); if (p && orgRole(p.id)) orgW().mem[id] = orgOf().mem[p.id];
+    const p = SES.owner ? null : meP(); if (p && orgRole(p.id)) orgW().mem[id] = orgOf().mem[p.id];
     addLog(id, '新人として登録');
     return id;
   }
@@ -2940,10 +2944,11 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   }
   /** 今の画面を覚える。push のときは「戻る」で前の画面に戻れるよう履歴を1つ足す（URLは同じまま） */
   function saveNav(push) {
-    const n = { view, vtid, tab }; if (MOB && view === 'box' && tab === 'now' && !wkMP()) n.mp = MP; const k = JSON.stringify(n);
+    const n = { view, vtid, tab }; if (PV) n.pv = PV; if (MOB && view === 'box' && tab === 'now' && !wkMP()) n.mp = MP; const k = JSON.stringify(n);
     if (k === navNow && !location.href.includes('#')) return;
     try { history[push && k !== navNow ? 'pushState' : 'replaceState']({ mvNav: n }, '', cleanUrl()); } catch (e) { /* 履歴が使えなくても画面は動く */ }
     navNow = k;
+    if (PV) return; // リーダー表示で見た画面は、管理者の「前回の画面」にしない
     try { localStorage.setItem(NAVK, k); } catch (e) { /* 保存できないときは変数だけで持つ */ }
   }
   /** 画面を移る（描き直しは呼び出し側で行う） */
@@ -2959,7 +2964,8 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     return a === 'p' || a === 'me' ? { view: 'box', vtid: b, tab: a === 'p' ? c : 'now' } : null;
   }
   const savedNav = () => {
-    const h = history.state && history.state.mvNav; if (isObj(h)) return h; // 同じタブの再読み込みは、今の画面のまま
+    const h = history.state && history.state.mvNav; if (isObj(h) && (h.pv || '') === PV) return h; // 同じタブの再読み込みは、今の画面のまま
+    if (PV) return null;
     let n = null; try { n = JSON.parse(localStorage.getItem(NAVK)); } catch (e) { /* 読めないときは最初の画面 */ } return isObj(n) ? n : null;
   };
   /** 組織の一番上の課の、先頭のグループの先頭の人（左の一覧と同じ並び。リーダーがいればリーダー）。人のいない箱はとばす */
@@ -3044,6 +3050,7 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
   /* ---------- 通知・確認 ---------- */
   let toastTimer = null;
   function toast(msg, undo) {
+    if (PV && /ました/.test(msg) && !/ませんでした|コピー/.test(msg)) msg = MV.PV_NOTE; // 保存した・追加したなどの知らせは、実際には保存していないので言い換える
     let el = document.getElementById('toast');
     if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
     el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" data-a="undo">取り消す</button>' : ''}<button type="button" class="x" data-a="closeToast" aria-label="通知を閉じる">閉じる</button>`;
@@ -3065,9 +3072,27 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
 
   /* ---------- 操作 ---------- */
   /** 全員のデータを消す操作は最初の管理者だけ、招待の管理と人の削除は管理者だけが使える（Firestore のルールでも止める） */
+  /** 管理者として入力した分を送り終えてから切り替える。送れないときは切り替えない */
+  function pvGo(x) {
+    if (!x) return;
+    flush(); const end = Date.now() + 8000, busy = () => (Store.pending && Store.pending()) || AILOG.pending() || (LDS && LDS.pending()) || Object.keys(PROG).some((k) => PROG[k]);
+    (function go() {
+      if (!busy() && sync !== 'error' && saveState !== 'fail') { if (!opts.leaderView(x.id, x.name)) toast('このブラウザでは切り替えられません'); return; }
+      if (Date.now() > end || sync === 'error' || saveState === 'fail') { toast('保存が終わっていないため切り替えられません。保存を確かめてから、もう一度押してください'); return; }
+      setTimeout(go, 200);
+    })();
+  }
   const rootOnly = () => { if (SES.rootOwner) return true; toast('この操作は最初の管理者だけが使えます'); return false; };
   const ownerOnly = () => { if (SES.owner) return true; toast('この操作は管理者だけが使えます'); return false; };
+  /** リーダー表示で選べる人：組織の課・グループのリーダー（リーダー教育分析と同じ並び） */
+  const pvLeads = () => leadNodes().map((n) => ({ id: n.lead, name: DS.trainee(n.lead).name, at: orgPath(n) }));
   const A = {
+    pvOpen() {
+      if (!opts.leaderView || !rootOnly()) return;
+      const ls = pvLeads(); if (!ls.length) { toast('組織にリーダーがいません。「組織と計画」で登録してください'); return; }
+      modal('どのリーダーの画面を表示しますか', `<p class="mut sm">表示中に入力した内容は保存されません。</p><ul class="pvl">${ls.map((x, i) => `<li><label><input type="radio" name="pvl" value="${x.id}"${i ? '' : ' checked'}><span><b>${esc(x.name)}</b><small>${esc(x.at)}</small></span></label></li>`).join('')}</ul>`, '切り替える', () => pvGo(ls.find((x) => x.id === pick)));
+      let pick = ls[0].id; [...document.querySelectorAll('.modal')].pop().addEventListener('change', (e) => { if (e.target.name === 'pvl') pick = e.target.value; });
+    },
     ldMo(el) { if (!LDS) return; leadView().setPeriod(el.dataset.v); render(); },
     ldAi(el) { if (LDS && ownerOnly()) leadView().run(el.dataset.id); },
     ldRetry(el) { if (LDS && ownerOnly()) leadView().retry(el.dataset.k, el.dataset.id); },
@@ -3614,6 +3639,14 @@ ${SES.rootOwner ? `<section class="ivs" id="datasec"><h3>データの管理</h3>
     if (u) { e.preventDefault(); recAddUrl(tid, u); }
   });
 
+  // リーダー表示中の帯。画面の描き直しでは消えないように、#app の外に置く
+  if (PV) {
+    const el = document.createElement('div'); el.id = 'pvbar'; el.setAttribute('role', 'status');
+    el.innerHTML = `<p><b>リーダー表示中（<span>${esc(ME)}</span>さんの画面）</b><em>保存されません</em></p><button type="button" class="btn">管理者に戻る</button>`;
+    el.querySelector('button').addEventListener('click', () => opts.leaderBack());
+    document.body.prepend(el); document.body.classList.add('pv');
+    root.addEventListener('change', (e) => { if (e.target.matches('[data-b],[data-num],[data-rb]')) toast(MV.PV_NOTE); });
+  }
   MV.app = { reset: A.reset, state: () => S, applyRemote };
   startNav();
   if (INV) loadInvites(); // 管理者の表示名を確かめて、以前の選択肢から外す

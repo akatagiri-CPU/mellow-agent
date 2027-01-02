@@ -4379,6 +4379,96 @@ async function leadShared(b) {
   await ctx.close();
 }
 
+/* リーダー表示：最初の管理者だけが切り替えられ、そのリーダーでログインしたときと同じ画面になる。保存はされない */
+const PVTX = 'リーダー表示中のため保存されません';
+/** 管理者の画面から、選んだリーダーの表示に切り替える */
+async function pvIn(pg, id) {
+  if (pg.viewportSize().width <= 820 && !(await pg.locator('.side .pvb').isVisible())) await pg.click('.mham');
+  await pg.locator('.pvb:visible').click(); await pg.locator(`.pvl input[value="${id}"]`).check(); await pg.click('.modal [data-m="ok"]'); await pg.waitForSelector('#pvbar'); await pg.waitForTimeout(500);
+}
+async function leadView(b, width) {
+  const H = await open(b, width, `リーダー表示${width}`), { pg, ok } = H, mob = mobileW(width), K = 'merveille-weekly-mtg:v2';
+  await H.reset(); await H.w(900); await pg.evaluate(LDSEED, true); await H.w(600);
+  const raw = () => pg.evaluate((k) => localStorage.getItem(k), K), db0 = await raw(), nm = await pg.evaluate(() => window.MV.DataSource.trainee('t21').name);
+  const btn = () => pg.locator('.pvb').count();
+  ok('最初の管理者には「リーダー表示に切り替え」が1つ出る（PCは上の帯の名前の横、スマホは3本線のメニューの上）', (await btn()) === 1 && (await pg.locator(mob ? '.side>.pvb' : '.uchip+.pvb').innerText()).replace(/\s+/g, '') === 'リーダー表示に切り替え');
+  for (const [l, q] of [['追加した管理者', '&role=admin'], ['リーダー', '&role=leader&name=' + encodeURIComponent(nm)]]) {
+    await pg.goto('about:blank'); await pg.goto(BASE + q); await H.w(500); await pg.evaluate(() => { const e = document.createElement('button'); e.dataset.a = 'pvOpen'; document.getElementById('app').append(e); e.click(); }); await H.w(100);
+    ok(`${l}には切り替えが出ず、直接呼んでも開かない`, (await btn()) === 0 && !(await pg.locator('.modal, #pvbar').count()));
+  }
+  // 印だけを置いて読み直しても、最初の管理者でなければ切り替わらない
+  for (const q of ['&role=admin', '&role=leader']) { await pg.goto('about:blank'); await pg.goto(BASE + q); await H.w(300); await pg.evaluate(() => sessionStorage.setItem('merveille-weekly-mtg:leader-view', JSON.stringify({ id: 't21', name: 'x', at: Date.now() }))); await pg.reload(); await H.w(500); ok(`切り替えの印を置いても変わらない（${q}）`, !(await pg.locator('#pvbar').count()) && await pg.evaluate(() => !sessionStorage.getItem('merveille-weekly-mtg:leader-view'))); }
+
+  // 同じ人で本当にログインしたときと、全部の画面を比べる
+  const HS = ['#p/t21/now', ...['now', 'past', 'trend', 'recs', 'info', 'end'].flatMap((t) => [`#p/t22/${t}`, `#p/t25/${t}`]), '#targets', '#board', '#org', '#ended', '#invites', '#leaders', '#leader/t21'];
+  const look = () => pg.evaluate(() => { const c = document.getElementById('app').cloneNode(true); c.querySelectorAll('.sync,.msync,.em').forEach((e) => e.remove()); c.querySelectorAll('[title=""]').forEach((e) => e.removeAttribute('title')); c.querySelectorAll('.uchip,.me').forEach((e) => e.removeAttribute('title')); return c.innerHTML; });
+  const walk = async () => { const o = {}; for (const h of HS) { await H.go(h); o[h] = await look(); if (mob && /now$/.test(h) && await pg.locator('.mnav').count()) for (const x of ['num', 'rec']) { const t = pg.locator(`.mnav [data-v="${x}"]`); if (await t.count()) { await t.first().click(); await H.w(120); o[h + x] = await look(); } } } return o; };
+  // 実際のリーダーは別の端末で開くので、管理者が開いた箱や画面の状態は外しておく
+  await pg.evaluate(([k, x]) => { const d = JSON.parse(x); delete d.ui; addEventListener('pagehide', () => { localStorage.setItem(k, JSON.stringify(d)); localStorage.removeItem('mv_nav_v1'); }); }, [K, db0]); await pg.goto('about:blank'); await pg.goto(BASE + '&role=leader&name=' + encodeURIComponent(nm)); await H.w(500); const real = await walk();
+  await pg.evaluate(([k, x]) => { addEventListener('pagehide', () => localStorage.setItem(k, x)); }, [K, db0]); await pg.goto('about:blank'); await pg.goto(BASE); await H.w(500); await H.go('#targets'); const nav0 = await pg.evaluate(() => localStorage.getItem('mv_nav_v1'));
+  await H.w(400); const db1 = await raw(); await pvIn(pg, 't21');
+  ok(`帯に、だれの画面か、保存されないこと、戻るボタンが出る（${(await pg.locator('#pvbar').innerText()).replace(/\s+/g, ' ')}）`, (await pg.locator('#pvbar').innerText()).replace(/\s+/g, '') === `リーダー表示中（${nm}さんの画面）保存されません管理者に戻る`.replace(/\s+/g, ''));
+  const pv = await walk(), diff = Object.keys(real).filter((h) => real[h] !== pv[h]);
+  ok(`リーダーでログインしたときと、${Object.keys(real).length}の画面がすべて同じ${diff.length ? '　違う画面 ' + diff : ''}`, !diff.length && Object.keys(pv).length === Object.keys(real).length);
+  if (process.env.PVDIFF) diff.slice(0, 2).forEach((h) => { let i = 0; while (real[h][i] === pv[h][i]) i++; console.log(h, '\n R', real[h].slice(i - 80, i + 160), '\n P', pv[h].slice(i - 80, i + 160)); });
+  // 管理者だけのものは出ない
+  for (const h of ['#leaders', '#leader/t21', '#invites']) { await H.go(h); ok(`${h} を直接開いても、管理者だけの画面は出ない`, !(await pg.locator('.ldpg, .ivs, .ldnav, .pvb, #datasec, [data-a="prMonth"], [data-a="blank"], [data-a="reset"], [data-a="delPpl"], [data-a="mvMap"], [data-a="wkWipe"]').count()) && !(await H.text()).includes('リーダー教育分析')); }
+  await H.go('#targets'); const tg = await pg.evaluate(() => [...document.querySelectorAll('.tr2')].map((r) => !!r.querySelector('input:not([disabled])'))); await H.go('#p/t25/now'); const ro = await pg.locator('#rolock').count(); await H.go('#p/t22/now');
+  ok('編集できるのは自分のグループだけで、ほかのグループは閲覧専用', tg.some(Boolean) && ro === 1 && (await pg.locator('#rolock').count()) === 0);
+  // 入力、追加、管理終了、録音を試しても、保存されない
+  const say = () => pg.evaluate(() => (document.querySelector('#toast span') || {}).textContent || ''), hush = () => pg.evaluate(() => { const e = document.getElementById('toast'); if (e) e.remove(); });
+  await pg.fill('#anasec [data-b$=".pre.gap"]', '説明用に書いた課題'); await H.blur(); await H.w(400); const m1 = await say(); await hush();
+  ok('週報に書くと、その場には出て「保存されません」と知らせる', m1 === PVTX && (await pg.locator('#anasec [data-b$=".pre.gap"]').innerText()).includes('説明用に書いた課題'));
+  if (mob) { await pg.locator('[data-a="mSave"]').first().click(); await H.w(300); ok('「週報を保存」を押しても保存せず、そのことを知らせる', (await say()) === PVTX); await hush(); }
+  await pg.fill('#memo textarea', '説明用のメモ'); await pg.click('[data-a="addCom"]'); await H.w(300); ok('メモを書き込んだときも同じ', (await say()) === PVTX); await hush(); if (mob && await pg.locator('#memo [data-a="memoClose"]').count()) await pg.click('#memo [data-a="memoClose"]');
+  await H.go('#targets'); const ti = pg.locator('.tr2 input:not([disabled])').first(); await ti.fill('33'); await H.blur(); await H.w(400); ok('月間目標を変えたときも同じ', (await say()) === PVTX); await hush();
+  await H.go('#p/t22/end'); await pg.locator('[data-a="reason"]').first().click(); await H.w(150); const de = pg.locator('.bb input[type="date"]').first(); if (await de.count() && !(await de.inputValue())) await de.fill('2026-12-18'); await pg.locator('[data-a="endIt"]').click(); await H.w(200); if (await pg.locator('.modal [data-m="ok"]').count()) await pg.click('.modal [data-m="ok"]'); await H.w(400);
+  ok(`管理終了を押したときも同じ（${await say()}）`, (await say()) === PVTX); await hush();
+  await H.w(500); ok('端末の保存内容は、切り替える前から1文字も変わらない', (await raw()) === db1);
+  ok('帯は画面を移っても上に残り、横スクロール、禁止記号、重なりがない', await (async () => { await H.go('#board'); await pg.evaluate(() => scrollTo(0, 9999)); await H.w(100); const r = await pg.evaluate(() => { const p = document.getElementById('pvbar').getBoundingClientRect(), a = document.querySelector('.appbar').getBoundingClientRect(); return p.top === 0 && p.height > 30 && a.top >= p.bottom - 1; }); return r && await H.noHScroll() && !(await pg.evaluate(BADSCAN)); })());
+  // 再読み込みと「管理者に戻る」
+  await pg.reload(); await H.w(600); ok('再読み込みをすると、管理者に戻る。前に見ていた管理者の画面から始まる', !(await pg.locator('#pvbar').count()) && (await btn()) === 1 && (await pg.locator('.uchip em').innerText()) === '管理者' && (await H.nav()) === 'targets' && (await pg.evaluate(() => localStorage.getItem('mv_nav_v1'))) === nav0);
+  await pvIn(pg, 't26'); const t26 = await pg.locator('#pvbar').innerText(); await pg.click('#pvbar button'); await H.w(900);
+  ok('ほかのリーダーも選べ、「管理者に戻る」で戻る。保存内容はそのまま', !t26.includes(nm) && !(await pg.locator('#pvbar').count()) && (await btn()) === 1 && (await raw()) === db1);
+  await H.ctx.close();
+}
+/** 共有データ（偽の Firestore）でも、切り替え中は1件も書き込まない */
+async function leadViewShared(b) {
+  const OW = fs.readFileSync(path.join(DIR, 'firebase-config.js'), 'utf8').match(/OWNER_EMAIL\s*=\s*'([^']+)'/)[1];
+  const { ctx, pg } = await page(b, { user: OW, tag: 'リーダー表示・共有' }), ok = okf('リーダー表示・共有'), W = (n) => pg.waitForTimeout(n);
+  await pg.addInitScript(() => { const o = Storage.prototype.setItem; window.__wr = []; Storage.prototype.setItem = function (k, v) { if (k === '__fakefs') window.__wr.push(1); return o.call(this, k, v); }; });
+  await pg.goto(`${ORIGIN}/index.html`); await pg.evaluate(() => localStorage.setItem('__fakefs', JSON.stringify({ 'invites/sub@example.com': { email: 'sub@example.com', name: '見本 次郎', role: 'admin' } })));
+  await pg.reload(); await pg.waitForSelector('.side'); await W(500); await pg.evaluate(LDSEED, true); await W(1500);
+  await pg.route('**/api/ai-coach', (r) => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' }, contentType: 'application/json', body: JSON.stringify({ review: ['見本の返答'], points: [], questions: ['問い1'], plans: [] }) }));
+  // 入力した直後に切り替えても、管理者の入力は送り終えてから切り替わる
+  await pg.evaluate(() => { const s = window.MV.app.state(); s.com.adm1 = { id: 'adm1', tid: 't22', wk: '2026-12-13', by: 'user', name: '見本', text: '切り替える直前のメモ', at: '2026-12-18' }; document.querySelector('[data-a="home"]').click(); });
+  await pvIn(pg, 't21'); const f0 = JSON.stringify(await fsGet(pg));
+  ok('切り替える直前に管理者が入力した分は、送り終えている', f0.includes('切り替える直前のメモ'));
+  const go = async (h) => { await pg.evaluate((x) => { location.hash = x; }, h); await W(300); };
+  await go('#p/t22/now'); await pg.fill('#anasec [data-b$=".pre.gap"]', '共有しない課題'); await pg.evaluate(() => document.activeElement.blur()); await W(300);
+  await pg.fill('#memo textarea', '共有しないメモ'); await pg.click('[data-a="addCom"]'); await W(300);
+  await pg.evaluate(() => { const S = window.MV.app.state(); S.ui.open = {}; }); if (await pg.locator('#aibtn').isEnabled()) { await pg.click('#aibtn'); await W(300); if (await pg.locator('.modal [data-m="ok"]').count()) await pg.click('.modal [data-m="ok"]'); await W(900); }
+  ok('AI壁打ちは画面の中だけで試せる', (await pg.locator('#app').innerText()).includes('見本の返答'));
+  const fe = { name: 'a.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('abc') }, fi = pg.locator('input[type="file"][data-recf]').first(); await fi.setInputFiles(fe); await W(700);
+  ok('録音を追加しても保存されず、そのことを知らせる', (await pg.locator('#toast').innerText()).includes(PVTX));
+  await go('#targets'); await pg.locator('.tr2 input:not([disabled])').first().fill('44'); await pg.evaluate(() => document.activeElement.blur()); await W(400);
+  await pg.evaluate(() => { const A = ['syncRetry', 'retry', 'aiSave']; A.forEach((a) => { const e = document.createElement('button'); e.dataset.a = a; document.getElementById('app').append(e); e.click(); e.remove(); }); document.dispatchEvent(new Event('visibilitychange')); }); await W(1500);
+  ok('Firestore への書き込みは0件で、内容も変わらない', (await pg.evaluate(() => window.__wr.length)) === 0 && JSON.stringify(await fsGet(pg)) === f0);
+  // ほかの人が保存しても、切り替え中の画面は書き戻さない
+  const ad = await page(b, { ctx, user: 'sub@example.com', tag: 'リーダー表示・追加した管理者' }); await ad.pg.goto(`${ORIGIN}/index.html`); await ad.pg.waitForSelector('.side'); await ad.pg.waitForTimeout(700);
+  ok('追加した管理者には切り替えが出ない', !(await ad.pg.locator('.pvb').count()));
+  await ad.pg.evaluate(() => { const s = window.MV.app.state(); s.com.sub1 = { id: 'sub1', tid: 't22', wk: '2026-12-13', by: 'user', name: '見本', text: 'ほかの人のメモ', at: '2026-12-18' }; document.querySelector('[data-a="home"]').click(); }); await ad.pg.waitForTimeout(1500);
+  const f1 = JSON.stringify(await fsGet(pg)); await pg.evaluate(() => document.querySelector('[data-a="home"]').click()); await W(1200);
+  ok('切り替え中にほかの人が保存した内容も、消さない', f1.includes('ほかの人のメモ') && JSON.stringify(await fsGet(pg)) === f1 && (await pg.evaluate(() => window.__wr.length)) === 0);
+  await pg.click('#pvbar button'); await pg.waitForSelector('.pvb'); await W(800); const t = JSON.stringify(await pg.evaluate(() => window.MV.app.state()));
+  ok('戻ると最新の内容で始まり、切り替え中の入力は残らない', t.includes('ほかの人のメモ') && t.includes('切り替える直前のメモ') && !t.includes('共有しない') && !JSON.stringify(await fsGet(pg)).includes('共有しない'));
+  // 送れないときは切り替えない
+  await pg.evaluate(() => { window.__fakeFail = 1; const s = window.MV.app.state(); s.com.adm2 = { id: 'adm2', tid: 't22', wk: '2026-12-13', by: 'user', name: '見本', text: '送れないメモ', at: '2026-12-18' }; document.querySelector('[data-a="home"]').click(); }); await W(200);
+  await pg.click('.pvb'); await pg.click('.modal [data-m="ok"]'); await W(1800);
+  ok('管理者の入力が送れていないときは、切り替えずに知らせる', !(await pg.locator('#pvbar').count()) && (await pg.locator('#toast').innerText()).includes('保存が終わっていないため切り替えられません'));
+  await ctx.close();
+}
+
 async function calPre(b, width) {
   const H = await open(b, width, `推移と稼働前${width}`), { pg, ok } = H, mob = width < 821;
   await H.reset(); await H.click('.trend .rseg button', '入社から').catch(() => {});
@@ -4699,6 +4789,8 @@ async function noAdmin(b, width) {
   for (const w of [390, 1280]) { await calPre(b, w); await calLive(b, w); }
   for (const w of [390, 1280]) await leadAna(b, w);
   await leadShared(b);
+  for (const w of [390, 1280]) await leadView(b, w);
+  await leadViewShared(b);
   await b.close();
   sv.close();
   console.log(`\n結果：OK ${pass} / NG ${fail}`);

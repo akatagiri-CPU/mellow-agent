@@ -23,6 +23,25 @@
   const sessionOf = (email, owner, name) => ({ email, owner, role: owner ? 'admin' : 'leader', rootOwner: email === OWNER, name });
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* ---------- リーダー表示（最初の管理者だけ） ----------
+   * 管理者がリーダーの画面を見せるための表示。切り替えるときは印を1つ置いて読み直し、リーダーでログインしたときと同じ手順で画面を作る。
+   * 印は読んだらすぐ消すので、再読み込みやログインし直しをすると管理者に戻る。最初の管理者と確かめられたときだけ使う。
+   * 保存はしない：保存先を「読むだけ」に差し替え、Firestore への書き込みの関数も、すべて断るものに差し替える。 */
+  const PVK = 'merveille-weekly-mtg:leader-view';
+  MV.PV_NOTE = 'リーダー表示中のため保存されません';
+  let PV = (() => {
+    try { const x = JSON.parse(sessionStorage.getItem(PVK)); sessionStorage.removeItem(PVK); return x && typeof x.id === 'string' && x.id && Math.abs(Date.now() - x.at) < 60000 ? { id: x.id, name: String(x.name || '').slice(0, 40) } : null; } catch (e) { return null; }
+  })();
+  const pvSession = () => ({ email: '', owner: false, role: 'leader', rootOwner: false, name: PV.name, preview: PV.id });
+  /** 切り替えの入口と出口。入口は最初の管理者、出口はリーダー表示中にだけ渡す */
+  const pvEnter = (id, name) => { try { sessionStorage.setItem(PVK, JSON.stringify({ id, name, at: Date.now() })); } catch (e) { return false; } location.reload(); return true; };
+  const pvOpts = (ses) => (ses.preview ? { leaderBack: () => location.reload() } : ses.rootOwner ? { leaderView: pvEnter } : {});
+  const pvNo = () => Promise.reject(new Error(MV.PV_NOTE));
+  const pvFb = (f) => Object.assign({}, f, { fs: Object.assign({}, f.fs, { setDoc: pvNo, updateDoc: pvNo, deleteDoc: pvNo, addDoc: pvNo, runTransaction: pvNo, writeBatch: () => ({ set() {}, update() {}, delete() {}, commit: pvNo }) }) });
+  /** 切り替えた時点の内容を読むだけの保存先。開いている週などの表示の状態も、管理者の分とは分ける */
+  const pvStore = (st) => ({ cloud: !!st.cloud, memoryOnly: false, status: 'saved', lastError: '', onStatus: null, onRemote: null, onPeek: null, load() { const x = st.load(); if (x) delete x.ui; return x; }, loadOld: () => null, save: () => true, adopt() {}, flush() {}, clear() {}, pending: () => false });
+  const pvRec = (r) => Object.assign({}, r, { addFile: pvNo, addUrl: pvNo, remove: pvNo });
+
   /** 画面の部品を順に読む。1つ読むごとに、読み込み中の画面の進み具合を進める */
   function loadScripts(list) {
     let n = 0; const done = () => splashTo(50 + (++n / list.length) * 20);
@@ -73,7 +92,7 @@
 
   /* ---------- ログイン前後のカード ---------- */
   function card(inner) {
-    splashOff();
+    splashOff(); PV = null; // ログインし直したら、管理者に戻った状態から始める
     document.body.className = 'auth';
     root.innerHTML = `<div class="authw"><div class="authc" role="main"><div class="ab">${MV.logo()}<span class="bsep" aria-hidden="true"></span>週次面談</div>${inner}</div></div>`;
   }
@@ -156,13 +175,14 @@
       remove: (em) => { const m = read(); delete m[em]; write(m); return Promise.resolve(); },
     };
     const q = new URLSearchParams(location.search), role = q.get('role'), owner = role !== 'leader', nm = (q.get('name') || '').trim().slice(0, 40);
-    const session = !owner ? sessionOf('leader@example.com', false, nm || 'リーダー') : role === 'admin' ? sessionOf('admin@example.com', true, nm || '追加した管理者') : sessionOf(OWNER, true, MV.OWNER_NAME || '管理者');
+    const base = !owner ? sessionOf('leader@example.com', false, nm || 'リーダー') : role === 'admin' ? sessionOf('admin@example.com', true, nm || '追加した管理者') : sessionOf(OWNER, true, MV.OWNER_NAME || '管理者');
+    const pv = base.rootOwner && PV, session = pv ? pvSession() : base, adm = session.owner, recs = () => MV.createLocalRecordings();
     // &splash=1：読み込み中の画面の確認用（&hold=ミリ秒 だけ、途中で待つ）
     if (q.get('splash') === '1') splash('');
     splashTo(50);
     loadScripts(APP_SCRIPTS).then(() => new Promise((r) => { if (sp) setTimeout(r, Math.min(60000, Number(q.get('hold')) || 0)); else r(); })).then(() => {
       document.body.className = '';
-      MV.startApp({ store: MV.Store, session: Object.assign(session, { local: true }), invites: owner ? invites : null, recordings: MV.createLocalRecordings(), aiLogs: MV.createLocalAiLogs(session), leaderAnalysis: owner ? MV.createLocalLeaders(session) : null, signOut: () => { location.href = location.pathname; } });
+      MV.startApp({ store: pv ? pvStore(MV.Store) : MV.Store, session: Object.assign(session, { local: true }), invites: adm ? invites : null, recordings: pv ? pvRec(recs()) : recs(), aiLogs: MV.createLocalAiLogs(session), leaderAnalysis: adm ? MV.createLocalLeaders(session) : null, signOut: () => { location.href = location.pathname; }, ...pvOpts(session) });
       splashEnd();
     });
   }
@@ -330,17 +350,19 @@
     keep('localStorage', LASTK, email); keep('sessionStorage', PICKK, '');
     const name = displayName(isRoot, invName, u, email);
     showWait('読み込んでいます'); splashTo(50);
+    const pv = isRoot && PV, f = pv ? pvFb(fb) : fb, session = pv ? pvSession() : sessionOf(email, owner, name), adm = session.owner;
     let store;
     try {
       await loadScripts(APP_SCRIPTS);
-      store = await cloudStore(email); splashTo(85);
+      store = await cloudStore(email, f); if (pv) store = pvStore(store); splashTo(85);
     } catch (e) {
       return showError('読み込めませんでした', e && e.code === 'permission-denied' ? '共有データを読む権限がありません。管理者に連絡してください。' : '共有データを読み込めませんでした。通信状況を確認して、もう一度お試しください。', email);
     }
     started = true;
     await new Promise((r) => setTimeout(r, 30)); // 描画の前に、進み具合を画面に出す
     document.body.className = '';
-    MV.startApp({ store, session: sessionOf(email, owner, name), invites: owner ? cloudInvites(email) : null, recordings: MV.createCloudRecordings(fb, { email, name }), aiLogs: MV.createCloudAiLogs(fb, { email, owner }), leaderAnalysis: owner ? MV.createCloudLeaders(fb, { email }) : null, signOut: logout });
+    const recs = MV.createCloudRecordings(f, { email, name });
+    MV.startApp({ store, session, invites: adm ? cloudInvites(email) : null, recordings: pv ? pvRec(recs) : recs, aiLogs: MV.createCloudAiLogs(f, { email, owner: adm, preview: session.preview }), leaderAnalysis: adm ? MV.createCloudLeaders(f, { email }) : null, signOut: logout, ...pvOpts(session) });
     splashEnd();
   }
 
@@ -348,8 +370,8 @@
    * 1つの文書に、画面の記録（S のうち ui 以外）を JSON 文字列で入れる：{ data, v, updatedAt, updatedBy }
    * 画面の表示状態（ui：開いている週・下書きなど）は共有せず、各自のブラウザに置く。
    * 同時に編集したときは、後から保存した方が残る（文書単位の後勝ち）。 */
-  function cloudStore(email) {
-    const { fs, db } = fb;
+  function cloudStore(email, f) {
+    const { fs, db } = f;
     const ref = fs.doc(db, MV.STATE_DOC[0], MV.STATE_DOC[1]);
     const UIK = 'merveille-weekly-mtg:ui:' + email;
     // mine：画面が今持っている共有部分（最後に保存した内容か、取り込んだ相手の内容）。seen：最後に受け取った相手の内容
