@@ -592,9 +592,22 @@ function scene() {
 
 function start(make) {
   if (root.classList.contains('no3d')) return;
+  // 3Dを出せないときは平面の図に切り替える。読んでいる場所がずれないように、画面内の区画の位置を保つ
+  let over = false;
+  const flat = why => {
+    if (over) return;
+    over = true;
+    console.warn('3Dを表示できないため、平面版に切り替えます。', why);
+    const list = [...document.querySelectorAll('.hero, .steps h2, .steps h3, .steps h4, .sheet h2, .qa, .call h2, #ask .f')];
+    const top = innerWidth < 900 ? Math.max(0, stage.getBoundingClientRect().bottom) : 0; // スマホでは、上に重なる3Dの下から読んでいる
+    const el = scrollY > 0 && list.find(e => e.getBoundingClientRect().bottom > top), y = el && el.getBoundingClientRect().top;
+    root.classList.add('no3d');
+    if (el) scrollBy({ top: el.getBoundingClientRect().top - y, behavior: 'instant' });
+  };
   const load = async () => {
     try {
-      const T = await import(THREE_URL);
+      // 12秒で届かなければ、待たずに平面の図を出す
+      const T = await Promise.race([import(THREE_URL), new Promise((_, ng) => setTimeout(ng, 12000, new Error('読み込みが12秒を超えた')))]);
       const canvas = document.createElement('canvas');
       canvas.setAttribute('aria-hidden', 'true');
       const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -602,12 +615,22 @@ function start(make) {
       renderer.shadowMap.type = T.PCFShadowMap;
       const view = make(T, renderer);
       let w = 0, h = 0, k = -1, visible = false, raf = 0, last = 0;
+      // 遅い端末では、まず描く細かさを下げ、それでも遅ければ自動の動きを止めて、スクロールしたときだけ描く
+      let lite = 0, slow = 0, count = 0;
+      const ratio = () => lite ? 1 : Math.min(devicePixelRatio, innerWidth < 900 ? 1.5 : 2);
+      const pace = ms => {
+        if (ms > 500) return;
+        slow += ms;
+        if (++count < 40) return;
+        const avg = slow / count; slow = count = 0;
+        if (lite < 2 && avg > (lite ? 90 : 45)) { lite++; if (lite === 1) { renderer.setPixelRatio(1); renderer.setSize(w, h, false); } }
+      };
       const size = () => {
         measure();
         const nw = stage.clientWidth, nh = stage.clientHeight;
         if (nw !== w || nh !== h) {
           w = nw; h = nh;
-          renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 900 ? 1.5 : 2));
+          renderer.setPixelRatio(ratio());
           renderer.setSize(w, h, false);
           view.resize(w, h, innerWidth < 900);
         }
@@ -617,12 +640,16 @@ function start(make) {
       };
       const tick = now => {
         raf = 0;
+        if (over) return;
+        // スマホで、止まって見ている間の自動の動きは、1秒30コマまでにして電池の減りを抑える
+        if (innerWidth < 900 && k === scene() && now - last < 30) { raf = requestAnimationFrame(tick); return; }
+        pace(now - last);
         const dt = clamp((now - last) / 1000, 0, .05); last = now;
         const to = scene(), d = to - k;
         k = calm.matches || Math.abs(d) < .0005 ? to : k + d * (1 - Math.exp(-dt * 9));
         const moving = view.draw(k, calm.matches ? 0 : dt);
         // 動きが残っているときだけ、次の1コマを予約する
-        if (visible && !document.hidden && (moving && !calm.matches || k !== to)) raf = requestAnimationFrame(tick);
+        if (visible && !document.hidden && (moving && !calm.matches && lite < 2 || k !== to)) raf = requestAnimationFrame(tick);
       };
       const wake = () => { if (visible && !document.hidden && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
       addEventListener('scroll', wake, { passive: true });
@@ -630,10 +657,11 @@ function start(make) {
       new IntersectionObserver(e => { visible = e.at(-1).isIntersecting; wake(); }).observe(stage);
       new ResizeObserver(size).observe(stage);
       document.fonts?.ready.then(() => { measure(); wake(); });
+      canvas.addEventListener('webglcontextlost', () => flat('表示中に3Dが止まった'));
       stage.append(canvas);
       size();
       requestAnimationFrame(() => stage.classList.add('ready'));
-    } catch (e) { console.warn('3Dを表示できないため、平面版に切り替えます。', e); root.classList.add('no3d'); }
+    } catch (e) { flat(e); }
   };
   const near = new IntersectionObserver(e => {
     if (!e.at(-1).isIntersecting) return;
