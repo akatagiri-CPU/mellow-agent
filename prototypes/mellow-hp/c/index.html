@@ -208,10 +208,11 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   html{scroll-padding-top:28px}html:not(.no3d) .steps [id]{scroll-margin-top:54svh}
   .cta{margin-top:16px;padding:11px 26px;font-size:16px}.biz .cta{margin-left:60px}
   .hero{position:static;height:auto;min-height:0;padding:84px 20px 14px;justify-content:center}
-  h1{font-size:clamp(28px,8.1vw,58px);line-height:1.45}
+  h1{font-size:clamp(24px,7.6vw,58px);line-height:1.45}
   .call h2{font-size:clamp(28px,9vw,62px)}
   .hero p{margin-top:14px;line-height:1.8;font-size:15px}
-  #stage{height:58vh;height:58svh;min-height:0;background:var(--g);z-index:4}
+  /* 下端をぼかし、下へ隠れる文章が途中で切れて見えないようにする */
+  #stage{height:58vh;height:58svh;min-height:0;background:var(--g);z-index:4;-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
   .steps{padding:0 20px}
   .step,.step.r{height:auto;min-height:58vh;justify-content:flex-start}.step>div{width:auto}
   .step p{margin-top:14px}
@@ -223,6 +224,8 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
 /* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
 body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 @supports(word-break:auto-phrase){body{word-break:auto-phrase}}
+/* Chrome の auto-phrase は「感覚論」を「感／覚論」と区切るため、1語として固定する */
+.w{white-space:nowrap}
 .menu{display:none}
 .hero a,.steps a{pointer-events:auto}
 .foot{display:flex;flex-wrap:wrap;gap:4px 30px;width:100%;font-size:16px;font-weight:700;margin-bottom:34px}
@@ -275,7 +278,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
       <div class="step" data-k="5"><svg class="fig " viewBox="-360 740 660 295" aria-hidden="true"><use href="#m5"/><circle cx="70" cy="814" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">案件の</span><span class="n">見極め</span></h3><p>案件を<wbr>見極める<wbr>基準を<wbr>共有し、<wbr>改善できる<wbr>状態を<wbr>作ります。</p></div></div>
       <div class="step all"><i data-k="6"></i><svg class="fig whole" viewBox="-430 -140 790 1190" aria-hidden="true"><rect x="-387" y="-95" width="64" height="1100" rx="32" fill="#F3EEDF" opacity=".16"/><rect x="-400" y="1000" width="90" height="26" fill="#F3EEDF"/><circle r="21" fill="#FF7F5C" style="animation-delay:0s;offset-distance:0.0%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-2s;offset-distance:9.1%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-4s;offset-distance:18.2%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-6s;offset-distance:27.3%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-8s;offset-distance:36.4%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-10s;offset-distance:45.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-12s;offset-distance:54.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-14s;offset-distance:63.6%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-16s;offset-distance:72.7%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-18s;offset-distance:81.8%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-20s;offset-distance:90.9%"/><use href="#m1"/><use href="#m2"/><use href="#m3"/><use href="#m4"/><use href="#m5"/></svg><div>
         <h2><span class="n">組織が、</span><br><span class="n">自分で回り出す。</span></h2>
-        <p>会議は<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
+        <p>会議は<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
         <p>丸投げでも、<wbr>一時的な<wbr>改善でもありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p>
       </div></div>
     </section>
@@ -305,7 +308,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 <div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
 <div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
 <div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
-<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
+<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
 <div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
 <div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
 <div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>
@@ -467,6 +470,7 @@ start((T, renderer) => {
   const pegs = (a, b) => [.16, .84].map(s => { const p = a.clone().lerp(b, s), o = solid(new T.CylinderGeometry(.055, .055, Z, 12)); o.rotation.x = PI / 2; o.position.set(p.x, p.y - R - .12, Z / 2); return o; });
   const ramp = (a, b, from, tw) => { const d = b.clone().sub(a).normalize().multiplyScalar(.22); const t0 = way.length ? way.at(-1).t : 0; roll(a, b); part([solid(sweep([a.clone().sub(d), b.clone().add(d.multiplyScalar(.3))], gutter)), ...pegs(a, b)], t0, from, tw); };
 
+  let tIn, tOut; // 玉がすり鉢に入る時刻と、出る時刻
   // 出発
   ramp(V(-2.3, .55, Z), V(1.35, -.2, Z), V(0, 0, 0)); stop();
   // ヒアリング：すり鉢。話を受け止め、中心へ集める
@@ -474,13 +478,13 @@ start((T, renderer) => {
     const c = V(1.9, -1.5, 1.2), t0 = way.at(-1).t, q = [];
     const rad = s => mix(1.02, .1, s), hy = r => .62 * Math.pow((r + .05) / 1.1, .75);
     for (let i = 0; i <= 90; i++) { const s = i / 90, a = PI * .72 + s * PI * 2 * 3.1, r = rad(Math.pow(s, 1.15)); q.push(V(c.x + Math.cos(a) * r, c.y + hy(r) + R * .8, c.z - Math.sin(a) * r)); }
-    drop(q[0], .36); stop();
+    drop(q[0], .36); stop(); tIn = way.at(-1).t;
     for (let i = 1; i < q.length; i++) go(q[i], q[i].distanceTo(q[i - 1]) / mix(3.1, 2.4, i / 90));
     const pr = []; for (let i = 0; i <= 22; i++) { const r = mix(.24, 1.28, i / 22); pr.push(new T.Vector2(r, hy(r))); } for (let i = 22; i >= 0; i--) { const r = mix(.3, 1.34, i / 22); pr.push(new T.Vector2(r, hy(r) - .09)); } pr.push(pr[0].clone());
     const bowl = solid(new T.LatheGeometry(pr, 64)); bowl.position.copy(c);
     const neck = solid(new T.CylinderGeometry(.3, .3, .34, 32, 1, true)); neck.position.set(c.x, c.y + .04, c.z);
     part([bowl, neck, box(.16, .16, 1.3, c.x - .55, c.y + .02, .5), box(.16, .16, 1.3, c.x + .55, c.y + .02, .5)], t0, V(2.6, .6, 1.5), .5);
-    drop(V(1.9, -2.55, 1.2), .3);
+    tOut = way.at(-1).t; drop(V(1.9, -2.55, 1.2), .3);
   }
   // 提案の組み立て：段を一つずつ
   {
@@ -531,7 +535,14 @@ start((T, renderer) => {
     const base = solid(new T.CylinderGeometry(.42, .42, .24, 28)); base.position.set(LX, -10.28, Z);
     lift = part([tube, base, ...rings], -99, V(0, 0, 0)); }
 
-  for (const q of parts) { if (q.at < early) q.at = -99; q.g.updateMatrixWorld(true); q.c = new T.Box3().setFromObject(q.g).getCenter(V(0, 0)); }
+  // 終わった工程の部品を消し始める時刻（玉が次の工程へ移ったとき）
+  [[0, 0, 2], [1, 2, 4], [3, 7, 8], [8, 11, 12]].map(([a, b, n]) => [a, b, parts[n].at]).forEach(([a, b, t]) => { for (let i = a; i <= b; i++) parts[i].end = t; });
+  for (const q of parts) { if (q.at < early) q.at = -99; q.g.updateMatrixWorld(true); q.b = new T.Box3().setFromObject(q.g); q.c = q.b.getCenter(V(0, 0));
+    // 部品ごとに薄くできるよう、色を分けて持つ
+    q.m = []; q.g.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; q.m.push([o, o.material.opacity]); } });
+  }
+  const corners = b => [b.min.x, b.max.x].flatMap(x => [b.min.y, b.max.y].flatMap(y => [b.min.z, b.max.z].map(z => V(x, y, z))));
+  for (const q of parts) q.e = corners(q.b);
   const where = (t, out) => { let a = 0, b = way.length - 1; while (b - a > 1) { const m = a + b >> 1; way[m].t <= t ? a = m : b = m; } const p = way[a], q = way[b]; return out.lerpVectors(p.p, q.p, clamp((t - p.t) / Math.max(1e-5, q.t - p.t))); };
   const sphere = new T.SphereGeometry(R, 28, 20), N = 11;
   const balls = Array.from({ length: N }, () => { const b = solid(sphere, coral); S.add(b); return b; });
@@ -544,24 +555,32 @@ start((T, renderer) => {
   // カメラの置き場所。x,y を中心に、高さ H の範囲を写す
   const place = ({ x, y, H }) => { const D = H / (2 * Math.tan(cam.fov * PI / 360)); cam.position.set(x + D * .2, y + D * .15, D * .97); cam.lookAt(x, y, .4); cam.updateMatrixWorld(); };
   // 装置の範囲 [左,右,下,上] が、画面の範囲（割合）[左,右,上,下] にすべて収まる置き場所を求める
-  const fit = ([x0, x1, y0, y1], [u0, u1, v0, v1]) => {
-    const c = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, H: 9 };
+  const boxOf = ([x0, x1, y0, y1]) => [x0, x1].flatMap(x => [y0, y1].flatMap(y => [.2, 1.3].map(z => V(x, y, z))));
+  const fit = (pts, [u0, u1, v0, v1]) => {
+    const c = { x: 0, y: -4, H: 9 };
     for (let n = 0; n < 14; n++) {
       place(c); let a0 = 9, a1 = -9, b0 = 9, b1 = -9;
-      for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [.2, 1.3]) { p.set(x, y, z).project(cam); const a = (p.x + 1) / 2, b = (1 - p.y) / 2; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      for (const e of pts) { p.copy(e).project(cam); const a = (p.x + 1) / 2, b = (1 - p.y) / 2; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
       c.x -= ((u0 + u1) - (a0 + a1)) / 2 * c.H * asp; c.y += ((v0 + v1) - (b0 + b1)) / 2 * c.H;
       c.H *= Math.max((a1 - a0) / (u1 - u0), (b1 - b0) / (v1 - v0));
     }
     return c;
   };
-  let views = [];
+  let views = []; // 工程と、工程の間（0.5刻み）のカメラ
   const frameUp = () => {
+    views = [];
     const all = [-4.1, 3.4, -10.45, 1.15], top = [-2.65, 3.3, -5.6, .95];
-    if (sp) { const r = [.05, .95, .06, .94]; views = [top, top, [-2.65, 3.3, -3.4, .95], [-2.8, 2.5, -5.6, -2.3], [-3.3, 2.5, -7.5, -4.9], [-3.6, 2.8, -10.15, -7.2], all].map(b => fit(b, r)); }
+    if (sp) {
+      // スマホは部品の実寸で合わせる。工程の間では前後両方の装置を収め、移動中もはみ出さない
+      const P = (a, b) => parts.slice(a, b + 1).flatMap(q => q.e), r = [.06, .94, .09, .91];
+      const st = [[0, 7], [0, 7], [0, 7], [2, 8], [8, 12], [11, 15], [0, 16]];
+      st.forEach(([a, b], i) => { views.push(fit(P(a, b), r)); if (st[i + 1]) views.push(fit(P(Math.min(a, st[i + 1][0]), Math.max(b, st[i + 1][1])), r)); });
+    }
     else {
       // PCは、文字と反対側に機械の幅がすべて入る大きさで固定し、上下だけ動かす
-      const R = [.47, .97, .1, .9], L = [.03, .54, .1, .9], wide = (a, b) => [-3.3, 3.4, a, b];
-      views = [fit(top, [.56, .97, .13, .95]), fit(wide(-5.6, .95), R), fit(wide(-5.6, .95), L), fit(wide(-7.4, -1.2), R), fit(wide(-7.5, -4.9), L), fit(wide(-10.15, -7.2), R), fit(all, [.48, .97, .04, .96])];
+      const R = [.45, .95, .1, .9], L = [.03, .54, .1, .9], wide = (a, b) => [-3.3, 3.4, a, b];
+      const v = [fit(boxOf(top), [.54, .95, .13, .95]), fit(boxOf(wide(-5.6, .95)), R), fit(boxOf(wide(-5.6, .95)), L), fit(boxOf(wide(-7.4, -1.2)), R), fit(boxOf(wide(-7.5, -4.9)), L), fit(boxOf(wide(-10.15, -7.2)), R), fit(boxOf(all), [.48, .97, .04, .96])];
+      v.forEach((a, i) => { views.push(a); if (v[i + 1]) views.push(null); });
     }
   };
   const view = { x: 0, y: 0, H: 9 };
@@ -577,7 +596,6 @@ start((T, renderer) => {
         q.g.visible = z > .01; q.g.scale.setScalar(Math.max(.01, z));
         q.g.position.copy(q.c).multiplyScalar(1 - z).addScaledVector(q.from, d * .3);
       }
-      lift.position.y = -14 * (1 - auto); lift.visible = auto > 0;
       // 玉。前半は1つだけをスクロールで、後半は全部が時間で動く
       if (k > 5.3) clock += dt;
       balls.forEach((b, i) => {
@@ -586,11 +604,23 @@ start((T, renderer) => {
       });
       first.visible = auto < .98; first.position.copy(L); first.scale.setScalar(Math.max(.001, 1 - auto));
       // カメラ：読んでいる工程の装置を写し、最後に全体を見せる
-      const i = Math.min(5, Math.floor(k)), g = ease(clamp((k - i - .15) / .7)), A = views[i], B = views[i + 1];
+      const i = Math.min(5, Math.floor(k)), g = ease(clamp((k - i - .15) / .7)), A = views[i * 2], B = views[i * 2 + 2], M = views[i * 2 + 1];
       // 左右に移るのは、読み終えた文字が消え、次の文字が出るまでの間だけ。装置と文字を重ねない
       const gx = sp ? g : ease(clamp((k - i - .4) / .25));
       texts.forEach((e, n) => e.classList.toggle('off', !sp && Math.abs(k - n) > .37 && !(n < 2 && k < 1) && !(n > 4 && k > 5)));
-      view.x = mix(A.x, B.x, gx); view.y = mix(A.y, B.y, g); view.H = mix(A.H, B.H, g); place(view);
+      if (M) { const h = (k - i) * 2, s = ease(clamp(h < 1 ? h * 1.6 : (h - 1.4) / .6)), a = h < 1 ? A : M, b = h < 1 ? M : B; for (const n of 'xyH') view[n] = mix(a[n], b[n], s); }
+      else { view.x = mix(A.x, B.x, gx); view.y = mix(A.y, B.y, g); view.H = mix(A.H, B.H, g); }
+      place(view);
+      // 画面の端に近づいた部品は、切れる前に薄く消す。すり鉢は、中の玉が見えるよう透かす
+      const inBowl = Math.max(auto, clamp((t - tIn + .5) / .4) * clamp((tOut + .5 - t) / .3));
+      for (const b of balls) { p.copy(b.position).project(cam); b.scale.multiplyScalar(Math.max(.001, clamp((1 - Math.abs(p.x)) / .07 - .6) * clamp((1 - Math.abs(p.y)) / .07 - .6))); }
+      for (const q of parts) {
+        let m = 1;
+        for (const e of q.e) { p.copy(e).project(cam); m = Math.min(m, 1 - Math.abs(p.x), 1 - Math.abs(p.y)); }
+        const f = ease(clamp((m - .01) / .07)) * (q.g === lift ? clamp((k - 5.45) / .35) : q.end ? Math.max(1 - clamp((t - q.end + .15) / .6), clamp((k - 5.08) / .3)) : 1);
+        if (f < .01) q.g.visible = false;
+        for (const [o, a] of q.m) { o.material.opacity = a * f * (q === parts[1] ? mix(1, .4, inBowl) : 1); o.castShadow = a === 1 && f > .5; }
+      }
       const y = view.y;
       sun.position.set(-5, y + 9, 11); sun.target.position.set(0, y - .5, 0);
       renderer.render(S, cam);

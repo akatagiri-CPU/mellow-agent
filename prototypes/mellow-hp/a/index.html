@@ -135,7 +135,7 @@
 @media(max-width:899px){
   .no3d .hero{padding-bottom:0}.sprue{position:static;width:100%;height:auto;margin-top:34px}
   .no3d .cars{display:block}.cars svg{display:block;width:78%}.cars svg+svg{margin:22px 0 0 11%}.cars svg+svg+svg{margin-left:22%}
-  .no3d .think{padding:11vh 0}
+  .no3d .think{padding:11vh 0}.think h2,.no3d .think h2{font-size:clamp(26px,8.7vw,60px)}
   .no3d ol li{grid-template-columns:82px 1fr;padding:26px 0 34px}.no3d ol b{font-size:84px}
   .no3d li .fig{grid-column:1/-1;margin-top:22px}
 }
@@ -225,6 +225,8 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
 /* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
 body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 @supports(word-break:auto-phrase){body{word-break:auto-phrase}}
+/* Chrome の auto-phrase は「感覚論」を「感／覚論」と区切るため、1語として固定する */
+.w{white-space:nowrap}
 .menu{display:none}
 .hero a,.steps a{pointer-events:auto}
 .foot{display:flex;flex-wrap:wrap;gap:4px 30px;width:100%;font-size:16px;font-weight:700;margin-bottom:34px}
@@ -302,7 +304,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
     </section>
     <section class="done" data-k="8">
       <h2><span class="n">組織が、</span><br><span class="n">自分で走り出す。</span></h2>
-      <p>会議は、<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
+      <p>会議は、<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
       <p>丸投げでも、<wbr>一時的な<wbr>改善でもありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p>
       <a class="cta" href="#contact">営業に<wbr>ついて<wbr>相談する</a>
       <div class="fig cars" aria-hidden="true"><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg></div>
@@ -318,7 +320,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 <div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
 <div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
 <div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
-<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
+<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
 <div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
 <div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
 <div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>

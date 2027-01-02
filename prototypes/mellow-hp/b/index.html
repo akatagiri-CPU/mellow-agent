@@ -220,11 +220,12 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   .under{position:static;margin-top:18px}.hero p{font-size:16px;line-height:1.6;margin-bottom:12px}.cta{font-size:16px;padding:12px 24px}
   html:not(.no3d) .steps [id]{scroll-margin-top:48svh}
   .step:last-child{height:auto}
+  .s{display:block}
   #stage{height:50vh;height:50svh;min-height:0;background:var(--paper);z-index:4}
   .step{display:block;height:auto;min-height:62vh;padding:7vh 20px 12vh}
   .step .v{writing-mode:horizontal-tb;display:block;max-height:none}
   .step .v div{max-height:none;padding-top:22px}.step p+p{margin:1em 0 0}
-  h2,.step h2{font-size:clamp(32px,9.2vw,52px);letter-spacing:0;line-height:1.36}
+  h2,.step h2{font-size:clamp(26px,8.7vw,52px);letter-spacing:0;line-height:1.36}
   mark{text-underline-position:auto;text-underline-offset:.16em;text-decoration-thickness:4px}
   .spread>h2{top:44px;right:20px}
   .pages{grid-template-columns:1fr}
@@ -241,6 +242,8 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
 /* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
 body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 @supports(word-break:auto-phrase){body{word-break:auto-phrase}}
+/* Chrome の auto-phrase は「感覚論」を「感／覚論」と区切るため、1語として固定する */
+.w{white-space:nowrap}
 .menu{display:none}
 .hero a,.steps a{pointer-events:auto}
 .foot{display:flex;flex-wrap:wrap;gap:4px 30px;width:100%;font-size:16px;font-weight:700;margin-bottom:34px}
@@ -287,7 +290,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
     </div></section>
     <section class="step" data-k="3"><div class="fig rows pr" aria-hidden="true"><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b class="bad">準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div class="v">
       <h2><span class="n">言葉を、</span><br><span class="n">共有する。</span></h2>
-      <div><p>言葉に<wbr>なった<wbr>営業は、<wbr>組織の<wbr>全員が<wbr>見られます。<wbr>会議は、<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わります。</p></div>
+      <div><p><span class="s">言葉に<wbr>なった<wbr>営業は、<wbr>組織の<wbr>全員が<wbr>見られます。</span><span class="s">会議は、<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わります。</span></p></div>
     </div></section>
     <section class="step" data-k="4"><div class="fig rows pr ba" aria-hidden="true"><div><small>直す前</small><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b class="bad">準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div><small>直した後</small><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div></div><div class="v">
       <h2><span class="n">直しながら、</span><br><span class="n">何度でも。</span></h2>
@@ -321,7 +324,7 @@ body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
 <div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
 <div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
 <div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
-<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
+<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr><span class="w">感覚論</span>から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
 <div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
 <div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
 <div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>
