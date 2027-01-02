@@ -372,6 +372,10 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
 #ask .tr{position:absolute;left:-9999px}#ask .go{grid-column:1/-1}#ask .go p{font-size:14px;line-height:1.8}#ask .go .tb{margin-top:14px}#ask button{font-family:inherit;border:0;border-radius:0;cursor:pointer;margin:16px 0 0}#ask .go .er{font-size:15px;margin-top:14px}#ask button:disabled{opacity:.7;cursor:default}
 #sent{border-top:3px solid var(--hot);padding-top:26px}#sent h3{font-size:clamp(21px,1.9vw,30px);font-weight:500;line-height:1.6;margin:0 0 12px}#sent:focus{outline:0}
 .call .hl{margin-top:22px}
+header>nav,.ask,.menu summary{white-space:nowrap;flex:none}
+@media(max-width:899px){p,p .s,#ask .ck label{text-wrap:balance}}
+@media(max-width:389px){header{gap:8px}.logo{font-size:18px;letter-spacing:.08em}.ask{font-size:13px;letter-spacing:.02em;padding:8px 12px!important}.menu{margin-left:0}.menu summary{font-size:14px;letter-spacing:.02em;padding:0 2px 0 4px}.menu summary::after{margin-left:7px}}
+@media(max-width:349px){.fw{letter-spacing:.01em}}
 @media(max-width:899px){.no3d .done .chg{margin-top:26px}#ask{gap:20px}#ask .h{grid-column:1/-1}#ask .cta{width:100%}}
 @media(min-width:900px) and (max-height:740px){.hero h1{font-size:min(3.3vw,5.8vh);line-height:1.42}.hero .ld{font-size:16px;line-height:1.7;margin-bottom:8px}.hero .under{margin-top:20px}.hero .cta{margin-top:12px}}
 @media(max-width:899px){
@@ -491,7 +495,7 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
   <section id="contact" aria-labelledby="kh">
     <h2 class="big" id="kh"><span class="n">営業の型を、</span><br><span class="n">一緒につくる。</span></h2>
     <div class="in">
-      <div><p>営業が<wbr><span class="w">特定の人に</span><wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p><p class="hl"><span class="s">困りごとは、<wbr><span class="w">まとまっていなくても</span><wbr>かまいません。</span><span class="s"><span class="w">いまの状況を</span>、<wbr><span class="w">そのままお書きください</span>。</span></p></div>
+      <div><p>営業が<wbr><span class="w">特定の人に</span><wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p><p class="hl"><span class="s">困りごとは、<wbr><span class="w fw">まとまっていなくてもかまいません。</span></span><span class="s"><span class="w">いまの状況を</span>、<wbr><span class="w">そのままお書きください</span>。</span></p></div>
       <div><form id="ask" novalidate action="https://script.google.com/macros/s/AKfycbxvWY15SIueXCI520U7y6VsPLexp2YC9_ahwGPV11kwRjt7jxFJ31DuBs68igwciYw/exec" method="post">
       <label class="f h">会社名<input name="company" autocomplete="organization" required><span class="er"></span></label>
       <label class="f h">お名前<input name="name" autocomplete="name" required><span class="er"></span></label>
@@ -499,7 +503,7 @@ ol .why{font-size:16px;line-height:1.95;margin-top:16px}
       <label class="f">いま、<wbr>いちばん<wbr><span class="w">困っていること</span><textarea name="trouble" required></textarea><span class="er"></span></label>
       <label class="f">営業の<wbr>人数と、<wbr>それぞれの<wbr>役割<small>任意</small><input name="team" placeholder="例：営業3名。新規2名、既存1名"></label>
       <label class="f">これまでに<wbr><span class="w">試したこと</span><small>任意</small><input name="tried"></label>
-      <div class="ck" hidden><label><input type="checkbox" checked>自社の<wbr>点検で<wbr>選んだ<wbr>項目も<wbr>送る</label><ul></ul></div>
+      <div class="ck" hidden><label><input type="checkbox" checked>自社の<wbr>点検で<wbr>選んだ<wbr><span class="w">項目も送る</span></label><ul></ul></div>
       <label class="tr" aria-hidden="true">この<wbr>欄は<wbr>空の<wbr>ままに<wbr>してください<input name="website" tabindex="-1" autocomplete="off"></label>
       <div class="go"><p>ご記入いただいた<wbr>内容は、<wbr>ご相談への<wbr>返信と、<wbr>ご相談の<wbr><span class="w">対応のために</span><wbr>使います。</p>
         <button class="cta" type="submit">この<wbr>内容で<wbr>相談する</button><p class="er" role="alert"></p></div>
