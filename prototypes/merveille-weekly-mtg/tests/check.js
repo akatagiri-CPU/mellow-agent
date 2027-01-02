@@ -3529,7 +3529,8 @@ async function monthTurn(b, width) {
   await boot(); const a = await see();
   ok(`12/31は、どの画面も12月（${[a.org, a.board, a.tg, a.side, a.lead].join('、')}）`, a.org === '2026年12月' && a.board === '2026年12月' && a.tg === '12月' && a.side === '目標 40件現状 33件不足 7件' && a.lead.startsWith('グループの12月実績') && a.lmo === '' && a.gp === '-1,+4');
   // 開いたままの画面でも、日付が変われば切り替わる
-  await H.go('#org'); await pg.clock.setFixedTime(new Date('2027-01-01T08:00:00')); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.w(200);
+  // 保存待ちの間は切り替えを見送る作り（1分ごとに見直す）なので、画面を移ったときの保存が終わってから日付を変える
+  await H.go('#org'); await H.w(900); await pg.clock.setFixedTime(new Date('2027-01-01T08:00:00')); await pg.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.w(200);
   ok('開いたままでも、1/1になると組織と計画が1月に切り替わる', (await tx('.omo b')) === '2027年1月');
   await pg.clock.setFixedTime(new Date('2027-01-02T10:00:00')); await boot(); const c = await see();
   ok(`1/2（土）は、数字が無くても月単位の画面がすべて1月（${[c.org, c.board, c.tg, c.side, c.card, c.lead, c.sw].join('、')}）`, c.org === '2027年1月' && c.board === '2027年1月' && c.tg === '1月' && c.side === '目標 -現状 -差 未算出' && c.card.startsWith('目標-実績-') && c.lead.startsWith('グループの1月実績') && c.sw.endsWith('〜1月') && c.lmo === '1月の目標と現状' && c.gp === '未算出,未算出');

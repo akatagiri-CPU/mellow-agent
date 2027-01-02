@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { liveCookie } from './mv-session.mjs';
+import { liveCookie, trialStop } from './mv-session.mjs';
 
 export const API = 'https://mv-nippo-app.vercel.app';
 const BY = 'mv-nippo-sync', BY_LABEL = 'MV日報の自動集計';
@@ -178,9 +178,19 @@ export function authHeaders(env) {
 }
 const expired = (why) => new SyncError('auth', `MV日報のログインが切れています（${why}）。ログインし直して、環境変数の認証情報を入れ替えてください`);
 
-export function createApi({ headers, fetchImpl = fetch, wait = sleep }) {
+/** renew：断られたときに、ログインを更新して新しい Cookie を返す関数。1回の実行で1度だけ使い、同じ取得をやり直す */
+export function createApi({ headers, fetchImpl = fetch, wait = sleep, renew = null, log = () => {} }) {
+  let used = false, count = 0;
+  async function again(why) {
+    if (!renew) throw expired(why);
+    if (used) throw new SyncError('auth', `MV日報のログインは更新できましたが、データの取得が断られました（${why}）。MV日報をブラウザで開けるか、見られる権限が変わっていないかを確かめてください`);
+    used = true;
+    log(`MV日報に断られました（${why}、${count}回目の取得）。ログインを更新してやり直します`);
+    try { headers = { ...headers, cookie: await renew(headers.cookie) }; } catch (e) { e.stop = true; throw e; } // 更新できないときは、全員の取得を止める
+  }
   async function get(route, query) {
     const url = `${API}${route}?${new URLSearchParams(query)}`;
+    count++;
     for (let i = 0; ; i++) {
       let res;
       try {
@@ -190,12 +200,11 @@ export function createApi({ headers, fetchImpl = fetch, wait = sleep }) {
         if (i < 2) { await wait(1000 * (i + 1)); continue; }
         throw new SyncError('network', `MV日報に接続できません（${route}）`);
       }
-      if (res.status === 401 || res.status === 403) throw expired(String(res.status));
-      if (res.status >= 300 && res.status < 400) throw expired('ログイン画面への転送');
+      const html = res.ok && (res.headers.get('content-type') || '').includes('text/html');
+      const why = res.status === 401 || res.status === 403 ? String(res.status) : res.status >= 300 && res.status < 400 ? 'ログイン画面への転送' : html ? 'ログイン画面が返った' : '';
+      if (why) { await again(why); i = -1; continue; }
       if ((res.status === 429 || res.status >= 500) && i < 2) { await wait(1000 * (i + 1)); continue; }
       if (!res.ok) throw new SyncError('network', `MV日報がエラーを返しました（${route}、${res.status}）`);
-      const type = res.headers.get('content-type') || '';
-      if (type.includes('text/html')) throw expired('ログイン画面が返った');
       try { return await res.json(); } catch { throw new SyncError('schema', `MV日報の応答を読めません（${route}）`); }
     }
   }
@@ -791,13 +800,15 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
   if (!inspect && !dry && !canRead) throw new SyncError('config', '環境変数 FIREBASE_SERVICE_ACCOUNT_JSON、または FIREBASE_ACCESS_TOKEN と FIREBASE_PROJECT_ID を設定してください');
   log(`対象：${period.week}の週、${period.asOf}まで（月間は${period.month}）${dry ? '　DRY_RUNのため書き込みません' : ''}`);
 
-  const db = await openStore(store, env, fetchImpl, now);
+  const db = await openStore(store, env, fetchImpl, now), trial = env.TRIAL === '1';
+  let renew = null;
   // Cookie の中のログインは短い時間で切れるので、使う前に更新する（共有データを読めない環境では、今までどおり固定の Cookie を使う）
-  if (env.MV_NIPPO_COOKIE && !String(env.MV_NIPPO_AUTH_TOKEN ?? '').trim() && db?.session) {
-    const live = await liveCookie({ cookie: env.MV_NIPPO_COOKIE, store: db.session, fetchImpl, wait, now, log, key: String(env.MV_NIPPO_SUPABASE_KEY ?? '').trim() });
-    if (live) headers = { ...headers, cookie: live };
+  if (env.MV_NIPPO_COOKIE && !String(env.MV_NIPPO_AUTH_TOKEN ?? '').trim() && (db?.session || trial)) {
+    const login = { cookie: env.MV_NIPPO_COOKIE, store: db?.session, fetchImpl, wait, now, log, key: String(env.MV_NIPPO_SUPABASE_KEY ?? '').trim() };
+    const live = await liveCookie({ ...login, readonly: trial });
+    if (live) { headers = { ...headers, cookie: live }; renew = trial ? async () => { throw trialStop(); } : (bad) => liveCookie({ ...login, bad }); }
   }
-  const api = createApi({ headers, fetchImpl, wait });
+  const api = createApi({ headers, fetchImpl, wait, renew, log });
   const lists = {};
   for (const m of period.months) lists[m] = await api.members(m);
   // 月締め：毎朝の集計だけで行う。3日の朝などで前月を読まない日は、まだ締めていない人の分だけ足して読む
@@ -862,7 +873,7 @@ async function sync({ env, config, now = new Date(), fetchImpl = fetch, wait = s
       if (!quiet) b.warns.forEach((w) => log(`　注意：${w}`));
     } catch (e) {
       // ログイン切れと項目名の食い違いは全員に関わるので、何も書かずに止める
-      if (!(e instanceof SyncError) || e.kind !== 'network') throw e;
+      if (!(e instanceof SyncError) || e.kind !== 'network' || e.stop) throw e;
       failed++; missed.add(p.tid); if (!quiet) log(`取得できず：${p.appName}（${e.message}）`);
     }
   }
@@ -940,6 +951,15 @@ export async function noticeOnce(file, env) {
   return true;
 }
 
+/**
+ * 試し実行の守り。本番として動くのは、GitHub Actions の main だけにする（手元で毎朝動かす場合は MV_NIPPO_PRODUCTION=1 を付ける）。
+ * それ以外（ブランチからの手動実行や手元での実行）は、必ず DRY_RUN にし、本番のログインの更新と保存もしない
+ */
+export function guardEnv(env) {
+  const real = env.GITHUB_ACTIONS === 'true' ? env.GITHUB_REF === 'refs/heads/main' : env.MV_NIPPO_PRODUCTION === '1';
+  return real ? { ...env, TRIAL: '' } : { ...env, TRIAL: '1', DRY_RUN: '1' };
+}
+
 export async function main(env = process.env, opts = {}) {
   const quiet = env.MV_NIPPO_QUIET_LOGS === '1';
   const rawError = opts.error || console.error;
@@ -969,4 +989,8 @@ export async function main(env = process.env, opts = {}) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = guardEnv(process.env);
+  if (env.TRIAL) console.log('試し実行です（GitHub Actions の main 以外）。書き込まず、本番のログインも更新しません');
+  process.exitCode = await main(env);
+}

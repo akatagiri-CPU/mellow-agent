@@ -13,6 +13,7 @@ import { API, SyncError } from './sync-mv-nippo.mjs';
 
 const CHUNK = 3180; // @supabase/ssr が Cookie を分ける長さ
 const FRESH_MS = 20 * 60000; // 残りがこれより短ければ、集計の途中で切れないように先に更新する
+const TRIAL_MS = 5 * 60000; // 試し実行で、保存済みのログインを借りるのに必要な残り時間
 const LOCK_MS = 60000; // 2つの自動実行が同時に更新しないための印の長さ
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const json = (t) => { try { return JSON.parse(t); } catch { return null; } };
@@ -50,6 +51,8 @@ export function unseal(cookie, text) {
   } catch { return null; }
 }
 
+/** 試し実行で使えるログインが無いとき。本番のログインは切れていないので、Cookie の入れ替えは求めない */
+export const trialStop = () => new SyncError('config', '試し実行で使えるログインがありません。試し実行では本番のログインを更新しません。main の集計が動いてから50分以内に、もう一度動かしてください');
 const lost = (why) => new SyncError('auth', `MV日報のログインを更新できません（${why}）。シークレットウィンドウでログインし直し、MV_NIPPO_COOKIE を入れ替えてください`);
 const expOf = (s) => {
   const p = json(Buffer.from(s.access_token.split('.')[1] || '', 'base64url').toString('utf8'));
@@ -91,16 +94,23 @@ async function refresh(ref, key, session, fetchImpl, wait) {
 
 /**
  * 集計に使う Cookie を返す。残り時間が短いか、まだ保存が無いときは、先に更新して保存する。
- * 更新すると前のトークンは古くなるので、DRY_RUN でもログインの保存だけは行う。
+ * 更新すると前のトークンは古くなるので、main の DRY_RUN でもログインの保存だけは行う。
  * store = { read(), write({ enc, lock }, version) }。write は、読んだあとに変わっていれば false、書けたら新しい版を返す
+ * bad：MV日報に断られた Cookie。渡したときは、残り時間に関係なく更新する（ほかの実行がもう新しくしていれば、それを使う）
+ * readonly：試し実行。本番のログインを壊さないよう、保存済みの短い期限のトークンを借りるだけで、更新も保存もしない
  */
-export async function liveCookie({ cookie, store, fetchImpl, wait, now, log = () => {}, key = '' }) {
+export async function liveCookie({ cookie, store, fetchImpl, wait, now, log = () => {}, key = '', bad = '', readonly = false }) {
   const seed = parseCookie(cookie);
+  if (readonly && seed) {
+    const cur = store ? unseal(cookie, (await store.read()).enc)?.session : seed.session;
+    if (!valid(cur) || expOf(cur) - now.getTime() <= TRIAL_MS) throw trialStop();
+    return buildCookie(seed, cur);
+  }
   if (!seed || !store) return null;
   const t = now.getTime();
   for (let i = 0; i < 13; i++) {
     const doc = await store.read(), saved = unseal(cookie, doc.enc), cur = valid(saved?.session) ? saved.session : null;
-    if (cur && expOf(cur) - t > FRESH_MS) return buildCookie(seed, cur);
+    if (cur && expOf(cur) - t > FRESH_MS && buildCookie(seed, cur) !== bad) return buildCookie(seed, cur);
     if (doc.lock > t) { await wait(5000); continue; } // ほかの自動実行が更新中
     let ver = await store.write({ enc: doc.enc, lock: t + LOCK_MS }, doc.version);
     if (!ver) { await wait(1000); continue; }
