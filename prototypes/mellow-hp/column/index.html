@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>コラム｜MELLOW株式会社</title>
 <meta name="description" content="MELLOW株式会社のコラム一覧。営業の型づくり、営業組織の仕組み化、COO代行について書いた記事を掲載します。">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://mellow-jp.biz/column/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ja_JP">
@@ -33,6 +35,8 @@ header a{font-weight:900;font-size:23px;text-decoration:none}
 nav ol{display:flex;gap:28px;list-style:none;padding:0;margin-top:clamp(60px,10vw,140px);font-size:15px}
 main{flex:1}
 h1{font-weight:900;font-size:clamp(48px,9vw,150px);line-height:1.2;margin:10px 0 clamp(50px,7vw,110px)}
+.wb{word-break:keep-all;overflow-wrap:anywhere}@supports(word-break:auto-phrase){.wb{word-break:auto-phrase}}
+header a,nav a{display:inline-block;padding:8px 0}
 .list{border-top:3px solid;padding-top:34px;max-width:none}
 footer{margin-top:90px;font-size:15px;line-height:1.9}
 </style>
@@ -43,7 +47,7 @@ footer{margin-top:90px;font-size:15px;line-height:1.9}
   <nav aria-label="現在地"><ol><li><a href="../index.html">ホーム</a></li><li aria-current="page">コラム</li></ol></nav>
   <h1>コラム</h1>
   <section class="list" aria-label="記事一覧">
-    <p>記事は準備中です。掲載する内容は要確認です。</p>
+    <p class="wb">記事は準備中です。<wbr>掲載する<wbr>内容は<wbr>要確認です。</p>
     <!--
       記事を追加するときは、上の1行を消し、次の形で新しい順に並べる。
       <article><h2><a href="記事名/">記事の題名</a></h2><p><time datetime="YYYY-MM-DD">YYYY年M月D日</time></p><p>記事の要点を1文で。</p></article>
@@ -52,5 +56,12 @@ footer{margin-top:90px;font-size:15px;line-height:1.9}
   </section>
 </main>
 <footer><p>MELLOW株式会社<br>愛知県名古屋市中区丸の内2-17-13 NK丸の内ビル511</p></footer>
+<script>
+// 試作用：見ていた案の、同じ表示方法へ戻す。直接開いたときは3案の一覧へ戻る。公開時はこの script を消す
+{
+  const q = new URLSearchParams(location.search), from = q.get('from');
+  if (/^[abc]$/.test(from)) document.querySelectorAll('a[href="../index.html"]').forEach(a => a.setAttribute('href', `../${from}/index.html${q.has('no3d') ? '?no3d' : ''}`));
+}
+</script>
 </body>
 </html>

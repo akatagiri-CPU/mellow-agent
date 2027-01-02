@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MELLOW株式会社｜営業コンサル×COO代行（名古屋市）</title>
 <meta name="description" content="営業の「型」をつくり、「売れない」をなくす。MELLOW株式会社は、営業組織の仕組み化支援（コンサルティング）とCOO代行で、中小企業の営業を組織として再現できる形にします。">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://mellow-jp.biz/">
 <meta name="theme-color" content="#0E4638">
 <meta property="og:type" content="website">
@@ -113,17 +115,6 @@
      }
     }
    ]
-  },
-  {
-   "@type": "BreadcrumbList",
-   "itemListElement": [
-    {
-     "@type": "ListItem",
-     "position": 1,
-     "name": "ホーム",
-     "item": "https://mellow-jp.biz/"
-    }
-   ]
   }
  ]
 }
@@ -132,20 +123,26 @@
 <style>
 .fig{display:none}.no3d .fig{display:block}.no3d #stage{display:none}
 .no3d .hero{position:relative}
-.top{position:absolute;right:0;bottom:0;height:92vh;width:54vw;z-index:-1}
-.no3d .step{position:relative;height:auto;min-height:74vh}.no3d #think>.step:first-child h2{font-size:clamp(34px,5vw,88px)}.no3d #think>.step:first-child>div{width:auto}
-.step>.fig{position:absolute;right:0;top:50%;transform:translateY(-50%);width:46vw;max-height:62vh}.step.r>.fig{right:auto;left:0}
-.no3d .all{min-height:120vh}.no3d .all>div{position:static;align-self:center}.step>.whole{height:106vh;max-height:none;right:2vw}
-.whole circle{offset-path:path("M-230 -55L135 20Q95 50 100 75Q180 130 190 255L120 278Q85 250 62 305Q25 285 -12 351Q-49 331 -86 397Q-123 377 -160 443Q-197 423 -234 489Q-285 500 -285 592L195 694Q235 710 235 772L45 820Q0 835 0 893L-335 973L-355 995V-95Q-300 -110 -230 -55");offset-rotate:0deg;animation:go 22s linear infinite}
+.top{position:absolute;right:var(--pad);top:13vh;height:80vh;width:42vw;z-index:-1}
+.no3d #think{display:grid;grid-template-columns:1fr 1fr;gap:0 7vw}
+.no3d .step,.no3d .step.r{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;height:auto;min-height:0;padding:0 0 11vh}
+.no3d .step:first-child,.no3d .all{grid-column:1/-1}.no3d .step:first-child{padding:12vh 0 13vh}
+.no3d .step:first-child h2{font-size:clamp(34px,5vw,88px)}.no3d .step:first-child>div{width:auto}
+.no3d .step>div{width:100%}.step>.fig{width:100%;height:32vh;margin-bottom:4vh}.no3d .step h3{font-size:clamp(28px,2.9vw,50px)}.no3d .step p{margin-top:14px}
+.no3d .all{flex-direction:row-reverse;align-items:center;justify-content:space-between;min-height:100vh;padding:4vh 0}.no3d .all>div{position:static;align-self:center;width:min(40%,500px)}
+.step>.whole{width:48%;height:88vh;margin:0}
+.whole circle{offset-path:path("M-230 -55L135 20Q95 50 100 75Q180 130 190 255L120 278Q85 250 62 305Q25 285 -12 351Q-49 331 -86 397Q-123 377 -160 443Q-197 423 -234 489Q-285 500 -285 592L195 694Q235 710 235 772L45 820Q0 835 0 893L-335 973L-355 995V-95Q-300 -110 -230 -55");offset-rotate:0deg;animation:go 22s linear infinite paused}.whole.on circle{animation-play-state:running}
 @keyframes go{from{offset-distance:0%}to{offset-distance:100%}}
 @media(prefers-reduced-motion:reduce){.whole circle{animation:none}}
 @media(max-width:899px){
-  .no3d .hero{height:auto;padding-bottom:0;display:block}.top{position:static;width:100%;height:auto;margin-top:30px}
-  .no3d .step{display:block;min-height:0;padding:8vh 0}.step>.fig{position:static;transform:none;width:100%;max-height:none;margin-bottom:30px}.step>.whole{height:auto}
+  .no3d .hero{display:block}.top{position:static;width:100%;height:auto;margin-top:26px}
+  .no3d #think{display:block}.no3d .step,.no3d .step.r{display:block;padding:0 0 10vh}.no3d .step:first-child{padding:8vh 0 9vh}
+  .step>.fig{height:auto;margin-bottom:24px}.no3d .step h3{font-size:30px}
+  .no3d .all>div{width:auto}.step>.whole{width:100%;height:82vh;margin-bottom:28px}
 }
-:root{--g:#0E4638;--g2:#0A3329;--iv:#F3EEDF;--co:#FF7F5C;--pad:clamp(20px,5vw,84px);color-scheme:dark}
+:root{--panel:#F3EEDF;--panelink:#10261f;--g:#0E4638;--g2:#0A3329;--iv:#F3EEDF;--co:#FF7F5C;--pad:clamp(20px,5vw,84px);color-scheme:dark}
 *{box-sizing:border-box;margin:0;min-width:0}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;scroll-padding-top:48px}
 body{background:var(--g);color:var(--iv);font:400 17px/2.1 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;font-feature-settings:"palt";letter-spacing:.03em;overflow-x:clip;-webkit-text-size-adjust:100%}
 p{text-wrap:pretty}
 a{color:inherit}
@@ -166,6 +163,8 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{color:var(--co)}
 .hero{position:absolute;inset:0 0 auto;height:100vh;height:100svh;min-height:600px;z-index:3;display:flex;flex-direction:column;justify-content:center;padding:60px var(--pad) 0;pointer-events:none}
 h1{font-size:clamp(34px,4.3vw,80px);line-height:1.5}
 .hero p{margin-top:34px;font-size:clamp(15px,1.15vw,18px)}
+.cta{display:inline-block;background:var(--co);color:#2a0d05;border-radius:99px;font-weight:700;font-size:17px;line-height:1.5;text-decoration:none;padding:15px 32px;margin-top:30px}.cta:hover{background:#ffa086}
+.biz .cta{background:var(--g);color:#fff;margin:clamp(60px,6vw,100px) 0 0 clamp(80px,16.5vw,280px)}.biz .cta:hover{background:#17604d}
 .steps{position:relative;z-index:3;padding:0 var(--pad);pointer-events:none}
 .step{height:94vh;display:flex;align-items:center}
 .step>div{width:min(36%,500px)}
@@ -188,7 +187,7 @@ h2{font-size:clamp(28px,3vw,54px)}
 .biz article::before{--d:clamp(34px,4.6vw,84px);content:"";position:absolute;left:calc(var(--x) - var(--pad) - var(--d)/2 + 1.5px);top:clamp(6px,1.1vw,20px);width:var(--d);height:var(--d);border-radius:50%;background:var(--co)}
 
 .faq{padding:clamp(100px,13vw,210px) var(--pad);background:var(--g2);position:relative;z-index:4}
-.faq>h2,.col h2{font-size:clamp(30px,3.6vw,64px)}
+.faq h2{font-size:clamp(30px,3.6vw,64px)}
 .qs{columns:2;column-gap:clamp(50px,8vw,140px);margin-top:clamp(50px,6vw,100px)}
 .qa{break-inside:avoid;padding-bottom:56px}
 .qa h3{font-size:clamp(18px,1.4vw,22px);line-height:1.7;color:#ffb39e;margin-bottom:8px}
@@ -205,8 +204,10 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
 
 @media(max-width:899px){
   body{font-size:16px;line-height:2}
-  nav a:not(.ask){display:none}header{padding:14px 20px}
-  .hero{position:static;height:42vh;height:42svh;min-height:330px;padding:70px 20px 0;justify-content:center}
+  header{padding:14px 20px}
+  html{scroll-padding-top:28px}html:not(.no3d) .steps [id]{scroll-margin-top:54svh}
+  .cta{margin-top:16px;padding:11px 26px;font-size:16px}.biz .cta{margin-left:60px}
+  .hero{position:static;height:auto;min-height:0;padding:84px 20px 14px;justify-content:center}
   h1{font-size:clamp(28px,8.1vw,58px);line-height:1.45}
   .call h2{font-size:clamp(28px,9vw,62px)}
   .hero p{margin-top:14px;line-height:1.8;font-size:15px}
@@ -219,21 +220,44 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   .qs{columns:1}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
+body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
+@supports(word-break:auto-phrase){body{word-break:auto-phrase}}
+.menu{display:none}
+.hero a,.steps a{pointer-events:auto}
+.foot{display:flex;flex-wrap:wrap;gap:4px 30px;width:100%;font-size:16px;font-weight:700;margin-bottom:34px}
+.foot a{padding:10px 0;text-underline-offset:7px}.foot a:last-child{margin-left:auto}
+@media(max-width:899px){
+  header>nav a:not(.ask){display:none}header>nav{margin-left:auto}
+  .menu{display:block;margin-left:10px}
+  .menu summary{list-style:none;cursor:pointer;min-height:44px;padding:0 4px 0 8px;display:flex;align-items:center;font-size:15px;font-weight:700}
+  .menu summary::-webkit-details-marker{display:none}
+  .menu summary::after{content:"";width:9px;height:9px;margin:-5px 0 0 9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .menu[open] summary::after{margin-top:5px;transform:rotate(225deg)}
+  .menu nav{position:absolute;left:0;right:0;top:100%;display:grid;gap:0;padding:6px 20px 22px;background:var(--panel);color:var(--panelink);box-shadow:0 18px 30px rgb(0 0 0/.16)}
+  .menu nav a{display:block;padding:14px 0;font-size:18px;font-weight:700;text-decoration:none;border-bottom:1px solid}
+  .menu nav a:last-child{border:0}
+  h1 .n,h2 .n{white-space:normal}
+  .foot{gap:0 26px}.foot a:last-child{margin-left:0}
+}
+.hero,#think .step{transition:opacity .2s}.hero.off,#think .off{opacity:0}
 </style>
 </head>
 <body>
 <a class="skip" href="#think">本文へ移動</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="m1"><path d="M-252 -28L140 53" stroke="#F3EEDF" stroke-width="22"/></g><g id="m2"><path d="M58 86H322Q304 150 222 158V184H158V158Q76 150 58 86Z" fill="#F3EEDF"/></g><g id="m3"><path d="M212 280L112 312" stroke="#F3EEDF" stroke-width="22"/><rect x="27" y="325" width="70" height="110" fill="#F3EEDF"/><rect x="-47" y="371" width="70" height="94" fill="#2F8068"/><rect x="-121" y="417" width="70" height="78" fill="#F3EEDF"/><rect x="-195" y="463" width="70" height="62" fill="#2F8068"/><rect x="-269" y="509" width="70" height="46" fill="#F3EEDF"/></g><g id="m4"><path d="M-310 622L201 728" stroke="#F3EEDF" stroke-width="22"/><path d="M-210 649V605a40 40 0 0 1 80 0V649" fill="none" stroke="#2F8068" stroke-width="18"/><path d="M-85 675V631a40 40 0 0 1 80 0V675" fill="none" stroke="#F3EEDF" stroke-width="18"/><path d="M40 701V657a40 40 0 0 1 80 0V701" fill="none" stroke="#2F8068" stroke-width="18"/></g><g id="m5"><path d="M260 801L43 852" stroke="#F3EEDF" stroke-width="22"/><path d="M-55 847L-200 825" stroke="#2F8068" stroke-width="22"/><path d="M-44 826L34 770" stroke="#FF7F5C" stroke-width="12"/><path d="M45 916L-325 1004" stroke="#F3EEDF" stroke-width="22"/></g></defs></svg>
-<header>
+<header id="top">
   <a class="logo" href="#">MELLOW</a>
-  <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html">コラム</a><a class="ask" href="#contact">相談する</a></nav>
+  <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html?from=c">コラム</a><a class="ask" href="#contact">相談する</a></nav>
+  <details class="menu"><summary>メニュー</summary><nav aria-label="スマホ用メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html?from=c">コラム</a></nav></details>
 </header>
 <main>
 <div class="run">
   <div class="hero" data-k="0">
     <h1><span class="n">営業の“型”をつくり、</span><br><span class="n">「売れない」をなくす。</span></h1>
     <p>The Sales Model<br>営業コンサル×COO代行</p>
-    <svg class="fig top" viewBox="-262 -100 640 660" aria-hidden="true"><use href="#m1"/><use href="#m2"/><use href="#m3"/><circle cx="-150" cy="-39" r="21" fill="#FF7F5C"/></svg>
+    <div><a class="cta" href="#contact">営業に<wbr>ついて<wbr>相談する</a></div>
+    <svg class="fig top" viewBox="-290 -110 640 690" aria-hidden="true"><use href="#m1"/><use href="#m2"/><use href="#m3"/><circle cx="-150" cy="-39" r="21" fill="#FF7F5C"/></svg>
   </div>
   <div id="stage">
     <picture><source media="(max-width:899px)" srcset="hero-sp.webp"><img src="hero.webp" alt="" width="1440" height="900" fetchpriority="high"></picture>
@@ -243,16 +267,16 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
     <section id="think" aria-labelledby="th">
       <div class="step" data-k="1"><div>
         <h2 id="th"><span class="n">優秀な営業マンより、</span><br><span class="n">売れる仕組みが</span><br><span class="n">経営資産になる。</span></h2>
-        <p>個人の感覚に任せてきたことを、言葉にして共有し、改善できる状態を作ります。</p>
+        <p>個人の<wbr>感覚に<wbr>任せてきた<wbr>ことを、<wbr>言葉に<wbr>して<wbr>共有し、<wbr>改善できる<wbr>状態を<wbr>作ります。</p>
       </div></div>
-      <div class="step r" data-k="2"><svg class="fig " viewBox="40 30 300 170" aria-hidden="true"><circle cx="112" cy="66" r="21" fill="#FF7F5C"/><use href="#m2"/></svg><div><h3>ヒアリング</h3></div></div>
-      <div class="step" data-k="3"><svg class="fig " viewBox="-290 230 520 400" aria-hidden="true"><use href="#m3"/><circle cx="-86" cy="395" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">提案の</span><span class="n">組み立て</span></h3></div></div>
-      <div class="step r" data-k="4"><svg class="fig " viewBox="-330 530 560 230" aria-hidden="true"><use href="#m4"/><circle cx="-45" cy="645" r="21" fill="#FF7F5C"/></svg><div><h3>判断基準</h3></div></div>
-      <div class="step" data-k="5"><svg class="fig " viewBox="-345 740 620 290" aria-hidden="true"><use href="#m5"/><circle cx="70" cy="814" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">案件の</span><span class="n">見極め</span></h3></div></div>
-      <div class="step all"><i data-k="6"></i><svg class="fig whole" viewBox="-420 -130 780 1170" aria-hidden="true"><rect x="-387" y="-95" width="64" height="1100" rx="32" fill="#F3EEDF" opacity=".16"/><rect x="-400" y="1000" width="90" height="26" fill="#F3EEDF"/><circle r="21" fill="#FF7F5C" style="animation-delay:0s;offset-distance:0.0%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-2s;offset-distance:9.1%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-4s;offset-distance:18.2%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-6s;offset-distance:27.3%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-8s;offset-distance:36.4%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-10s;offset-distance:45.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-12s;offset-distance:54.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-14s;offset-distance:63.6%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-16s;offset-distance:72.7%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-18s;offset-distance:81.8%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-20s;offset-distance:90.9%"/><use href="#m1"/><use href="#m2"/><use href="#m3"/><use href="#m4"/><use href="#m5"/></svg><div>
+      <div class="step r" data-k="2"><svg class="fig " viewBox="-60 15 500 200" aria-hidden="true"><circle cx="112" cy="66" r="21" fill="#FF7F5C"/><use href="#m2"/></svg><div><h3>ヒアリング</h3><p>営業の<wbr>進め方を<wbr>確かめ、<wbr>個人の<wbr>感覚に<wbr>任せている<wbr>ことを<wbr>言葉に<wbr>します。</p></div></div>
+      <div class="step" data-k="3"><svg class="fig " viewBox="-310 225 560 355" aria-hidden="true"><use href="#m3"/><circle cx="-86" cy="395" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">提案の</span><span class="n">組み立て</span></h3><p>提案の<wbr>組み立て方を、<wbr>組織の<wbr>中で<wbr>共有できる<wbr>形に<wbr>します。</p></div></div>
+      <div class="step r" data-k="4"><svg class="fig " viewBox="-350 535 590 225" aria-hidden="true"><use href="#m4"/><circle cx="-45" cy="645" r="21" fill="#FF7F5C"/></svg><div><h3>判断基準</h3><p>判断基準を<wbr>言葉にし、<wbr>組織の<wbr>全員が<wbr>見られるようにします。</p></div></div>
+      <div class="step" data-k="5"><svg class="fig " viewBox="-360 740 660 295" aria-hidden="true"><use href="#m5"/><circle cx="70" cy="814" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">案件の</span><span class="n">見極め</span></h3><p>案件を<wbr>見極める<wbr>基準を<wbr>共有し、<wbr>改善できる<wbr>状態を<wbr>作ります。</p></div></div>
+      <div class="step all"><i data-k="6"></i><svg class="fig whole" viewBox="-430 -140 790 1190" aria-hidden="true"><rect x="-387" y="-95" width="64" height="1100" rx="32" fill="#F3EEDF" opacity=".16"/><rect x="-400" y="1000" width="90" height="26" fill="#F3EEDF"/><circle r="21" fill="#FF7F5C" style="animation-delay:0s;offset-distance:0.0%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-2s;offset-distance:9.1%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-4s;offset-distance:18.2%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-6s;offset-distance:27.3%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-8s;offset-distance:36.4%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-10s;offset-distance:45.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-12s;offset-distance:54.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-14s;offset-distance:63.6%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-16s;offset-distance:72.7%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-18s;offset-distance:81.8%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-20s;offset-distance:90.9%"/><use href="#m1"/><use href="#m2"/><use href="#m3"/><use href="#m4"/><use href="#m5"/></svg><div>
         <h2><span class="n">組織が、</span><br><span class="n">自分で回り出す。</span></h2>
-        <p>会議は感覚論から数字の話に変わります。幹部は現場で判断でき、社長は経営に集中できます。</p>
-        <p>丸投げでも、一時的な改善でもありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p>
+        <p>会議は<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
+        <p>丸投げでも、<wbr>一時的な<wbr>改善でもありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p>
       </div></div>
     </section>
   </div>
@@ -262,48 +286,56 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   <h2 id="sh">2つの事業</h2>
   <article>
     <h3><span class="n">営業組織の</span><span class="n">仕組み化支援</span></h3>
-    <p>属人化した営業から脱却し、組織として再現性のある営業の仕組みを作るコンサルティングです。</p>
-    <ul><li>営業プロセスの標準化</li><li>営業マニュアル整備</li><li>KPI設計と運用支援</li></ul>
+    <p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作る<wbr>コンサルティングです。</p>
+    <ul><li>営業プロセスの<wbr>標準化</li><li>営業マニュアル整備</li><li>KPI設計と<wbr>運用支援</li></ul>
   </article>
   <article>
     <h3>COO代行</h3>
-    <p>経営者の右腕として、営業戦略の立案から実行、チーム育成まで一貫して支えます。</p>
-    <ul><li>営業戦略策定と実行</li><li>メンバー育成と組織開発</li><li>経営判断の意思決定支援</li></ul>
+    <p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チーム育成まで<wbr>一貫して<wbr>支えます。</p>
+    <ul><li>営業戦略策定と<wbr>実行</li><li>メンバー育成と<wbr>組織開発</li><li>経営判断の<wbr>意思決定支援</li></ul>
   </article>
+  <a class="cta" href="#contact">営業に<wbr>ついて<wbr>相談する</a>
 </section>
 
 <div class="faq">
-  <section id="faq" aria-labelledby="fh" style="display:contents">
+  <section id="faq" aria-labelledby="fh">
     <h2 id="fh">よくある質問</h2>
     <div class="qs">
-<div class="qa"><h3>MELLOW株式会社は、何をする会社ですか。</h3><p>営業の「型」をつくり、「売れない」をなくす会社です。営業組織の仕組み化支援（コンサルティング）と、COO代行の2つを行っています。</p></div>
-<div class="qa"><h3>営業組織の仕組み化支援では、何をしますか。</h3><p>属人化した営業から脱却し、組織として再現性のある営業の仕組みを作ります。営業プロセスの標準化、営業マニュアルの整備、KPIの設計と運用支援を行います。</p></div>
-<div class="qa"><h3>COO代行とは、どのような支援ですか。</h3><p>経営者の右腕として、営業戦略の立案から実行、チームの育成まで一貫して支える支援です。経営判断の意思決定も支援します。</p></div>
-<div class="qa"><h3>営業をすべて任せる、丸投げはできますか。</h3><p>丸投げを前提とした支援ではありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p></div>
-<div class="qa"><h3>どのような状態を目指しますか。</h3><p>会議が感覚論から数字の話に変わり、幹部が現場で判断でき、社長が経営に集中できる状態を目指します。</p></div>
-<div class="qa"><h3>会社はどこにありますか。</h3><p>愛知県名古屋市中区丸の内2-17-13 NK丸の内ビル511にあります。</p></div>
-<div class="qa tbd"><h3>料金はいくらですか。</h3><p>要確認</p></div>
-<div class="qa tbd"><h3>契約期間に決まりはありますか。</h3><p>要確認</p></div>
-<div class="qa tbd"><h3>対応している地域はどこですか。</h3><p>要確認</p></div>
+<div class="qa"><h3>MELLOW株式会社は、<wbr>何を<wbr>する<wbr>会社ですか。</h3><p>営業の<wbr>「型」を<wbr>つくり、<wbr>「売れない」を<wbr>なくす会社です。<wbr>営業組織の<wbr>仕組み化支援<wbr>（コンサルティング）と、<wbr>COO代行の<wbr>2つを<wbr>行っています。</p></div>
+<div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
+<div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
+<div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
+<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
+<div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
+<div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
+<div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>
+<div class="qa tbd"><h3>対応している<wbr>地域は<wbr>どこですか。</h3><p>要確認</p></div>
     </div>
   </section>
-  <section class="col" aria-labelledby="ch"><h2 id="ch">コラム</h2><a href="../column/index.html">一覧を見る</a></section>
+  <section class="col" aria-labelledby="ch"><h2 id="ch">コラム</h2><a href="../column/index.html?from=c">一覧を見る</a></section>
 </div>
 </main>
 <div class="call">
   <section id="contact" aria-labelledby="kh">
     <h2 id="kh"><span class="n">最初のひと押しを、</span><br><span class="n">一緒に。</span></h2>
-    <p>営業が特定の人に頼っていると感じたら、ご相談ください。</p>
+    <p>営業が<wbr>特定の<wbr>人に<wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p>
     <p class="tb">お問い合わせ窓口：要確認</p>
   </section>
   <footer>
-    <address>MELLOW株式会社<br>愛知県名古屋市中区丸の内2-17-13<br>NK丸の内ビル511</address>
+    <nav class="foot" aria-label="フッター"><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="#contact">相談する</a><a href="#top">ページの先頭へ</a></nav>
+    <address>MELLOW株式会社<br>愛知県名古屋市中区丸の<wbr>内2-17-13<br>NK丸の<wbr>内ビル511</address>
     <small>© MELLOW株式会社</small>
   </footer>
 </div>
 
 <script>
 {
+// コラムへ、3Dなしの指定を引き継ぐ
+if (/[?&]no3d\b/.test(location.search)) document.querySelectorAll('a[href*="column/"]').forEach(a => a.setAttribute('href', a.getAttribute('href') + '&no3d'));
+// スマホのメニューは、選んだとき、外を押したとき、Escキーで閉じる
+const menu = document.querySelector('.menu');
+addEventListener('click', e => { if (menu.open && (e.target.closest('.menu a') || !e.target.closest('.menu'))) menu.open = false; });
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.firstElementChild.focus(); } });
 // Three.js は、ページの読み込みが終わり、3Dの場所が画面に近づいてから取りに行く
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -359,7 +391,7 @@ function start(make) {
       };
       const tick = now => {
         raf = 0;
-        const dt = Math.min(.05, (now - last) / 1000); last = now;
+        const dt = clamp((now - last) / 1000, 0, .05); last = now;
         const to = scene(), d = to - k;
         k = calm.matches || Math.abs(d) < .0005 ? to : k + d * (1 - Math.exp(-dt * 9));
         const moving = view.draw(k, calm.matches ? 0 : dt);
@@ -385,6 +417,9 @@ function start(make) {
   const go = () => near.observe(stage);
   document.readyState === 'complete' ? go() : addEventListener('load', go, { once: true });
 }
+
+// 3Dなしの玉は、全体図が画面に入っている間だけ動かす
+new IntersectionObserver(l => l.forEach(e => e.target.classList.toggle('on', e.isIntersecting))).observe(document.querySelector('.whole'));
 
 start((T, renderer) => {
   const S = new T.Scene(), cam = new T.PerspectiveCamera(20, 1, 1, 120), PI = Math.PI;
@@ -460,6 +495,7 @@ start((T, renderer) => {
     }
   }
   drop(V(-2.75, -5.95, Z), .34);
+  const early = way.at(-1).t - .01; // ここより前の道は、最初から組み上がっている
   // 判断基準：同じ大きさの門
   {
     const a = V(-2.85, -5.95, Z), b = V(1.95, -6.95, Z); way.at(-1).p.copy(a); const t0 = way.at(-1).t; roll(a, b, 2);
@@ -477,7 +513,7 @@ start((T, renderer) => {
     const t0 = way.at(-1).t; drop(V(2.35, -7.75, Z), .34);
     const a = V(2.35, -7.75, Z), b = V(.45, -8.2, Z), t1 = way.at(-1).t; roll(a, b, 2);
     part([solid(sweep([a.clone().add(V(.25, .06)), b.clone().add(V(.02, 0))], gutter)), ...pegs(a, b)], t1, V(2.2, -.3, .8), .3);
-    const t2 = way.at(-1).t; stop();
+    const t2 = way.at(-1).t; stops.push(mix(t1, t2, .5));
     // 使わない側の道と皿
     const c = V(-.55, -8.15, Z), d = V(-2.0, -7.95, Z);
     part([solid(sweep([c, d], gutter), green), ...pegs(c, d)], t2, V(-1.6, .9, .8), -.5);
@@ -495,6 +531,7 @@ start((T, renderer) => {
     const base = solid(new T.CylinderGeometry(.42, .42, .24, 28)); base.position.set(LX, -10.28, Z);
     lift = part([tube, base, ...rings], -99, V(0, 0, 0)); }
 
+  for (const q of parts) { if (q.at < early) q.at = -99; q.g.updateMatrixWorld(true); q.c = new T.Box3().setFromObject(q.g).getCenter(V(0, 0)); }
   const where = (t, out) => { let a = 0, b = way.length - 1; while (b - a > 1) { const m = a + b >> 1; way[m].t <= t ? a = m : b = m; } const p = way[a], q = way[b]; return out.lerpVectors(p.p, q.p, clamp((t - p.t) / Math.max(1e-5, q.t - p.t))); };
   const sphere = new T.SphereGeometry(R, 28, 20), N = 11;
   const balls = Array.from({ length: N }, () => { const b = solid(sphere, coral); S.add(b); return b; });
@@ -504,21 +541,41 @@ start((T, renderer) => {
   const T0 = .42, lead = [T0, stops[0] * .93, mix(stops[1], stops[2], 0) + 2.1, stops[2], stops[3], stops[4], tEnd];
   let sp = false, asp = 1, clock = 0, cy = null; const p = V(0, 0), L = V(0, 0);
   const timeAt = k => { const i = Math.min(5, Math.floor(k)); return mix(lead[i], lead[i + 1], clamp(k - i)); };
-  // 玉が見える側へ、機械を左右に寄せる（PCのみ）
-  const shift = k => { const at = [1, 1, -1, 1, -1, 1, 1], i = Math.min(5, Math.floor(k)); return mix(at[i], at[i + 1], ease(clamp((k - i) * 1.6 - .3))); };
+  // カメラの置き場所。x,y を中心に、高さ H の範囲を写す
+  const place = ({ x, y, H }) => { const D = H / (2 * Math.tan(cam.fov * PI / 360)); cam.position.set(x + D * .2, y + D * .15, D * .97); cam.lookAt(x, y, .4); cam.updateMatrixWorld(); };
+  // 装置の範囲 [左,右,下,上] が、画面の範囲（割合）[左,右,上,下] にすべて収まる置き場所を求める
+  const fit = ([x0, x1, y0, y1], [u0, u1, v0, v1]) => {
+    const c = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, H: 9 };
+    for (let n = 0; n < 14; n++) {
+      place(c); let a0 = 9, a1 = -9, b0 = 9, b1 = -9;
+      for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [.2, 1.3]) { p.set(x, y, z).project(cam); const a = (p.x + 1) / 2, b = (1 - p.y) / 2; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+      c.x -= ((u0 + u1) - (a0 + a1)) / 2 * c.H * asp; c.y += ((v0 + v1) - (b0 + b1)) / 2 * c.H;
+      c.H *= Math.max((a1 - a0) / (u1 - u0), (b1 - b0) / (v1 - v0));
+    }
+    return c;
+  };
+  let views = [];
+  const frameUp = () => {
+    const all = [-4.1, 3.4, -10.45, 1.15], top = [-2.65, 3.3, -5.6, .95];
+    if (sp) { const r = [.05, .95, .06, .94]; views = [top, top, [-2.65, 3.3, -3.4, .95], [-2.8, 2.5, -5.6, -2.3], [-3.3, 2.5, -7.5, -4.9], [-3.6, 2.8, -10.15, -7.2], all].map(b => fit(b, r)); }
+    else {
+      // PCは、文字と反対側に機械の幅がすべて入る大きさで固定し、上下だけ動かす
+      const R = [.47, .97, .1, .9], L = [.03, .54, .1, .9], wide = (a, b) => [-3.3, 3.4, a, b];
+      views = [fit(top, [.56, .97, .13, .95]), fit(wide(-5.6, .95), R), fit(wide(-5.6, .95), L), fit(wide(-7.4, -1.2), R), fit(wide(-7.5, -4.9), L), fit(wide(-10.15, -7.2), R), fit(all, [.48, .97, .04, .96])];
+    }
+  };
+  const view = { x: 0, y: 0, H: 9 };
+  const texts = [document.querySelector('.hero'), ...document.querySelectorAll('#think .step')];
   return {
-    resize(w, h, mobile) { sp = mobile; asp = w / h; cam.aspect = asp; cam.updateProjectionMatrix(); },
+    resize(w, h, mobile) { sp = mobile; asp = w / h; cam.aspect = asp; cam.updateProjectionMatrix(); frameUp(); },
     draw(k, dt) {
       const auto = ease(clamp((k - 5.35) / .6)), t = timeAt(Math.min(k, 6));
       where(t, L);
-      // 部品は、玉が来る直前にはまる
+      // 次の道は、玉が着く1.5秒前までに組み上がる。まだ先の道は見せない
       for (const q of parts) {
-        const d = clamp((q.at - t - .15) / 2.6), e = d * d * (3 - 2 * d), s = Math.min(1, e + .0);
-        q.g.position.copy(q.from).multiplyScalar(s); q.g.rotation.set(0, 0, 0);
-        if (q.tw && s) { q.g.rotation.z = q.tw * s * .5; q.g.rotation.y = q.tw * s * .4;
-          // その場で回るよう、中心のずれを戻す
-          q.c ||= new T.Box3().setFromObject(q.g.children[0].geometry ? new T.Mesh(q.g.children[0].geometry).translateX(q.g.children[0].position.x).translateY(q.g.children[0].position.y) : q.g).getCenter(V(0, 0));
-          p.copy(q.c).applyEuler(q.g.rotation); q.g.position.add(q.c).sub(p); }
+        const d = clamp((q.at - t - 1.5) / .9), z = 1 - d * d * d;
+        q.g.visible = z > .01; q.g.scale.setScalar(Math.max(.01, z));
+        q.g.position.copy(q.c).multiplyScalar(1 - z).addScaledVector(q.from, d * .3);
       }
       lift.position.y = -14 * (1 - auto); lift.visible = auto > 0;
       // 玉。前半は1つだけをスクロールで、後半は全部が時間で動く
@@ -528,13 +585,13 @@ start((T, renderer) => {
         b.visible = auto > .02; where(u, b.position); b.scale.setScalar(Math.max(.001, auto));
       });
       first.visible = auto < .98; first.position.copy(L); first.scale.setScalar(Math.max(.001, 1 - auto));
-      // カメラ：玉を追い、最後に全体を見せる
-      const open = 1 - ease(clamp(k));
-      const y = mix(Math.min(L.y, .3) - mix(.2, sp ? 1.5 : 2.3, open), -4.75, auto);
-      const near = sp ? 7.2 / Math.min(1, asp * .98) * (.86 + .24 * open) : 7.4 + 1.7 * open, far = sp ? Math.max(12.6, 9.2 / asp) : 12.6;
-      const H = mix(near, far, auto), D = H / (2 * Math.tan(cam.fov * PI / 360));
-      const side = sp ? -.35 * auto - .2 + open * .4 : -shift(k) * mix(H * asp * mix(.215, .2, open), H * asp * .2, auto) - .2;
-      cam.position.set(side + D * .2, y + D * .15, D * .97); cam.lookAt(side, y, .4);
+      // カメラ：読んでいる工程の装置を写し、最後に全体を見せる
+      const i = Math.min(5, Math.floor(k)), g = ease(clamp((k - i - .15) / .7)), A = views[i], B = views[i + 1];
+      // 左右に移るのは、読み終えた文字が消え、次の文字が出るまでの間だけ。装置と文字を重ねない
+      const gx = sp ? g : ease(clamp((k - i - .4) / .25));
+      texts.forEach((e, n) => e.classList.toggle('off', !sp && Math.abs(k - n) > .37 && !(n < 2 && k < 1) && !(n > 4 && k > 5)));
+      view.x = mix(A.x, B.x, gx); view.y = mix(A.y, B.y, g); view.H = mix(A.H, B.H, g); place(view);
+      const y = view.y;
       sun.position.set(-5, y + 9, 11); sun.target.position.set(0, y - .5, 0);
       renderer.render(S, cam);
       return k > 5.3;

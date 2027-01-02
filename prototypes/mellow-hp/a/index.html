@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MELLOW株式会社｜営業コンサル×COO代行（名古屋市）</title>
 <meta name="description" content="営業の「型」をつくり、「売れない」をなくす。MELLOW株式会社は、営業組織の仕組み化支援（コンサルティング）とCOO代行で、中小企業の営業を組織として再現できる形にします。">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://mellow-jp.biz/">
 <meta name="theme-color" content="#F7C50C">
 <meta property="og:type" content="website">
@@ -113,17 +115,6 @@
      }
     }
    ]
-  },
-  {
-   "@type": "BreadcrumbList",
-   "itemListElement": [
-    {
-     "@type": "ListItem",
-     "position": 1,
-     "name": "ホーム",
-     "item": "https://mellow-jp.biz/"
-    }
-   ]
   }
  ]
 }
@@ -134,20 +125,21 @@
 .fig .on,.fig .now,.fig .yet,.fig .tyre{stroke:var(--ink);stroke-width:2.5;stroke-linejoin:round}
 .fig .on{fill:#FFF6DC}.fig .now,.fig .tyre{fill:var(--ink)}.fig .yet{fill:none;stroke-width:1.2;opacity:.35}
 .no3d .hero{position:relative;overflow:hidden}
-.sprue{position:absolute;left:46%;top:13%;width:max(66vw,112vh);transform:rotate(-7deg);z-index:-1}
+.sprue{position:absolute;left:33vw;right:var(--pad);top:calc(var(--top) + var(--fs)*2.3 + 20px);bottom:22px;width:calc(67vw - var(--pad));height:calc(100% - var(--top) - var(--fs)*2.3 - 42px)}
 .no3d .steps>*{width:auto}
 .no3d .think{padding:16vh 0}.no3d .think h2{font-size:clamp(38px,6vw,104px)}.no3d .gap{display:none}
 .no3d .biz{padding:9vh 0}.no3d .biz ol{margin-top:5vh}
 .no3d ol li{grid-template-columns:clamp(70px,13vw,210px) 1fr minmax(0,44vw);min-height:0;padding:34px 0;border-top:3px solid var(--ink)}
-.no3d .tail{display:none}.no3d .done{padding:12vh 0 14vh}
-.cars{margin-top:9vh;width:100%}
+.no3d .tail{display:none}.no3d .done{padding:12vh 0 12vh}
+.no3d .cars{margin-top:9vh;display:flex;gap:3vw}.cars svg{flex:1}
 @media(max-width:899px){
-  .no3d .hero{padding-bottom:0}.sprue{position:static;width:150%;margin:34px 0 0 -2%}
+  .no3d .hero{padding-bottom:0}.sprue{position:static;width:100%;height:auto;margin-top:34px}
+  .no3d .cars{display:block}.cars svg{display:block;width:78%}.cars svg+svg{margin:22px 0 0 11%}.cars svg+svg+svg{margin-left:22%}
   .no3d .think{padding:11vh 0}
   .no3d ol li{grid-template-columns:82px 1fr;padding:26px 0 34px}.no3d ol b{font-size:84px}
   .no3d li .fig{grid-column:1/-1;margin-top:22px}
 }
-:root{--y:#F7C50C;--ink:#16130A;--pad:clamp(20px,4.4vw,72px);color-scheme:light}
+:root{--panel:#16130A;--panelink:#fff;--top:clamp(92px,12.5vh,136px);--fs:min(6.3vw,11.6vh);--y:#F7C50C;--ink:#16130A;--pad:clamp(20px,4.4vw,72px);color-scheme:light}
 *{box-sizing:border-box;margin:0;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:80px}
 body{background:var(--y);color:var(--ink);font:500 17px/1.95 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;font-feature-settings:"palt";overflow-x:clip;-webkit-text-size-adjust:100%}
@@ -165,10 +157,15 @@ nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline;
 .ask{background:var(--ink);color:#fff;padding:11px 24px!important;font-weight:900}
 
 .kit{position:relative}
-.hero{position:absolute;inset:0 0 auto;height:100vh;height:100svh;min-height:600px;z-index:3;display:flex;flex-direction:column;justify-content:flex-end;padding:0 var(--pad) clamp(28px,6vh,64px);pointer-events:none}
+.hero{position:absolute;inset:0 0 auto;height:100vh;height:100svh;min-height:600px;z-index:3;padding:var(--top) var(--pad) 0;pointer-events:none}
 .hero a{pointer-events:auto}
-h1{font-size:clamp(42px,5.9vw,112px);line-height:1.12;letter-spacing:-.035em}
-.hero p{margin-top:26px;font-weight:900;font-size:clamp(16px,1.35vw,21px);line-height:1.6}
+h1{font-size:var(--fs);line-height:1.15;letter-spacing:-.035em}
+.under{position:absolute;left:var(--pad);bottom:clamp(28px,6vh,64px)}
+.cta{display:inline-block;background:var(--ink);color:#fff;font-weight:900;font-size:18px;line-height:1.5;text-decoration:none;padding:17px 34px;margin-top:26px}.cta:hover{background:#fff;color:var(--ink)}
+.live li{transition:opacity .35s}.live li:not(.now){opacity:.34}
+.lead{transition:opacity .25s}
+#stage .lead{z-index:2;position:absolute;inset:0;width:100%;height:100%;opacity:0}#stage .lead.on{opacity:1}
+.hero p{font-weight:900;font-size:clamp(16px,1.35vw,21px);line-height:1.6}
 #stage{position:sticky;top:0;height:100vh;height:100svh;min-height:600px;overflow:hidden;z-index:1}
 #stage canvas,#stage picture,#stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #stage picture{transition:opacity .5s}.ready picture{opacity:0}
@@ -179,16 +176,16 @@ h2{font-size:clamp(34px,3.9vw,68px);letter-spacing:-.03em}
 .think p{margin-top:34px;max-width:26em}
 .biz{padding:0 0 20vh}
 .biz h3{font-size:clamp(28px,3.3vw,54px);letter-spacing:-.025em}
-.biz .lead{margin-top:26px;max-width:26em}
+.biz .say{margin-top:26px;max-width:26em}
 .sub{font-size:16px;font-weight:900;margin-bottom:12px}
 ol{list-style:none;padding:0}
 ol li{display:grid;grid-template-columns:auto 1fr;gap:0 26px;align-items:center;min-height:56vh}
 ol b{font-size:clamp(90px,11.5vw,196px);line-height:.8;font-weight:900;letter-spacing:-.06em;font-feature-settings:"tnum"}
 ol h4{font-size:clamp(22px,2vw,32px)}
 ol span{display:block;font-size:15px;line-height:1.6;margin-top:8px}
-.done{padding:12vh 0 10vh}
+.done{padding:12vh 0 4vh}
 .done p{margin-top:30px;max-width:25em}
-.tail{height:70vh}
+.tail{height:24vh}
 
 .sheet{background:#fff;padding:clamp(90px,13vw,200px) var(--pad)}
 .sheet h2{margin-bottom:clamp(50px,7vw,110px)}
@@ -208,9 +205,11 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
 
 @media(max-width:899px){
   body{font-size:16px}
-  nav a:not(.ask){display:none}
+  
   header{padding:14px 20px}
-  .hero{position:static;height:auto;min-height:0;padding:96px 20px 0}
+  .hero{position:static;height:auto;min-height:0;padding:84px 20px 18px}
+  .under{position:static}.cta{margin-top:16px;padding:12px 26px;font-size:16px}
+  html:not(.no3d) .steps [id]{scroll-margin-top:54svh}
   h1{font-size:clamp(38px,12.2vw,76px)}
   .hero p{margin-top:16px}
   #stage{height:50vh;height:50svh;min-height:0;background:var(--y);z-index:4}
@@ -218,11 +217,31 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
   .think{padding:9vh 0 16vh}.biz{padding-bottom:10vh}
   ol li{min-height:46vh;gap:0 20px}
   ol b{font-size:104px}
-  .done{padding:8vh 0 4vh}.tail{height:44vh}
+  .done{padding:6vh 0 2vh}.tail{height:20vh}
   .qa,.call .in{grid-template-columns:1fr}
   footer small{margin-left:0;width:100%}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* 文節の途中で折り返さない。未対応のブラウザは、本文中の wbr の位置で折り返す */
+body{word-break:keep-all;overflow-wrap:anywhere;line-break:strict}
+@supports(word-break:auto-phrase){body{word-break:auto-phrase}}
+.menu{display:none}
+.hero a,.steps a{pointer-events:auto}
+.foot{display:flex;flex-wrap:wrap;gap:4px 30px;width:100%;font-size:16px;font-weight:700;margin-bottom:34px}
+.foot a{padding:10px 0;text-underline-offset:7px}.foot a:last-child{margin-left:auto}
+@media(max-width:899px){
+  header>nav a:not(.ask){display:none}header>nav{margin-left:auto}
+  .menu{display:block;margin-left:10px}
+  .menu summary{list-style:none;cursor:pointer;min-height:44px;padding:0 4px 0 8px;display:flex;align-items:center;font-size:15px;font-weight:700}
+  .menu summary::-webkit-details-marker{display:none}
+  .menu summary::after{content:"";width:9px;height:9px;margin:-5px 0 0 9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .menu[open] summary::after{margin-top:5px;transform:rotate(225deg)}
+  .menu nav{position:absolute;left:0;right:0;top:100%;display:grid;gap:0;padding:6px 20px 22px;background:var(--panel);color:var(--panelink);box-shadow:0 18px 30px rgb(0 0 0/.16)}
+  .menu nav a{display:block;padding:14px 0;font-size:18px;font-weight:700;text-decoration:none;border-bottom:1px solid}
+  .menu nav a:last-child{border:0}
+  h1 .n,h2 .n{white-space:normal}
+  .foot{gap:0 26px}.foot a:last-child{margin-left:0}
+}
 </style>
 </head>
 <body>
@@ -235,16 +254,17 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
 <g id="p5"><path fill-rule="evenodd" d="M73 173a37 37 0 1 0 74 0a37 37 0 1 0-74 0zM92 173a18 18 0 1 1 36 0a18 18 0 1 1-36 0zM333 173a37 37 0 1 0 74 0a37 37 0 1 0-74 0zM352 173a18 18 0 1 1 36 0a18 18 0 1 1-36 0z"/></g>
 <g id="p6"><path fill-rule="evenodd" d="M32 170H64A46 46 0 0 1 156 170H324A46 46 0 0 1 416 170H448L450 116Q448 104 436 101L382 88L324 28Q314 18 300 18H48Q36 18 35 30ZM252 86H352L308 38H252ZM149 38H235V86H149ZM47 38H133V86H47Z"/></g>
 </defs></svg>
-<header>
+<header id="top">
   <a class="logo" href="#">MELLOW</a>
-  <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html">コラム</a><a class="ask" href="#contact">相談する</a></nav>
+  <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html?from=a">コラム</a><a class="ask" href="#contact">相談する</a></nav>
+  <details class="menu"><summary>メニュー</summary><nav aria-label="スマホ用メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html?from=a">コラム</a></nav></details>
 </header>
 <main>
 <div class="kit">
   <div class="hero" data-k="0">
-    <h1><span class="n">営業の“型”を</span><br><span class="n">つくり、</span><br><span class="n">「売れない」を</span><br><span class="n">なくす。</span></h1>
-    <p>The Sales Model<br>営業コンサル×COO代行</p>
-    <svg class="fig sprue" viewBox="-530 -395 1060 730" fill="#FFF6DC" aria-hidden="true"><path d="M-515 320L515 320M-515 -320L515 -320M-515 320L-515 -320M515 320L515 -320M-515 -108L515 -108M-515 96L515 96M0 -108L0 -320M-84 96L-84 -108M262 96L262 -108M-310 320L-310 96M-115 320L-115 96M70 320L70 96M272 320L272 96" stroke="#FFF6DC" stroke-width="15" stroke-linecap="round"/><path d="M-370 -280L-370 -320M-220 -280L-220 -320M-250 -108L-250 -136M130 -280L130 -320M280 -280L280 -320M250 -108L250 -136M-420 -60L-420 -108M-420 43L-420 96M-180 -60L-180 -108M-180 43L-180 96M0 -90L0 -108M0 70L0 96M150 -90L150 -108M150 70L150 96M385 -80L385 -108M385 60L385 96M-455 96L-455 320M-365 96L-365 320M-255 96L-255 320M-175 96L-175 320M-25 96L-25 320M170 96L170 320M385 96L385 320" stroke="#FFF6DC" stroke-width="8"/><use href="#p6" x="-491" y="-303"/><use href="#p6" x="9" y="-303"/><rect x="-495.0" y="-63.0" width="390" height="106" rx="8"/><rect x="-456.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-356.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-256.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-61.0" y="-93.0" width="272" height="166" rx="12"/><rect x="303.0" y="-85.0" width="164" height="150" rx="8"/><rect x="325.0" y="-71.0" width="120" height="50" rx="8" fill="#F7C50C"/><circle cx="-455" cy="160" r="37" fill="#16130A"/><circle cx="-455" cy="160" r="19"/><circle cx="-455" cy="255" r="37" fill="#16130A"/><circle cx="-455" cy="255" r="19"/><circle cx="-365" cy="160" r="37" fill="#16130A"/><circle cx="-365" cy="160" r="19"/><circle cx="-365" cy="255" r="37" fill="#16130A"/><circle cx="-365" cy="255" r="19"/><rect x="-278.0" y="155.0" width="46" height="70" rx="10"/><rect x="-282.0" y="223.0" width="54" height="30" rx="8"/><rect x="-268.0" y="134.0" width="26" height="18" rx="6"/><rect x="-198.0" y="155.0" width="46" height="70" rx="10"/><rect x="-202.0" y="223.0" width="54" height="30" rx="8"/><rect x="-188.0" y="134.0" width="26" height="18" rx="6"/><rect x="-56.0" y="135.0" width="62" height="40" rx="5"/><rect x="-50.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-36.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-22.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-8.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-100.0" y="241.0" width="150" height="28" rx="8"/><circle cx="11" cy="243" r="19" fill="none" stroke="#16130A" stroke-width="6"/><rect x="88.0" y="110.0" width="164" height="90" rx="8"/><rect x="101.0" y="124.0" width="138" height="62" rx="8" fill="#F7C50C"/><rect x="89.0" y="229.0" width="162" height="62" rx="8"/><rect x="304.0" y="124.0" width="162" height="62" rx="10"/><circle cx="327" cy="145" r="15" fill="#16130A"/><circle cx="443" cy="145" r="15" fill="#16130A"/><rect x="298.0" y="240.0" width="174" height="20" rx="8"/><path d="M355 138h60M355 147h60M355 156h60" stroke="#16130A" stroke-width="3"/><g transform="translate(-490 -388)"><rect width="330" height="56" rx="9"/><text x="165" y="39" text-anchor="middle" font-size="31" font-weight="900" fill="#16130A">THE SALES MODEL</text></g></svg>
+    <h1><span class="n">営業の“型”を</span><span class="n">つくり、</span><br><span class="n">「売れない」を</span><span class="n">なくす。</span></h1>
+    <div class="under"><p>The Sales Model<br>営業コンサル×COO代行</p><a class="cta" href="#contact">営業に<wbr>ついて<wbr>相談する</a></div>
+    <svg class="fig sprue" viewBox="-560 -435 1120 812" preserveAspectRatio="xMaxYMax meet" fill="#FFF6DC" aria-hidden="true"><g transform="rotate(-4)"><path d="M-515 320L515 320M-515 -320L515 -320M-515 320L-515 -320M515 320L515 -320M-515 -108L515 -108M-515 96L515 96M0 -108L0 -320M-84 96L-84 -108M262 96L262 -108M-310 320L-310 96M-115 320L-115 96M70 320L70 96M272 320L272 96" stroke="#FFF6DC" stroke-width="15" stroke-linecap="round"/><path d="M-370 -280L-370 -320M-220 -280L-220 -320M-250 -108L-250 -136M130 -280L130 -320M280 -280L280 -320M250 -108L250 -136M-420 -60L-420 -108M-420 43L-420 96M-180 -60L-180 -108M-180 43L-180 96M0 -90L0 -108M0 70L0 96M150 -90L150 -108M150 70L150 96M385 -80L385 -108M385 60L385 96M-455 96L-455 320M-365 96L-365 320M-255 96L-255 320M-175 96L-175 320M-25 96L-25 320M170 96L170 320M385 96L385 320" stroke="#FFF6DC" stroke-width="8"/><use href="#p6" x="-491" y="-303"/><use href="#p6" x="9" y="-303"/><rect x="-495.0" y="-63.0" width="390" height="106" rx="8"/><rect x="-456.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-356.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-256.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-61.0" y="-93.0" width="272" height="166" rx="12"/><rect x="303.0" y="-85.0" width="164" height="150" rx="8"/><rect x="325.0" y="-71.0" width="120" height="50" rx="8" fill="#F7C50C"/><circle cx="-455" cy="160" r="37" fill="#16130A"/><circle cx="-455" cy="160" r="19"/><circle cx="-455" cy="255" r="37" fill="#16130A"/><circle cx="-455" cy="255" r="19"/><circle cx="-365" cy="160" r="37" fill="#16130A"/><circle cx="-365" cy="160" r="19"/><circle cx="-365" cy="255" r="37" fill="#16130A"/><circle cx="-365" cy="255" r="19"/><rect x="-278.0" y="155.0" width="46" height="70" rx="10"/><rect x="-282.0" y="223.0" width="54" height="30" rx="8"/><rect x="-268.0" y="134.0" width="26" height="18" rx="6"/><rect x="-198.0" y="155.0" width="46" height="70" rx="10"/><rect x="-202.0" y="223.0" width="54" height="30" rx="8"/><rect x="-188.0" y="134.0" width="26" height="18" rx="6"/><rect x="-56.0" y="135.0" width="62" height="40" rx="5"/><rect x="-50.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-36.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-22.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-8.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-100.0" y="241.0" width="150" height="28" rx="8"/><circle cx="11" cy="243" r="19" fill="none" stroke="#16130A" stroke-width="6"/><rect x="88.0" y="110.0" width="164" height="90" rx="8"/><rect x="101.0" y="124.0" width="138" height="62" rx="8" fill="#F7C50C"/><rect x="89.0" y="229.0" width="162" height="62" rx="8"/><rect x="304.0" y="124.0" width="162" height="62" rx="10"/><circle cx="327" cy="145" r="15" fill="#16130A"/><circle cx="443" cy="145" r="15" fill="#16130A"/><rect x="298.0" y="240.0" width="174" height="20" rx="8"/><path d="M355 138h60M355 147h60M355 156h60" stroke="#16130A" stroke-width="3"/><g transform="translate(-490 -388)"><rect width="330" height="56" rx="9"/><text x="165" y="39" text-anchor="middle" font-size="31" font-weight="900" fill="#16130A">THE SALES MODEL</text></g></g></svg>
   </div>
   <div id="stage">
     <picture><source media="(max-width:899px)" srcset="hero-sp.webp"><img src="hero.webp" alt="" width="1440" height="900" fetchpriority="high"></picture>
@@ -253,8 +273,8 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
   <div class="steps">
     <section class="think" id="think" data-k="1">
       <h2><span class="n">優秀な営業マンより、</span><br><span class="n">売れる仕組み。</span></h2>
-      <p>経営資産になるのは、売れる仕組みです。</p>
-      <p>ヒアリング、提案の組み立て、判断基準、案件の見極め。個人の感覚に任せてきたものを、言葉にして共有し、改善できる状態を作ります。</p>
+      <p>経営資産に<wbr>なるのは、<wbr>売れる<wbr>仕組みです。</p>
+      <p>ヒアリング、<wbr>提案の<wbr>組み立て、<wbr>判断基準、<wbr>案件の<wbr>見極め。<wbr>個人の<wbr>感覚に<wbr>任せてきた<wbr>ものを、<wbr>言葉に<wbr>して<wbr>共有し、<wbr>改善できる<wbr>状態を<wbr>作ります。</p>
     </section>
     <section id="service">
       <h2 data-k="1.3">事業は、2つ。</h2>
@@ -262,29 +282,30 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
       <div class="biz">
         <p class="sub">コンサルティング</p>
         <h3><span class="n">営業組織の</span><span class="n">仕組み化支援</span></h3>
-        <p class="lead">属人化した営業から脱却し、組織として再現性のある営業の仕組みを作ります。</p>
+        <p class="say">属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。</p>
         <ol>
-          <li data-k="2"><b>1</b><h4>営業プロセスの標準化<span>部品1　車台</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="now"/><use href="#p2" class="yet"/><use href="#p4" class="yet"/><use href="#p3" class="yet"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="2"><b>1</b><h4>営業プロセスの<wbr>標準化<span>部品1　車台</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="now"/><use href="#p2" class="yet"/><use href="#p4" class="yet"/><use href="#p3" class="yet"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
           <li data-k="3"><b>2</b><h4>営業マニュアル整備<span>部品2　運転席</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="now"/><use href="#p4" class="yet"/><use href="#p3" class="yet"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
-          <li data-k="4"><b>3</b><h4>KPI設計と運用支援<span>部品3　前照灯</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="yet"/><use href="#p3" class="now"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="4"><b>3</b><h4>KPI設計と<wbr>運用支援<span>部品3　前照灯</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="yet"/><use href="#p3" class="now"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
         </ol>
       </div>
       <div class="biz">
-        <p class="sub">経営者の右腕として</p>
+        <p class="sub">経営者の<wbr>右腕と<wbr>して</p>
         <h3>COO代行</h3>
-        <p class="lead">営業戦略の立案から実行、チーム育成まで、一貫して支えます。</p>
+        <p class="say">営業戦略の<wbr>立案から<wbr>実行、<wbr>チーム育成まで、<wbr>一貫して<wbr>支えます。</p>
         <ol start="4">
-          <li data-k="5"><b>4</b><h4>営業戦略策定と実行<span>部品4　エンジン</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="now"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
-          <li data-k="6"><b>5</b><h4>メンバー育成と組織開発<span>部品5　車輪</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="now"/></svg></li>
-          <li data-k="7"><b>6</b><h4>経営判断の意思決定支援<span>部品6　車体</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="now"/><use href="#p5" class="on"/></svg></li>
+          <li data-k="5"><b>4</b><h4>営業戦略策定と<wbr>実行<span>部品4　エンジン</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="now"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="6"><b>5</b><h4>メンバー育成と<wbr>組織開発<span>部品5　車輪</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="now"/></svg></li>
+          <li data-k="7"><b>6</b><h4>経営判断の<wbr>意思決定支援<span>部品6　車体</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="now"/><use href="#p5" class="on"/></svg></li>
         </ol>
       </div>
     </section>
     <section class="done" data-k="8">
       <h2><span class="n">組織が、</span><br><span class="n">自分で走り出す。</span></h2>
-      <p>会議は、感覚論から数字の話に変わります。幹部は現場で判断でき、社長は経営に集中できます。</p>
-      <p>丸投げでも、一時的な改善でもありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p>
-      <svg class="fig cars" viewBox="20 8 1440 210" aria-hidden="true"><g transform="translate(0 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g><g transform="translate(492 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g><g transform="translate(984 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g></svg>
+      <p>会議は、<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わります。<wbr>幹部は<wbr>現場で<wbr>判断でき、<wbr>社長は<wbr>経営に<wbr>集中できます。</p>
+      <p>丸投げでも、<wbr>一時的な<wbr>改善でもありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p>
+      <a class="cta" href="#contact">営業に<wbr>ついて<wbr>相談する</a>
+      <div class="fig cars" aria-hidden="true"><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg><svg viewBox="20 8 456 210"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></svg></div>
     </section>
     <div class="tail" data-k="9"></div>
   </div>
@@ -293,35 +314,42 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
 <div class="sheet">
   <section id="faq" aria-labelledby="fh">
     <h2 id="fh">よくある質問</h2>
-<div class="qa"><h3>MELLOW株式会社は、何をする会社ですか。</h3><p>営業の「型」をつくり、「売れない」をなくす会社です。営業組織の仕組み化支援（コンサルティング）と、COO代行の2つを行っています。</p></div>
-<div class="qa"><h3>営業組織の仕組み化支援では、何をしますか。</h3><p>属人化した営業から脱却し、組織として再現性のある営業の仕組みを作ります。営業プロセスの標準化、営業マニュアルの整備、KPIの設計と運用支援を行います。</p></div>
-<div class="qa"><h3>COO代行とは、どのような支援ですか。</h3><p>経営者の右腕として、営業戦略の立案から実行、チームの育成まで一貫して支える支援です。経営判断の意思決定も支援します。</p></div>
-<div class="qa"><h3>営業をすべて任せる、丸投げはできますか。</h3><p>丸投げを前提とした支援ではありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p></div>
-<div class="qa"><h3>どのような状態を目指しますか。</h3><p>会議が感覚論から数字の話に変わり、幹部が現場で判断でき、社長が経営に集中できる状態を目指します。</p></div>
-<div class="qa"><h3>会社はどこにありますか。</h3><p>愛知県名古屋市中区丸の内2-17-13 NK丸の内ビル511にあります。</p></div>
-<div class="qa tbd"><h3>料金はいくらですか。</h3><p>要確認</p></div>
-<div class="qa tbd"><h3>契約期間に決まりはありますか。</h3><p>要確認</p></div>
-<div class="qa tbd"><h3>対応している地域はどこですか。</h3><p>要確認</p></div>
+<div class="qa"><h3>MELLOW株式会社は、<wbr>何を<wbr>する<wbr>会社ですか。</h3><p>営業の<wbr>「型」を<wbr>つくり、<wbr>「売れない」を<wbr>なくす会社です。<wbr>営業組織の<wbr>仕組み化支援<wbr>（コンサルティング）と、<wbr>COO代行の<wbr>2つを<wbr>行っています。</p></div>
+<div class="qa"><h3>営業組織の<wbr>仕組み化支援では、<wbr>何を<wbr>しますか。</h3><p>属人化した<wbr>営業から<wbr>脱却し、<wbr>組織と<wbr>して<wbr>再現性の<wbr>ある<wbr>営業の<wbr>仕組みを<wbr>作ります。<wbr>営業プロセスの<wbr>標準化、<wbr>営業マニュアルの<wbr>整備、<wbr>KPIの<wbr>設計と<wbr>運用支援を<wbr>行います。</p></div>
+<div class="qa"><h3>COO代行とは、<wbr>どのような<wbr>支援ですか。</h3><p>経営者の<wbr>右腕と<wbr>して、<wbr>営業戦略の<wbr>立案から<wbr>実行、<wbr>チームの<wbr>育成まで<wbr>一貫して<wbr>支える<wbr>支援です。<wbr>経営判断の<wbr>意思決定も<wbr>支援します。</p></div>
+<div class="qa"><h3>営業を<wbr>すべて<wbr>任せる、<wbr>丸投げは<wbr>できますか。</h3><p>丸投げを<wbr>前提とした<wbr>支援ではありません。<wbr>人の<wbr>成長と<wbr>組織の<wbr>自走を<wbr>前提に、<wbr>中長期で<wbr>効く<wbr>仕組みを<wbr>伴走して<wbr>作ります。</p></div>
+<div class="qa"><h3>どのような<wbr>状態を<wbr>目指しますか。</h3><p>会議が<wbr>感覚論から<wbr>数字の<wbr>話に<wbr>変わり、<wbr>幹部が<wbr>現場で<wbr>判断でき、<wbr>社長が<wbr>経営に<wbr>集中できる<wbr>状態を<wbr>目指します。</p></div>
+<div class="qa"><h3>会社は<wbr>どこに<wbr>ありますか。</h3><p>愛知県名古屋市中区丸の<wbr>内2-17-13 NK丸の<wbr>内ビル511に<wbr>あります。</p></div>
+<div class="qa tbd"><h3>料金は<wbr>いくらですか。</h3><p>要確認</p></div>
+<div class="qa tbd"><h3>契約期間に<wbr>決まりは<wbr>ありますか。</h3><p>要確認</p></div>
+<div class="qa tbd"><h3>対応している<wbr>地域は<wbr>どこですか。</h3><p>要確認</p></div>
   </section>
-  <section class="col" aria-labelledby="ch"><h2 id="ch">コラム</h2><a href="../column/index.html">一覧を見る</a></section>
+  <section class="col" aria-labelledby="ch"><h2 id="ch">コラム</h2><a href="../column/index.html?from=a">一覧を見る</a></section>
 </div>
 </main>
 <div class="call">
   <section id="contact" aria-labelledby="kh">
     <h2 class="big" id="kh"><span class="n">営業の型を、</span><br><span class="n">一緒につくる。</span></h2>
     <div class="in">
-      <p>営業が特定の人に頼っていると感じたら、ご相談ください。</p>
+      <p>営業が<wbr>特定の<wbr>人に<wbr>頼っていると<wbr>感じたら、<wbr>ご相談ください。</p>
       <div><p class="tb">お問い合わせ窓口：要確認</p></div>
     </div>
   </section>
   <footer>
-    <address>MELLOW株式会社<br>愛知県名古屋市中区丸の内2-17-13<br>NK丸の内ビル511</address>
+    <nav class="foot" aria-label="フッター"><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="#contact">相談する</a><a href="#top">ページの先頭へ</a></nav>
+    <address>MELLOW株式会社<br>愛知県名古屋市中区丸の<wbr>内2-17-13<br>NK丸の<wbr>内ビル511</address>
     <small>© MELLOW株式会社</small>
   </footer>
 </div>
 
 <script>
 {
+// コラムへ、3Dなしの指定を引き継ぐ
+if (/[?&]no3d\b/.test(location.search)) document.querySelectorAll('a[href*="column/"]').forEach(a => a.setAttribute('href', a.getAttribute('href') + '&no3d'));
+// スマホのメニューは、選んだとき、外を押したとき、Escキーで閉じる
+const menu = document.querySelector('.menu');
+addEventListener('click', e => { if (menu.open && (e.target.closest('.menu a') || !e.target.closest('.menu'))) menu.open = false; });
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { menu.open = false; menu.firstElementChild.focus(); } });
 // Three.js は、ページの読み込みが終わり、3Dの場所が画面に近づいてから取りに行く
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -377,7 +405,7 @@ function start(make) {
       };
       const tick = now => {
         raf = 0;
-        const dt = Math.min(.05, (now - last) / 1000); last = now;
+        const dt = clamp((now - last) / 1000, 0, .05); last = now;
         const to = scene(), d = to - k;
         k = calm.matches || Math.abs(d) < .0005 ? to : k + d * (1 - Math.exp(-dt * 9));
         const moving = view.draw(k, calm.matches ? 0 : dt);
@@ -442,20 +470,20 @@ start((T, renderer) => {
   const basis = (y, z) => new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(y.clone().cross(z), y, z));
   const face = (x, y) => basis(V(-y, x, 0).normalize(), V(x, y, 0).normalize());
   const turn = (x, y, z) => new T.Quaternion().setFromEuler(new T.Euler(x, y, z));
-  const text = (str, size, depth = .05) => {
+  const text = (str, size, depth = .05, mat = dark) => {
     const g = new T.Group(); let x = 0;
     for (const c of str) {
       const q = GLYPHS[c]; if (!q) { x += 170; continue; }
       const p = new T.ShapePath(); let px = 0, py = 0;
       for (const [, op, args] of q[1].matchAll(/([MLHVQCZ])([^MLHVQCZ]*)/g)) {
         const a = (args.match(/-?\d+/g) || []).map(Number);
-        if (op === 'M') p.moveTo(px = a[0], py = a[1]);
+        if (op === 'M') { p.moveTo(px = a[0], py = a[1]); for (let i = 2; i < a.length; i += 2) p.lineTo(px = a[i], py = a[i + 1]); } // Mの続きの座標は直線
         if (op === 'H') for (const v of a) p.lineTo(px = v, py);
         if (op === 'V') for (const v of a) p.lineTo(px, py = v);
         if (op === 'L') for (let i = 0; i < a.length; i += 2) p.lineTo(px = a[i], py = a[i + 1]);
         if (op === 'Q') for (let i = 0; i < a.length; i += 4) p.quadraticCurveTo(a[i], a[i + 1], px = a[i + 2], py = a[i + 3]);
       }
-      const m = solid(new T.ExtrudeGeometry(p.toShapes(), { depth: 1, bevelEnabled: false, curveSegments: 4 }));
+      const m = solid(new T.ExtrudeGeometry(p.toShapes(), { depth: 1, bevelEnabled: false, curveSegments: 4 }), mat);
       m.scale.set(size / 500, size / 500, depth); m.position.x = x * size / 500; g.add(m); x += q[0];
     }
     g.userData.w = x * size / 500; return g;
@@ -526,8 +554,9 @@ start((T, renderer) => {
 
   // ---- 枠（ランナー）
   const frame = new T.Group(); scene3.add(frame);
+  const rail = white.clone(); // 枠だけの色。組み立て中は地の黄へ近づけて目立たなくする
   const bar = (x0, y0, x1, y1, r = .075) => {
-    const d = V(x1 - x0, y1 - y0, 0), m = solid(new T.CylinderGeometry(r, r, d.length() + (r > .06 ? r : 0), 12));
+    const d = V(x1 - x0, y1 - y0, 0), m = solid(new T.CylinderGeometry(r, r, d.length() + (r > .06 ? r : 0), 12), rail);
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize()); frame.add(m);
   };
   const X = 5.15, Y = 3.2;
@@ -552,64 +581,109 @@ start((T, renderer) => {
     const tag = group(solid(extrude(rect(.42, .42, .08), .1)), t); tag.position.set(x, y, 0); frame.add(tag);
   }
   const name = text('THE SALES MODEL', .44, .07); name.position.set(-name.userData.w / 2, -.16, .05);
-  const plate = group(solid(extrude(rect(name.userData.w + .4, .62, .1), .1)), name); plate.position.set(-X + name.userData.w / 2 + .25, Y + .38, 0); frame.add(plate);
+  const plate = group(solid(extrude(rect(name.userData.w + .4, .62, .1), .1), rail), name); plate.position.set(-X + name.userData.w / 2 + .25, Y + .38, 0); frame.add(plate);
 
-  // ---- 車と、後ろに並ぶ同じ車
+  // 枠に残っている部品も、外れるまでは少し薄くする
+  for (const p of P) {
+    p.tint = [[white, '#f0d27a'], [dark, '#8a6a12'], [lamp, '#F7C50C']].map(([m, to]) => { const c = m.clone(); p.m.traverse(o => { if (o.material === m) o.material = c; }); return [c, m.color, new T.Color(to)]; });
+  }
+  const pale = new T.Color('#f3d98c');
+
+  // ---- 車と、同じ車2台
   const car = new T.Group(); scene3.add(car);
   const twins = [1, 2].map(() => {
     const t = new T.Group();
-    for (const p of P) { const c = p.m.clone(); c.position.copy(p.pos); c.quaternion.copy(p.q); t.add(c); if (p.n === 5) (t.userData.w ||= []).push(c); }
+    for (const p of P) {
+      const c = p.m.clone(); c.position.copy(p.pos); c.quaternion.copy(p.q); t.add(c); if (p.n === 5) (t.userData.w ||= []).push(c);
+      c.traverse(o => { const q = p.tint.find(q => q[0] === o.material); if (q) o.material = [white, dark, lamp][p.tint.indexOf(q)]; });
+    }
     t.visible = false; scene3.add(t); return t;
   });
 
-  let sp = false, aspect = 1, idle = 0;
+  // ---- 今付けている部品の目印（番号の丸と、文字から部品への線）
+  const NS = 'http://www.w3.org/2000/svg', mk = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const lead = mk('svg', { class: 'lead', 'aria-hidden': 'true' }), line = mk('path', { fill: 'none', stroke: '#16130A', 'stroke-width': 3 }), dot = mk('circle', { r: 17, fill: '#16130A' }), num = mk('text', { fill: '#fff', 'text-anchor': 'middle', 'font-size': 19, 'font-weight': 900 });
+  lead.append(line, dot, num); stage.append(lead);
+  const items = [...document.querySelectorAll('.biz li')]; root.classList.add('run3d');
+  document.querySelectorAll('.biz ol').forEach(o => o.classList.add('live'));
+
+  let sp = false, asp = 1, W = 1, H = 1, pose = [];
   const a = V(), b = V(), qa = new T.Quaternion(), qb = new T.Quaternion(), look = V();
+  const TAN = Math.tan(cam.fov * Math.PI / 360);
+  // 場面ごとのカメラ。t2：組み立て、t8：3台がそろう
+  const shoot = (t2, t8) => {
+    const w2 = sp ? 6.1 : 11.6, high = mix(mix(7.5, w2 / asp, t2), sp ? Math.max(9 / asp, 10) : Math.max(8.6 / .5 / asp, 11), t8);
+    const f = sp ? .5 : mix(.67, .7, t8), up = mix(mix(.02, .17, t2), .62, t8), d = high / 2 / TAN;
+    look.set(mix(0, 1.15, t8) - (f - .5) * high * asp * t2, mix(mix(0, sp ? 1.25 : 1.35, t2), .1, t8), mix(0, -4.6, t8));
+    cam.position.set(look.x, look.y + d * Math.sin(up), look.z + d * Math.cos(up)); cam.lookAt(look); cam.updateMatrixWorld();
+  };
+  // 枠の四隅と銘板が、指定した範囲（px）にすべて収まる位置と大きさを求める
+  const corners = [[-X, -Y], [X, -Y], [X, Y], [-X, Y + .7]];
+  const box = () => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; frame.updateMatrixWorld(); for (const [x, y] of corners) { a.set(x + Math.sign(x) * .1, y + Math.sign(y) * .1, 0).applyMatrix4(frame.matrixWorld).project(cam); const px = (a.x + 1) / 2 * W, py = (1 - a.y) / 2 * H; x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); } return [x0, x1, y0, y1]; };
+  const fit = (rx, ry, rz, z, [x0, x1, y0, y1], right) => {
+    frame.rotation.set(rx, ry, rz, 'YXZ'); frame.position.set(look.x, look.y, z); frame.scale.setScalar(.7);
+    for (let i = 0; i < 12; i++) {
+      let q = box(); frame.scale.multiplyScalar(Math.min((x1 - x0) / (q[1] - q[0]), (y1 - y0) / (q[3] - q[2]))); q = box();
+      const u = 2 * TAN * cam.position.distanceTo(frame.position) / H;
+      frame.position.x += (right ? x1 - q[1] : (x0 + x1 - q[0] - q[1]) / 2) * u; frame.position.y -= (y0 + y1 - q[2] - q[3]) / 2 * u;
+    }
+    return { p: frame.position.clone(), r: [rx, ry, rz], s: frame.scale.x };
+  };
   return {
-    resize(w, h, mobile) { sp = mobile; aspect = w / h; cam.aspect = aspect; cam.updateProjectionMatrix(); },
-    draw(k, dt) {
+    resize(w, h, mobile) {
+      sp = mobile; W = w; H = h; asp = cam.aspect = w / h; cam.updateProjectionMatrix();
+      const head = document.querySelector('h1').getBoundingClientRect().bottom + scrollY;
+      shoot(0, 0);
+      pose = [sp ? fit(-.1, -.4, .1, 0, [w * .05, w * .95, h * .04, h * .95]) : fit(-.06, -.34, .045, 0, [w * .36, w - 40, head + 30, h - 26], true),
+        sp ? fit(-.1, -.2, 0, 0, [w * .05, w * .95, h * .1, h * .92]) : fit(0, -.3, 0, 0, [w * .46, w * .97, h * .1, h * .92])];
+      shoot(1, 0);
+      pose.push(sp ? fit(-.05, -.12, 0, -7, [w * .1, w * .9, h * .05, h * .55]) : fit(0, -.2, 0, -7, [w * .49, w * .96, h * .05, h * .56]));
+    },
+    draw(k) {
       const r = (x0, x1) => ease(clamp((k - x0) / (x1 - x0)));
-      const t1 = r(0, 1), t2 = r(1, 2), t8 = r(7.1, 8), go = clamp((k - 8.15) / .85);
+      const t1 = r(0, 1), t2 = r(1, 1.55), t8 = r(7.2, 7.7), go = clamp((k - 8.3) / .7);
+      shoot(t2, t8);
       // 枠：正面へ起こし、作業中は奥へ下がる
-      const fx = sp ? 0 : 3.0;
-      if (sp) {
-        frame.rotation.set(mix(-.12, -.1, t1), mix(-.5, -.2, t1), mix(.16, 0, t2), 'YXZ');
-        frame.position.set(mix(.5, 0, t1), mix(2.5, 3.0, t1) + t2 * .9, mix(0, -6, t2)); frame.scale.setScalar(mix(.98, .8, t2));
-      } else {
-        frame.rotation.set(mix(-.1, 0, t1), mix(-.58, -.34, t1), mix(.06, 0, t1), 'YXZ');
-        frame.position.set(mix(4.6, 4.95, t1), mix(2.98, 3.25, t1) + t2 * .7, mix(0, -7, t2));
-        frame.scale.setScalar(mix(1, .96, t2));
-      }
-      frame.position.y += r(7, 7.8) * 9;
-      frame.updateMatrixWorld();
+      const [A, B, C] = pose, m3 = (x, y, z) => mix(mix(x, y, t1), z, t2);
+      frame.rotation.set(m3(A.r[0], B.r[0], C.r[0]), m3(A.r[1], B.r[1], C.r[1]), m3(A.r[2], B.r[2], C.r[2]), 'YXZ');
+      frame.position.lerpVectors(A.p, B.p, t1).lerp(C.p, t2); frame.scale.setScalar(m3(A.s, B.s, C.s));
+      floor.position.y = mix(frame.position.y - Y * frame.scale.x - .05, 0, t2);
+      frame.position.y += r(7, 7.5) * 12; frame.visible = k < 7.5; frame.updateMatrixWorld();
+      rail.color.lerpColors(white.color, pale, t2);
       // 車
-      const run = go * go * 16, th = mix(-.35, -.72, r(2, 7.4));
-      car.rotation.y = th;
-      car.position.set((sp ? 0 : fx - .1) + Math.cos(th) * run, 0, .6 - Math.sin(th) * run);
-      car.updateMatrixWorld();
+      const run = go * go * 17, th = mix(-.35, -.72, r(2, 7.4));
+      car.rotation.y = th; car.position.set(Math.cos(th) * run, 0, -Math.sin(th) * run); car.updateMatrixWorld();
+      const now = k > 1.5 && k < 7.35 ? clamp(Math.round(k) - 1, 1, 6) : 0;
+      let n = 0; look.set(0, 0, 0);
       for (const p of P) {
-        const t = ease(clamp((k - p.n - .3) / .62));
+        // 支援内容の文字が画面に入ってから、読む位置に来るまでの間に付く
+        const t = ease(clamp((k - p.n - .5) / .45));
         a.set(p.x, p.y, 0).applyMatrix4(frame.matrixWorld); b.copy(p.pos).applyMatrix4(car.matrixWorld);
         p.m.position.lerpVectors(a, b, t);
-        p.m.position.y += Math.sin(t * Math.PI) * 1.5; p.m.position.z += Math.sin(t * Math.PI) * 1.6;
+        p.m.position.y += Math.sin(t * Math.PI) * .8; p.m.position.z += Math.sin(t * Math.PI) * 1.4;
         qa.copy(frame.quaternion); qb.copy(car.quaternion).multiply(p.q);
-        p.m.quaternion.slerpQuaternions(qa, qb, t);
-        p.m.scale.setScalar(mix(frame.scale.x, 1, t));
+        p.m.quaternion.slerpQuaternions(qa, qb, t); p.m.scale.setScalar(mix(frame.scale.x, 1, t));
+        for (const [c, from, to] of p.tint) c.color.lerpColors(from, to, t2 * (1 - clamp(t * 4)) * .8);
         if (p.n === 5 && t === 1) p.m.rotateZ(-run / .37);
+        if (p.n === now && !(now === 5 && p.pos.z < 0) && !(now === 5 && p.pos.x < 0)) { look.add(p.m.position); n++; }
       }
+      // 目印
+      items.forEach((l, i) => l.classList.toggle('now', i + 1 === now));
+      lead.classList.toggle('on', !!now);
+      if (now) {
+        a.copy(look).divideScalar(n); if (now === 6) a.y += .75; a.project(cam);
+        const x = (a.x + 1) / 2 * W, y = (1 - a.y) / 2 * H;
+        dot.setAttribute('cx', x); dot.setAttribute('cy', y); num.setAttribute('x', x); num.setAttribute('y', y + 7); num.textContent = now;
+        line.style.display = sp ? 'none' : '';
+        if (!sp) { const g = document.createRange(); h = items[now - 1].querySelector('h4'); g.setStart(h, 0); g.setEndBefore(h.querySelector('span')); const c = g.getBoundingClientRect(), s0 = stage.getBoundingClientRect().top, x0 = c.right + 22, y0 = c.top + 20 - s0; line.setAttribute('d', `M${x0} ${y0}H${mix(x0, x, .35)}L${x} ${y}`); }
+      }
+      // 3台は、奥へ間隔を空けて並べる。そろってから、手前の車から順に走り出す
       twins.forEach((t, i) => {
-        t.visible = t8 > .01;
-        const d = i + 1, late = clamp(go - .06 * d), rn = late * late * 16;
-        const sx = (sp ? 0 : fx - .1) - d * 1.1, sz = .6 - d * 2.9, slide = (1 - ease(clamp(t8 * 1.5 - i * .35))) * -15;
-        t.rotation.y = th; const m = slide + rn;
-        t.position.set(sx + Math.cos(th) * m, 0, sz - Math.sin(th) * m);
-        for (const w of t.userData.w) { w.rotation.set(0, 0, -m / .37); }
+        const d = i + 1, late = clamp((k - 8.3 - .07 * d) / .7), m = (1 - ease(clamp(t8 * 1.4 - i * .3))) * -16 + late * late * 17;
+        t.visible = t8 > .01; t.rotation.y = th;
+        t.position.set(d * 1.15 + Math.cos(th) * m, 0, -d * 4.9 - Math.sin(th) * m);
+        for (const w of t.userData.w) w.rotation.set(0, 0, -m / .37);
       });
-      // カメラ
-      const need = sp ? mix(mix(7.6, 11, t1), mix(6.4, 9, t8), t2) : mix(mix(13.6, 11, t2), 13.6, t8);
-      const dist = Math.max(need / (2 * Math.tan(cam.fov * Math.PI / 360) * aspect), sp ? 0 : mix(15.6, mix(12.6, 15.5, t8), t2));
-      look.set(sp ? mix(0, -.5, t8) : .9, mix(sp ? 2.7 : 3.05, sp ? .95 : mix(1.15, .9, t8), t2), 0);
-      cam.position.set(look.x, look.y + mix(.2, 2.7, t2) * dist / 16, look.z + dist);
-      cam.lookAt(look);
       renderer.render(scene3, cam);
       return false;
     }
