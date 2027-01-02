@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { API, EXIT, applyDetail, backMonths, monthsFrom, recentMonths, buildPast, applyValues, buildDetail, closeMonth, closingMonth, closingWork, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
+import { guardEnv, API, EXIT, applyDetail, backMonths, monthsFrom, recentMonths, buildPast, applyValues, buildDetail, closeMonth, closingMonth, closingWork, buildValues, checkConfig, createStore, createStoreWithToken, main, workedOf, matchPeople, mergePeople, periodOf, rate2, run, shapeOf, toInt, toSundayWeeks, traineesOf, weekStart } from './sync-mv-nippo.mjs';
 import '../js/week-keys.js'; // 画面と同じ週の決め方（globalThis.MV に入る）
 import { buildCookie, liveCookie, parseCookie, publicKey, seal, unseal } from './mv-session.mjs';
 
@@ -668,6 +668,54 @@ test('ログインの更新：断られたらログイン切れで止め、印�
   a.status = 0; a.down = 1; db.session.fail = 1;
   assert.equal((await go({ env: { MV_NIPPO_COOKIE: cookie }, store: db, fetchImpl: a.f })).code, EXIT.ok); assert.ok(db.session.enc);
   await assert.rejects(publicKey('other-ref', a.f, async () => {}), kind('config'));
+});
+/** 残り時間があるのに断られる状態：サーバーの側で、今のアクセストークンだけを無効にする */
+async function cutOff(at = 1) {
+  const seed = sess('seed', -10), a = mockAuth(seed), db = mockStore(), cookie = cookieOf(seed), e = { MV_NIPPO_COOKIE: cookie, MV_NIPPO_QUIET_LOGS: '1' }; db.session = mockSession();
+  await go({ env: e, store: db, fetchImpl: a.f }); assert.equal(a.posts, 1);
+  const was = a.cur.access_token, calls = [], st = { off: true };
+  const f = async (url, init) => {
+    const u = new URL(url); if (u.origin === API && u.pathname.startsWith('/api/')) { calls.push(u.pathname + u.search); if (st.off && calls.length >= at && parseCookie(init.headers.cookie).session.access_token === was) return reply({}, 401); }
+    return a.f(url, init);
+  };
+  db.session.log.length = 0; db.writes = 0; return { a, db, e, f, calls, st, cookie };
+}
+test('401：残り時間があっても1度だけ更新し、保存してから同じ取得をやり直す。途中で断られた場合も全員分がそろう', async () => {
+  for (const at of [1, 3]) {
+    const x = await cutOff(at), r = await go({ env: x.e, store: x.db, fetchImpl: x.f });
+    assert.equal(r.code, EXIT.ok); assert.equal(x.a.posts, 2); assert.deepEqual(x.db.session.log, ['lock', 'save']); assert.equal(r.results.length, 2); assert.equal(r.failed, 0);
+    assert.equal(x.calls[at - 1], x.calls[at]); assert.equal(unseal(x.cookie, x.db.session.enc).session.access_token, x.a.cur.access_token);
+    assert.ok(r.lines.some((l) => l.includes(`401、${at}回目の取得`))); assert.ok(!r.lines.join().includes('refresh-') && !r.lines.join().includes(x.a.cur.access_token));
+    await go({ env: x.e, store: x.db, fetchImpl: x.f }); assert.equal(x.a.posts, 2); // 次の回は、保存した新しいログインをそのまま使う
+  }
+});
+test('401：更新も断られたときだけ、MV_NIPPO_COOKIE の入れ替えを求めて止める。何も書き込まない', async () => {
+  for (const at of [1, 3]) {
+    const x = await cutOff(at), enc = x.db.session.enc; x.a.status = 400;
+    await assert.rejects(go({ env: x.e, store: x.db, fetchImpl: x.f }), (e) => e.kind === 'auth' && e.message.includes('MV_NIPPO_COOKIE を入れ替えてください'));
+    assert.equal(x.db.writes, 0); assert.equal(x.db.session.lock, 0); assert.equal(x.db.session.enc, enc);
+  }
+  // 更新先に一時的につながらないだけなら、入れ替えは求めず、人ごとの失敗にもしない
+  const y = await cutOff(3); y.a.down = 9; await assert.rejects(go({ env: y.e, store: y.db, fetchImpl: y.f }), (e) => e.kind === 'network' && !e.message.includes('MV_NIPPO_COOKIE')); assert.equal(y.db.writes, 0);
+});
+test('401：更新しても断られ続けるときは、やり直しは1度だけで、入れ替えではなく権限の確認を求める', async () => {
+  const x = await cutOff(), f = async (url, init) => (new URL(url).pathname.startsWith('/api/') ? (x.calls.push(1), reply({}, 401)) : x.f(url, init));
+  await assert.rejects(go({ env: x.e, store: x.db, fetchImpl: f }), (e) => e.kind === 'auth' && e.message.includes('ログインは更新できました') && !e.message.includes('MV_NIPPO_COOKIE'));
+  assert.equal(x.calls.length, 2); assert.equal(x.a.posts, 2); assert.equal(x.db.writes, 0);
+});
+test('401：ほかの実行がもう新しくしていれば、更新せずにそれを使う', async () => {
+  const x = await cutOff(), bad = buildCookie(parseCookie(x.cookie), x.a.cur), o = { cookie: x.cookie, store: x.db.session, fetchImpl: x.a.f, wait: async () => {}, now: NOW };
+  const one = await liveCookie({ ...o, bad }), two = await liveCookie({ ...o, bad }); assert.equal(x.a.posts, 2); assert.equal(one, two); assert.notEqual(one, bad);
+});
+test('試し実行：main 以外と手元は必ず DRY_RUN になり、本番のログインを更新も保存もしない', async () => {
+  const on = (o) => { const e = guardEnv(o); return [e.TRIAL, e.DRY_RUN || '0']; }, gh = { GITHUB_ACTIONS: 'true' };
+  assert.deepEqual([on({ ...gh, GITHUB_REF: 'refs/heads/main', DRY_RUN: '0' }), on({ ...gh, GITHUB_REF: 'refs/heads/main', DRY_RUN: '1' }), on({ MV_NIPPO_PRODUCTION: '1' })], [['', '0'], ['', '1'], ['', '0']]);
+  for (const o of [{ ...gh, GITHUB_REF: 'refs/heads/topic', DRY_RUN: '0' }, { ...gh, GITHUB_REF: 'refs/heads/topic', MV_NIPPO_PRODUCTION: '1' }, { ...gh, GITHUB_REF: 'refs/tags/main' }, {}, { DRY_RUN: '0' }]) assert.deepEqual(on(o), ['1', '1']);
+  const x = await cutOff(), e = guardEnv({ ...x.e }), enc = x.db.session.enc, same = () => { assert.equal(x.a.posts, 1); assert.equal(x.db.session.enc, enc); assert.deepEqual(x.db.session.log, []); assert.equal(x.db.writes, 0); };
+  x.st.off = false; assert.equal((await go({ env: e, store: x.db, fetchImpl: x.f })).results.length, 2); same(); // 残りがあれば、借りて読める
+  x.st.off = true; await assert.rejects(go({ env: e, store: x.db, fetchImpl: x.f }), (q) => q.kind === 'config' && !q.message.includes('MV_NIPPO_COOKIE')); same(); // 断られても更新しない
+  const n = x.calls.length; await assert.rejects(go({ env: e, store: x.db, fetchImpl: x.f, now: new Date(NOW.getTime() + 56 * 60000) }), kind('config')); same(); assert.equal(x.calls.length, n); // 期限が近ければ、接続もしない
+  await assert.rejects(go({ env: e, fetchImpl: x.f }), kind('config')); assert.equal(x.calls.length, n); // 共有データを読めない手元でも、古い Cookie を送らない
 });
 test('ログインの保存先：画面から読めない専用の文書に、読んだ版のままのときだけ書く', async () => {
   let doc = null, body, status = 'FAILED_PRECONDITION', bad = false;

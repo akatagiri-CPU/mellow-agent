@@ -14,7 +14,7 @@ MV日報の全体実績を、週次面談の「月間・週次の実績」と、
    ```bash
    DRY_RUN=1 node sync-mv-nippo.mjs
    ```
-5. 数字が合ったら、`DRY_RUN` を外して1回動かし、週次面談の画面を確かめる
+5. 数字が合ったら、`DRY_RUN` を外し、`MV_NIPPO_PRODUCTION=1` を付けて1回動かし（手元の場合）、週次面談の画面を確かめる
 6. 下の「3. 毎朝動かす」を確かめる
 
 `fields` の必須項目が空のとき、または応答に無い項目名のときは、何も書き込まずに止まります。
@@ -35,6 +35,7 @@ MV日報の全体実績を、週次面談の「月間・週次の実績」と、
 | `BACKFILL_FROM` | 任意 | 過去データ取得の開始日。`2026-10-01` 以降の月の1日を入れる。登録中の全員について、空いている週と項目だけを埋める。入れると `BACKFILL_MONTHS` より優先する |
 | `TARGET_DATE` | 任意 | 動かした日を `YYYY-MM-DD` で指定してやり直す。月の途中の合計は入れない。直近3か月より前は指定できない |
 | `MV_NIPPO_NAME_MAP` | 任意 | 対応表の置き場所。無ければ `scripts/name-map.json` |
+| `MV_NIPPO_PRODUCTION` | 手元で毎朝動かす場合だけ | `1` で本番として動く。無ければ、手元の実行は必ず `DRY_RUN` になる（4節） |
 | `MV_NIPPO_STATE_FILE` | 任意 | ログイン切れを通知済みかどうかの印の置き場所。無ければ `~/.mv-nippo-sync/auth-notice.json` |
 
 認証情報と鍵は、コード・`name-map.json`・Gitに書かないでください。サービスアカウントの鍵は Firestore のルールを通らずに読み書きできるため、専用のものを作り、権限は「Cloud Datastore ユーザー」だけにします。
@@ -55,13 +56,13 @@ MV日報の全体実績を、週次面談の「月間・週次の実績」と、
 
 日本時間のMacやサーバーの場合：
 ```cron
-0 7 * * * . "$HOME/.mv-nippo.env" && cd /path/to/merveille-weekly-mtg/scripts && /path/to/node sync-mv-nippo.mjs >> "$HOME/mv-nippo-sync.log" 2>&1
+0 7 * * * . "$HOME/.mv-nippo.env" && cd /path/to/merveille-weekly-mtg/scripts && MV_NIPPO_PRODUCTION=1 /path/to/node sync-mv-nippo.mjs >> "$HOME/mv-nippo-sync.log" 2>&1
 ```
 UTCのサーバーの場合は、先頭を `0 22 * * *` にします（前日の22:00が日本時間の07:00です）。
 
 cron は、終了コードが0以外でも自動では知らせません。知らせを受けるには、終了コードを見て通知する仕組みを足してください。Macで画面に出す例：
 ```cron
-0 7 * * * . "$HOME/.mv-nippo.env" && cd /path/to/merveille-weekly-mtg/scripts && /path/to/node sync-mv-nippo.mjs >> "$HOME/mv-nippo-sync.log" 2>&1 || osascript -e 'display notification "ログを確認してください" with title "MV日報の自動集計が止まりました"'
+0 7 * * * . "$HOME/.mv-nippo.env" && cd /path/to/merveille-weekly-mtg/scripts && MV_NIPPO_PRODUCTION=1 /path/to/node sync-mv-nippo.mjs >> "$HOME/mv-nippo-sync.log" 2>&1 || osascript -e 'display notification "ログを確認してください" with title "MV日報の自動集計が止まりました"'
 ```
 
 ## 4. ログインの自動更新と、切れたとき
@@ -70,21 +71,23 @@ MV日報のログインは Supabase の方式で、Google かメールのリン�
 - 新しいログインは、Firestore の `syncPrivate/mvNippoSession` に暗号化して置きます。`firestore.rules` に無い場所なので、画面からはだれも読み書きできません。暗号の鍵は `MV_NIPPO_COOKIE` から作るため、追加の秘密情報は要りません
 - 2つの自動実行が同時に更新しないよう、更新中の印を付けます。更新と保存が済んでから集計します
 - `DRY_RUN` では、契約件数の照合もログに出します（日別、見出し、週グラフ、月間累計、MV日報の最新値。氏名は出さず番号と件数だけ）。`backfill_months` で選んだ月が対象です
-- `DRY_RUN` でも、ログインの更新と保存だけは行います（更新すると前のトークンが使えなくなるため）
-- 共有データを読めない環境（鍵なしの `DRY_RUN` など）では、Cookie をそのまま使います
+- main の `DRY_RUN` では、ログインの更新と保存だけは行います（更新すると前のトークンが使えなくなるため）
+- データの取得が401などで断られたときは、残り時間に関係なく、1回の実行で1度だけログインを更新して保存し、同じ取得からやり直します。更新そのものが断られたときだけ、`MV_NIPPO_COOKIE` の入れ替えを求めて止まります
+- **試し実行は本番のログインに触れません。** GitHub Actions の main 以外（ブランチからの手動実行と、手元での実行）は、指定が無くても `DRY_RUN` になり、ログインの更新も保存もしません。main の集計が保存したログインを借りるだけなので、集計から50分以内に動かします。使えるログインが無いときは、MV日報に接続せずに止まります
+- 手元で毎朝動かす場合だけ、`MV_NIPPO_PRODUCTION=1` を付けると本番として動きます。GitHub Actions の集計と両方で動かさないでください
 
 Cookie の登録（最初の1回と、ログインが切れたとき）：
 1. ブラウザのシークレットウィンドウで MV日報を開き、ログインする
 2. 開発者ツールの「ネットワーク」で `mv-nippo-app.vercel.app` への通信を1つ選び、リクエストヘッダーの `Cookie` の値をすべて写す
 3. GitHub の Settings、Secrets and variables、Actions で `MV_NIPPO_COOKIE` を更新する
 4. ログアウトせずに、シークレットウィンドウを閉じる。同じログインをブラウザでも使い続けると、更新がぶつかって切れます
-5. 「MV日報 自動集計」を `dry_run` 付きで動かし、ログに「MV日報のログインを更新しました」と出ることを確かめる
+5. 「MV日報 自動集計」を main で `dry_run` 付きで動かし、ログに「MV日報のログインを更新しました」と出ることを確かめる
 
 MV日報でログアウトすると、ほかの端末のログインも切れる作りの場合、自動集計のログインも切れます。そのときは、上の手順で登録し直してください。
 
 ログイン切れの扱い：
 
-401・403・ログイン画面への転送を、ログイン切れとして扱います。その場で止まり、何も書き込みません。
+401・403・ログイン画面への転送を、ログイン切れとして扱います。1度だけログインを更新してやり直し、それでもだめなら何も書き込まずに止まります。
 
 - 最初の1回だけ、終了コード2で知らせます。同じ認証情報のままなら、翌日からは「通知済み」と記録して終了コード0で終わります
 - 認証情報を入れ替えると、次の朝から元どおり動きます。入れ替えた後も切れていれば、改めて1回知らせます
