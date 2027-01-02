@@ -128,7 +128,25 @@
  ]
 }
 </script>
+<script>{const d=document.documentElement;if(/[?&]no3d\b/.test(location.search)||navigator.connection?.saveData)d.classList.add('no3d')}</script>
 <style>
+.fig{display:none}.no3d .fig{display:block}.no3d #stage{display:none}
+.fig .on,.fig .now,.fig .yet,.fig .tyre{stroke:var(--ink);stroke-width:2.5;stroke-linejoin:round}
+.fig .on{fill:#FFF6DC}.fig .now,.fig .tyre{fill:var(--ink)}.fig .yet{fill:none;stroke-width:1.2;opacity:.35}
+.no3d .hero{position:relative;overflow:hidden}
+.sprue{position:absolute;left:46%;top:13%;width:max(66vw,112vh);transform:rotate(-7deg);z-index:-1}
+.no3d .steps>*{width:auto}
+.no3d .think{padding:16vh 0}.no3d .think h2{font-size:clamp(38px,6vw,104px)}.no3d .gap{display:none}
+.no3d .biz{padding:9vh 0}.no3d .biz ol{margin-top:5vh}
+.no3d ol li{grid-template-columns:clamp(70px,13vw,210px) 1fr minmax(0,44vw);min-height:0;padding:34px 0;border-top:3px solid var(--ink)}
+.no3d .tail{display:none}.no3d .done{padding:12vh 0 14vh}
+.cars{margin-top:9vh;width:100%}
+@media(max-width:899px){
+  .no3d .hero{padding-bottom:0}.sprue{position:static;width:150%;margin:34px 0 0 -2%}
+  .no3d .think{padding:11vh 0}
+  .no3d ol li{grid-template-columns:82px 1fr;padding:26px 0 34px}.no3d ol b{font-size:84px}
+  .no3d li .fig{grid-column:1/-1;margin-top:22px}
+}
 :root{--y:#F7C50C;--ink:#16130A;--pad:clamp(20px,4.4vw,72px);color-scheme:light}
 *{box-sizing:border-box;margin:0;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:80px}
@@ -209,6 +227,14 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
 </head>
 <body>
 <a class="skip" href="#think">本文へ移動</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="p1"><path d="M45 158H435V174H45Z"/></g>
+<g id="p2"><path d="M232 142h56q8 0 8 8v8h-64zM226 70q0-8 8-8h6q7 0 8 8l6 66q0 8-8 8h-12q-8 0-8-8zM228 44q0-5 5-5h9q5 0 5 5v12h-19z"/><path d="M334 108l22 34h34v-34zM326 88l8-3 14 40-8 3z"/></g>
+<g id="p3"><path d="M437 102h14q5 0 5 5v44q0 5-5 5h-14zM434 158h26q5 0 5 5v10q0 5-5 5h-26z"/><path d="M447 113a11 13 0 0 1 0 26z" fill="#F7C50C" stroke="none"/></g>
+<g id="p4"><path d="M380 122h42v36h-42zM384 108h8v12h-8zM397 108h8v12h-8zM410 108h8v12h-8z"/></g>
+<g id="p5"><path fill-rule="evenodd" d="M73 173a37 37 0 1 0 74 0a37 37 0 1 0-74 0zM92 173a18 18 0 1 1 36 0a18 18 0 1 1-36 0zM333 173a37 37 0 1 0 74 0a37 37 0 1 0-74 0zM352 173a18 18 0 1 1 36 0a18 18 0 1 1-36 0z"/></g>
+<g id="p6"><path fill-rule="evenodd" d="M32 170H64A46 46 0 0 1 156 170H324A46 46 0 0 1 416 170H448L450 116Q448 104 436 101L382 88L324 28Q314 18 300 18H48Q36 18 35 30ZM252 86H352L308 38H252ZM149 38H235V86H149ZM47 38H133V86H47Z"/></g>
+</defs></svg>
 <header>
   <a class="logo" href="#">MELLOW</a>
   <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html">コラム</a><a class="ask" href="#contact">相談する</a></nav>
@@ -218,10 +244,12 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
   <div class="hero" data-k="0">
     <h1><span class="n">営業の“型”を</span><br><span class="n">つくり、</span><br><span class="n">「売れない」を</span><br><span class="n">なくす。</span></h1>
     <p>The Sales Model<br>営業コンサル×COO代行</p>
+    <svg class="fig sprue" viewBox="-530 -395 1060 730" fill="#FFF6DC" aria-hidden="true"><path d="M-515 320L515 320M-515 -320L515 -320M-515 320L-515 -320M515 320L515 -320M-515 -108L515 -108M-515 96L515 96M0 -108L0 -320M-84 96L-84 -108M262 96L262 -108M-310 320L-310 96M-115 320L-115 96M70 320L70 96M272 320L272 96" stroke="#FFF6DC" stroke-width="15" stroke-linecap="round"/><path d="M-370 -280L-370 -320M-220 -280L-220 -320M-250 -108L-250 -136M130 -280L130 -320M280 -280L280 -320M250 -108L250 -136M-420 -60L-420 -108M-420 43L-420 96M-180 -60L-180 -108M-180 43L-180 96M0 -90L0 -108M0 70L0 96M150 -90L150 -108M150 70L150 96M385 -80L385 -108M385 60L385 96M-455 96L-455 320M-365 96L-365 320M-255 96L-255 320M-175 96L-175 320M-25 96L-25 320M170 96L170 320M385 96L385 320" stroke="#FFF6DC" stroke-width="8"/><use href="#p6" x="-491" y="-303"/><use href="#p6" x="9" y="-303"/><rect x="-495.0" y="-63.0" width="390" height="106" rx="8"/><rect x="-456.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-356.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-256.0" y="-41.0" width="72" height="62" rx="8" fill="#F7C50C"/><rect x="-61.0" y="-93.0" width="272" height="166" rx="12"/><rect x="303.0" y="-85.0" width="164" height="150" rx="8"/><rect x="325.0" y="-71.0" width="120" height="50" rx="8" fill="#F7C50C"/><circle cx="-455" cy="160" r="37" fill="#16130A"/><circle cx="-455" cy="160" r="19"/><circle cx="-455" cy="255" r="37" fill="#16130A"/><circle cx="-455" cy="255" r="19"/><circle cx="-365" cy="160" r="37" fill="#16130A"/><circle cx="-365" cy="160" r="19"/><circle cx="-365" cy="255" r="37" fill="#16130A"/><circle cx="-365" cy="255" r="19"/><rect x="-278.0" y="155.0" width="46" height="70" rx="10"/><rect x="-282.0" y="223.0" width="54" height="30" rx="8"/><rect x="-268.0" y="134.0" width="26" height="18" rx="6"/><rect x="-198.0" y="155.0" width="46" height="70" rx="10"/><rect x="-202.0" y="223.0" width="54" height="30" rx="8"/><rect x="-188.0" y="134.0" width="26" height="18" rx="6"/><rect x="-56.0" y="135.0" width="62" height="40" rx="5"/><rect x="-50.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-36.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-22.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-8.5" y="122.0" width="9" height="14" rx="2" fill="#16130A"/><rect x="-100.0" y="241.0" width="150" height="28" rx="8"/><circle cx="11" cy="243" r="19" fill="none" stroke="#16130A" stroke-width="6"/><rect x="88.0" y="110.0" width="164" height="90" rx="8"/><rect x="101.0" y="124.0" width="138" height="62" rx="8" fill="#F7C50C"/><rect x="89.0" y="229.0" width="162" height="62" rx="8"/><rect x="304.0" y="124.0" width="162" height="62" rx="10"/><circle cx="327" cy="145" r="15" fill="#16130A"/><circle cx="443" cy="145" r="15" fill="#16130A"/><rect x="298.0" y="240.0" width="174" height="20" rx="8"/><path d="M355 138h60M355 147h60M355 156h60" stroke="#16130A" stroke-width="3"/><g transform="translate(-490 -388)"><rect width="330" height="56" rx="9"/><text x="165" y="39" text-anchor="middle" font-size="31" font-weight="900" fill="#16130A">THE SALES MODEL</text></g></svg>
   </div>
   <div id="stage">
     <picture><source media="(max-width:899px)" srcset="hero-sp.webp"><img src="hero.webp" alt="" width="1440" height="900" fetchpriority="high"></picture>
   </div>
+  <script>if(document.documentElement.classList.contains('no3d'))document.querySelector('#stage picture').remove()</script>
   <div class="steps">
     <section class="think" id="think" data-k="1">
       <h2><span class="n">優秀な営業マンより、</span><br><span class="n">売れる仕組み。</span></h2>
@@ -230,15 +258,15 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
     </section>
     <section id="service">
       <h2 data-k="1.3">事業は、2つ。</h2>
-      <div style="height:22vh"></div>
+      <div class="gap" style="height:22vh"></div>
       <div class="biz">
         <p class="sub">コンサルティング</p>
         <h3><span class="n">営業組織の</span><span class="n">仕組み化支援</span></h3>
         <p class="lead">属人化した営業から脱却し、組織として再現性のある営業の仕組みを作ります。</p>
         <ol>
-          <li data-k="2"><b>1</b><h4>営業プロセスの標準化<span>部品1　車台</span></h4></li>
-          <li data-k="3"><b>2</b><h4>営業マニュアル整備<span>部品2　運転席</span></h4></li>
-          <li data-k="4"><b>3</b><h4>KPI設計と運用支援<span>部品3　前照灯</span></h4></li>
+          <li data-k="2"><b>1</b><h4>営業プロセスの標準化<span>部品1　車台</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="now"/><use href="#p2" class="yet"/><use href="#p4" class="yet"/><use href="#p3" class="yet"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="3"><b>2</b><h4>営業マニュアル整備<span>部品2　運転席</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="now"/><use href="#p4" class="yet"/><use href="#p3" class="yet"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="4"><b>3</b><h4>KPI設計と運用支援<span>部品3　前照灯</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="yet"/><use href="#p3" class="now"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
         </ol>
       </div>
       <div class="biz">
@@ -246,9 +274,9 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
         <h3>COO代行</h3>
         <p class="lead">営業戦略の立案から実行、チーム育成まで、一貫して支えます。</p>
         <ol start="4">
-          <li data-k="5"><b>4</b><h4>営業戦略策定と実行<span>部品4　エンジン</span></h4></li>
-          <li data-k="6"><b>5</b><h4>メンバー育成と組織開発<span>部品5　車輪</span></h4></li>
-          <li data-k="7"><b>6</b><h4>経営判断の意思決定支援<span>部品6　車体</span></h4></li>
+          <li data-k="5"><b>4</b><h4>営業戦略策定と実行<span>部品4　エンジン</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="now"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="yet"/></svg></li>
+          <li data-k="6"><b>5</b><h4>メンバー育成と組織開発<span>部品5　車輪</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="yet"/><use href="#p5" class="now"/></svg></li>
+          <li data-k="7"><b>6</b><h4>経営判断の意思決定支援<span>部品6　車体</span></h4><svg class="fig" viewBox="20 8 456 210" aria-hidden="true"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="now"/><use href="#p5" class="on"/></svg></li>
         </ol>
       </div>
     </section>
@@ -256,6 +284,7 @@ footer a{padding:8px 0}footer small{margin-left:auto;font-size:14px;padding:8px 
       <h2><span class="n">組織が、</span><br><span class="n">自分で走り出す。</span></h2>
       <p>会議は、感覚論から数字の話に変わります。幹部は現場で判断でき、社長は経営に集中できます。</p>
       <p>丸投げでも、一時的な改善でもありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p>
+      <svg class="fig cars" viewBox="20 8 1440 210" aria-hidden="true"><g transform="translate(0 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g><g transform="translate(492 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g><g transform="translate(984 0)"><use href="#p1" class="on"/><use href="#p2" class="on"/><use href="#p4" class="on"/><use href="#p3" class="on"/><use href="#p6" class="on"/><use href="#p5" class="tyre"/></g></svg>
     </section>
     <div class="tail" data-k="9"></div>
   </div>
@@ -299,6 +328,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * (3 - 2 * t);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
 const stage = document.getElementById('stage');
 
 // 各区画の位置をもとに、スクロール量を場面の番号（小数）へ直す
@@ -321,7 +351,7 @@ function scene() {
 }
 
 function start(make) {
-  if (navigator.connection?.saveData) return;
+  if (root.classList.contains('no3d')) return;
   const load = async () => {
     try {
       const T = await import(THREE_URL);
@@ -363,7 +393,7 @@ function start(make) {
       stage.append(canvas);
       size();
       requestAnimationFrame(() => stage.classList.add('ready'));
-    } catch (e) { console.warn('3Dを表示できないため、静止画のまま表示します。', e); }
+    } catch (e) { console.warn('3Dを表示できないため、平面版に切り替えます。', e); root.classList.add('no3d'); }
   };
   const near = new IntersectionObserver(e => {
     if (!e.at(-1).isIntersecting) return;

@@ -128,7 +128,29 @@
  ]
 }
 </script>
+<script>{const d=document.documentElement;if(/[?&]no3d\b/.test(location.search)||navigator.connection?.saveData)d.classList.add('no3d')}</script>
 <style>
+.fig{display:none}.no3d .fig{display:block}.no3d #stage{display:none}
+.fig{line-height:1;font-weight:900;user-select:none}.fig i,.fig b{font-style:normal;display:grid;place-items:center;width:1.18em;height:1.18em}
+.tray i,.cast b{background:#C4C7CA}
+.tray i{position:absolute;font-size:min(4.6vw,8vh);transform:rotate(var(--r)) scaleX(-1);box-shadow:-.14em .14em 0 #DCDCD8}
+.tray .main{font-size:min(26vw,45vh);left:5%;top:20%;--r:-13deg}
+.no3d .hero{position:relative;overflow:clip}.tray{position:absolute;left:0;top:10vh;width:56vw;height:84vh}
+.no3d .step{position:relative;height:auto;min-height:100vh}
+.step>.fig{position:absolute;left:var(--pad);top:50%;transform:translateY(-50%)}
+.one{font-size:min(38vw,66vh)}
+.rows span{display:flex;gap:.06em;margin-bottom:.06em}.rows{font-size:min(5.6vw,10.4vh)}
+.step>.cast{transform:translateY(-50%) scaleX(-1)}.cast b{box-shadow:-.09em .09em 0 #DCDCD8}
+.pr b{width:1.08em;height:1.08em}.bad{position:relative;transform:rotate(180deg)}.bad::after{content:"";position:absolute;inset:-.14em;border:.075em solid var(--red);border-radius:50%}
+.pr3{font-size:min(3.5vw,6vh)}.pr3 div+div{margin-top:.75em}
+.no3d .off{display:none}
+@media(max-width:899px){
+  .no3d .hero{height:auto;display:block}.no3d .hero .v{margin-left:auto;width:max-content}
+  .tray{position:relative;top:0;width:100%;height:106vw;margin-top:24px}.tray i{font-size:10.5vw}.tray .main{font-size:50vw;left:16%;top:21%}
+  .no3d .step{min-height:0;padding:9vh 20px}
+  .step>.fig,.step>.cast{position:static;transform:none;margin-bottom:38px}.step>.cast{transform:scaleX(-1);width:max-content;margin-left:0}
+  .one{font-size:62vw}.rows{font-size:10.6vw}.pr3{font-size:8vw}
+}
 :root{--paper:#F6F6F3;--ink:#121212;--red:#D3260F;--pad:clamp(20px,4.4vw,72px);color-scheme:light}
 *{box-sizing:border-box;margin:0;min-width:0}
 html{scroll-behavior:smooth}
@@ -229,24 +251,25 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   <div class="hero" data-k="0"><div class="v">
     <h1><span class="n">営業の〝型〟を</span><br><span class="n">つくり、</span><br><span class="n">「売れない」を</span><br><span class="n">なくす。</span></h1>
     <p>The Sales Model<br>営業コンサル×COO代行</p>
-  </div></div>
+  </div><div class="fig tray" aria-hidden="true"><i style="left:50%;top:4%;--r:20deg">ヒ</i><i style="left:68%;top:12%;--r:-30deg">提</i><i style="left:78%;top:34%;--r:38deg">案</i><i style="left:70%;top:56%;--r:-12deg">判</i><i style="left:82%;top:74%;--r:24deg">基</i><i style="left:60%;top:84%;--r:-36deg">見</i><i style="left:38%;top:88%;--r:14deg">極</i><i style="left:20%;top:80%;--r:-22deg">準</i><i style="left:2%;top:76%;--r:40deg">ア</i><i style="left:30%;top:2%;--r:-16deg">件</i><i style="left:90%;top:10%;--r:12deg">組</i><i style="left:91%;top:52%;--r:-28deg">め</i><i class="main">型</i></div></div>
   <div id="stage">
     <picture><source media="(max-width:899px)" srcset="hero-sp.webp"><img src="hero.webp" alt="" width="1440" height="900" fetchpriority="high"></picture>
   </div>
+  <script>if(document.documentElement.classList.contains('no3d'))document.querySelector('#stage picture').remove()</script>
   <div class="steps">
-    <section class="step" id="think" data-k="1"><div class="v">
+    <section class="step" id="think" data-k="1"><div class="fig one" aria-hidden="true">型</div><div class="v">
       <h2><span class="n">優秀な営業マンより、</span><br><span class="n"><mark>売れる仕組み</mark>が</span><br><span class="n">経営資産になる。</span></h2>
       <div><p>属人化した営業から脱却し、組織として再現できる営業へ。</p></div>
     </div></section>
-    <section class="step" data-k="2"><div class="v">
+    <section class="step" data-k="2"><div class="fig rows cast" aria-hidden="true"><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div class="v">
       <h2><span class="n">感覚を、</span><br><span class="n">言葉にする。</span></h2>
       <div><p>ヒアリング、提案の組み立て、判断基準、案件の見極め。</p><p>個人の感覚に任せず、言葉にします。</p></div>
     </div></section>
-    <section class="step" data-k="3"><div class="v">
+    <section class="step" data-k="3"><div class="fig rows pr" aria-hidden="true"><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b class="bad">準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div class="v">
       <h2><span class="n">言葉を、</span><br><span class="n">共有する。</span></h2>
       <div><p>言葉になった営業は、組織の全員が見られます。会議は、感覚論から数字の話に変わります。</p></div>
     </div></section>
-    <section class="step" data-k="4"><div class="v">
+    <section class="step" data-k="4"><div class="fig rows pr pr3" aria-hidden="true"><div><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b class="bad">準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div><div><span><b>ヒ</b><b>ア</b><b>リ</b><b>ン</b><b>グ</b></span><span><b>提</b><b>案</b><b>の</b><b>組</b><b>み</b><b>立</b><b>て</b></span><span><b>判</b><b>断</b><b>基</b><b>準</b></span><span><b>案</b><b>件</b><b>の</b><b>見</b><b>極</b><b>め</b></span></div></div><div class="v">
       <h2><span class="n">直しながら、</span><br><span class="n">何度でも。</span></h2>
       <div><p>言葉になっていれば、改善できます。</p><p>丸投げでも一時的な改善でもなく、人の成長と組織の自走を前提に、中長期で伴走します。</p></div>
     </div></section>
@@ -307,6 +330,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * (3 - 2 * t);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
 const stage = document.getElementById('stage');
 
 // 各区画の位置をもとに、スクロール量を場面の番号（小数）へ直す
@@ -329,7 +353,7 @@ function scene() {
 }
 
 function start(make) {
-  if (navigator.connection?.saveData) return;
+  if (root.classList.contains('no3d')) return;
   const load = async () => {
     try {
       const T = await import(THREE_URL);
@@ -371,7 +395,7 @@ function start(make) {
       stage.append(canvas);
       size();
       requestAnimationFrame(() => stage.classList.add('ready'));
-    } catch (e) { console.warn('3Dを表示できないため、静止画のまま表示します。', e); }
+    } catch (e) { console.warn('3Dを表示できないため、平面版に切り替えます。', e); root.classList.add('no3d'); }
   };
   const near = new IntersectionObserver(e => {
     if (!e.at(-1).isIntersecting) return;

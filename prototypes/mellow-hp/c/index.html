@@ -128,7 +128,21 @@
  ]
 }
 </script>
+<script>{const d=document.documentElement;if(/[?&]no3d\b/.test(location.search)||navigator.connection?.saveData)d.classList.add('no3d')}</script>
 <style>
+.fig{display:none}.no3d .fig{display:block}.no3d #stage{display:none}
+.no3d .hero{position:relative}
+.top{position:absolute;right:0;bottom:0;height:92vh;width:54vw;z-index:-1}
+.no3d .step{position:relative;height:auto;min-height:74vh}.no3d #think>.step:first-child h2{font-size:clamp(34px,5vw,88px)}.no3d #think>.step:first-child>div{width:auto}
+.step>.fig{position:absolute;right:0;top:50%;transform:translateY(-50%);width:46vw;max-height:62vh}.step.r>.fig{right:auto;left:0}
+.no3d .all{min-height:120vh}.no3d .all>div{position:static;align-self:center}.step>.whole{height:106vh;max-height:none;right:2vw}
+.whole circle{offset-path:path("M-230 -55L135 20Q95 50 100 75Q180 130 190 255L120 278Q85 250 62 305Q25 285 -12 351Q-49 331 -86 397Q-123 377 -160 443Q-197 423 -234 489Q-285 500 -285 592L195 694Q235 710 235 772L45 820Q0 835 0 893L-335 973L-355 995V-95Q-300 -110 -230 -55");offset-rotate:0deg;animation:go 22s linear infinite}
+@keyframes go{from{offset-distance:0%}to{offset-distance:100%}}
+@media(prefers-reduced-motion:reduce){.whole circle{animation:none}}
+@media(max-width:899px){
+  .no3d .hero{height:auto;padding-bottom:0;display:block}.top{position:static;width:100%;height:auto;margin-top:30px}
+  .no3d .step{display:block;min-height:0;padding:8vh 0}.step>.fig{position:static;transform:none;width:100%;max-height:none;margin-bottom:30px}.step>.whole{height:auto}
+}
 :root{--g:#0E4638;--g2:#0A3329;--iv:#F3EEDF;--co:#FF7F5C;--pad:clamp(20px,5vw,84px);color-scheme:dark}
 *{box-sizing:border-box;margin:0;min-width:0}
 html{scroll-behavior:smooth}
@@ -209,6 +223,7 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
 </head>
 <body>
 <a class="skip" href="#think">本文へ移動</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="m1"><path d="M-252 -28L140 53" stroke="#F3EEDF" stroke-width="22"/></g><g id="m2"><path d="M58 86H322Q304 150 222 158V184H158V158Q76 150 58 86Z" fill="#F3EEDF"/></g><g id="m3"><path d="M212 280L112 312" stroke="#F3EEDF" stroke-width="22"/><rect x="27" y="325" width="70" height="110" fill="#F3EEDF"/><rect x="-47" y="371" width="70" height="94" fill="#2F8068"/><rect x="-121" y="417" width="70" height="78" fill="#F3EEDF"/><rect x="-195" y="463" width="70" height="62" fill="#2F8068"/><rect x="-269" y="509" width="70" height="46" fill="#F3EEDF"/></g><g id="m4"><path d="M-310 622L201 728" stroke="#F3EEDF" stroke-width="22"/><path d="M-210 649V605a40 40 0 0 1 80 0V649" fill="none" stroke="#2F8068" stroke-width="18"/><path d="M-85 675V631a40 40 0 0 1 80 0V675" fill="none" stroke="#F3EEDF" stroke-width="18"/><path d="M40 701V657a40 40 0 0 1 80 0V701" fill="none" stroke="#2F8068" stroke-width="18"/></g><g id="m5"><path d="M260 801L43 852" stroke="#F3EEDF" stroke-width="22"/><path d="M-55 847L-200 825" stroke="#2F8068" stroke-width="22"/><path d="M-44 826L34 770" stroke="#FF7F5C" stroke-width="12"/><path d="M45 916L-325 1004" stroke="#F3EEDF" stroke-width="22"/></g></defs></svg>
 <header>
   <a class="logo" href="#">MELLOW</a>
   <nav aria-label="メニュー"><a href="#think">考え方</a><a href="#service">事業</a><a href="#faq">よくある質問</a><a href="../column/index.html">コラム</a><a class="ask" href="#contact">相談する</a></nav>
@@ -218,21 +233,23 @@ address{font-style:normal}footer small{font-size:14px;align-self:end}
   <div class="hero" data-k="0">
     <h1><span class="n">営業の“型”をつくり、</span><br><span class="n">「売れない」をなくす。</span></h1>
     <p>The Sales Model<br>営業コンサル×COO代行</p>
+    <svg class="fig top" viewBox="-262 -100 640 660" aria-hidden="true"><use href="#m1"/><use href="#m2"/><use href="#m3"/><circle cx="-150" cy="-39" r="21" fill="#FF7F5C"/></svg>
   </div>
   <div id="stage">
     <picture><source media="(max-width:899px)" srcset="hero-sp.webp"><img src="hero.webp" alt="" width="1440" height="900" fetchpriority="high"></picture>
   </div>
+  <script>if(document.documentElement.classList.contains('no3d'))document.querySelector('#stage picture').remove()</script>
   <div class="steps">
     <section id="think" aria-labelledby="th">
       <div class="step" data-k="1"><div>
         <h2 id="th"><span class="n">優秀な営業マンより、</span><br><span class="n">売れる仕組みが</span><br><span class="n">経営資産になる。</span></h2>
         <p>個人の感覚に任せてきたことを、言葉にして共有し、改善できる状態を作ります。</p>
       </div></div>
-      <div class="step r" data-k="2"><div><h3>ヒアリング</h3></div></div>
-      <div class="step" data-k="3"><div><h3><span class="n">提案の</span><span class="n">組み立て</span></h3></div></div>
-      <div class="step r" data-k="4"><div><h3>判断基準</h3></div></div>
-      <div class="step" data-k="5"><div><h3><span class="n">案件の</span><span class="n">見極め</span></h3></div></div>
-      <div class="step all"><i data-k="6"></i><div>
+      <div class="step r" data-k="2"><svg class="fig " viewBox="40 30 300 170" aria-hidden="true"><circle cx="112" cy="66" r="21" fill="#FF7F5C"/><use href="#m2"/></svg><div><h3>ヒアリング</h3></div></div>
+      <div class="step" data-k="3"><svg class="fig " viewBox="-290 230 520 400" aria-hidden="true"><use href="#m3"/><circle cx="-86" cy="395" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">提案の</span><span class="n">組み立て</span></h3></div></div>
+      <div class="step r" data-k="4"><svg class="fig " viewBox="-330 530 560 230" aria-hidden="true"><use href="#m4"/><circle cx="-45" cy="645" r="21" fill="#FF7F5C"/></svg><div><h3>判断基準</h3></div></div>
+      <div class="step" data-k="5"><svg class="fig " viewBox="-345 740 620 290" aria-hidden="true"><use href="#m5"/><circle cx="70" cy="814" r="21" fill="#FF7F5C"/></svg><div><h3><span class="n">案件の</span><span class="n">見極め</span></h3></div></div>
+      <div class="step all"><i data-k="6"></i><svg class="fig whole" viewBox="-420 -130 780 1170" aria-hidden="true"><rect x="-387" y="-95" width="64" height="1100" rx="32" fill="#F3EEDF" opacity=".16"/><rect x="-400" y="1000" width="90" height="26" fill="#F3EEDF"/><circle r="21" fill="#FF7F5C" style="animation-delay:0s;offset-distance:0.0%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-2s;offset-distance:9.1%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-4s;offset-distance:18.2%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-6s;offset-distance:27.3%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-8s;offset-distance:36.4%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-10s;offset-distance:45.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-12s;offset-distance:54.5%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-14s;offset-distance:63.6%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-16s;offset-distance:72.7%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-18s;offset-distance:81.8%"/><circle r="21" fill="#FF7F5C" style="animation-delay:-20s;offset-distance:90.9%"/><use href="#m1"/><use href="#m2"/><use href="#m3"/><use href="#m4"/><use href="#m5"/></svg><div>
         <h2><span class="n">組織が、</span><br><span class="n">自分で回り出す。</span></h2>
         <p>会議は感覚論から数字の話に変わります。幹部は現場で判断でき、社長は経営に集中できます。</p>
         <p>丸投げでも、一時的な改善でもありません。人の成長と組織の自走を前提に、中長期で効く仕組みを伴走して作ります。</p>
@@ -293,6 +310,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * (3 - 2 * t);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
 const stage = document.getElementById('stage');
 
 // 各区画の位置をもとに、スクロール量を場面の番号（小数）へ直す
@@ -315,7 +333,7 @@ function scene() {
 }
 
 function start(make) {
-  if (navigator.connection?.saveData) return;
+  if (root.classList.contains('no3d')) return;
   const load = async () => {
     try {
       const T = await import(THREE_URL);
@@ -357,7 +375,7 @@ function start(make) {
       stage.append(canvas);
       size();
       requestAnimationFrame(() => stage.classList.add('ready'));
-    } catch (e) { console.warn('3Dを表示できないため、静止画のまま表示します。', e); }
+    } catch (e) { console.warn('3Dを表示できないため、平面版に切り替えます。', e); root.classList.add('no3d'); }
   };
   const near = new IntersectionObserver(e => {
     if (!e.at(-1).isIntersecting) return;
