@@ -661,7 +661,7 @@ function kit(T, renderer, make) {
       }
       // 追加のものは、全部が収まるまでカメラを引いた後、画面の中で薄く現れて定位置へ進む。そろってから走り出す
       mates.forEach((t, i) => {
-        const [mx, mz] = D.mates[i], late = clamp((k - 8.3 - .05 * (i + 1)) / .55), on = ease(clamp((k - 7.42 - i * .07) / .3)), m = (on - 1) * SLIDE + (D.run ? ease(late) * D.run : 0);
+        const [mx, mz] = D.mates[i], late = clamp((k - (D.start || 8.3) - .05 * (i + 1)) / .55), on = ease(clamp((k - 7.42 - i * .07) / .3)), m = (on - 1) * SLIDE + (D.run ? ease(late) * D.run : 0);
         t.visible = on > .01; if (!t.visible) return; fade(t.userData.mats, t, on); D.paint(t.userData.mats, { wait: 0, done: 1, act: 0, n: 0, end: 1 });
         t.rotation.y = th; t.position.set(mx + Math.cos(th) * m, 0, mz - Math.sin(th) * m);
         if (D.pose) for (const p of t.userData.live) { p.m.position.copy(p.pos); p.m.quaternion.copy(p.q); D.pose(p, time + i * .15, m + trip, k, true); }
@@ -711,7 +711,7 @@ start((T, renderer) => kit(T, renderer, (t, D) => {
     [6, plane(() => rect(1.62, .62, .08), .07), 1.7, -2.6, V(1.72, 1.16, 0), face(.22, 1)],
   ];
   D.frame = { X: 5.15, Y: 3.2, bars: [[-5.15, 1.08, 5.15, 1.08], [-5.15, -.96, 5.15, -.96], [0, 1.08, 0, 3.2], [-.84, -.96, -.84, 1.08], [2.62, -.96, 2.62, 1.08], [-3.1, -3.2, -3.1, -.96], [-1.15, -3.2, -1.15, -.96], [.7, -3.2, .7, -.96], [2.72, -3.2, 2.72, -.96]], tags: [[1, -4.98, .72], [2, -2.15, -1.2], [3, 4.9, -1.2], [4, .45, -1.2], [5, -4.1, -2.1], [6, 0, 1.45]] };
-  D.lift = { 6: .75 }; D.turn = [-.55, -.95]; D.up = [.2, .42]; D.run = 1.6; D.pace = 2.6; D.back = -7;
+  D.lift = { 6: .75 }; D.turn = [-.55, -.95]; D.up = [.2, .42]; D.run = 1.6; D.pace = 2.6; D.start = 7.95; D.back = -7;
   D.mates = [[3.2, -3.9], [-3.5, -3.1], [6.4, -7.8], [-.3, -7]];
   D.areas = sp => sp ? { tilt: [[-.1, .36, 0], [-.06, .2, 0], [0, .1, 0]], hero: [.05, .95, .05, .95], think: [.05, .95, .08, .92], build: [.1, .88, .44, .86], frame: [.12, .88, .05, .56], last: [.06, .94, .1, .85] }
     : { tilt: [[-.1, .32, 0], [-.06, .24, 0], [0, .12, 0]], hero: [.4, .965, .13, .8], think: [.4, .96, .12, .9], build: [.42, .9, .36, .94], frame: [.44, .92, .05, .58], last: [.36, .97, .12, .92] };
@@ -726,7 +726,7 @@ start((T, renderer) => kit(T, renderer, (t, D) => {
   D.glow = (g, m, { k, time, on, main }) => { const v = main ? ease(clamp((k - 3.95) / .15)) : on; for (const n of ['beam', 'spot', 'halo']) m[n].opacity = v * m[n].userData.o; for (const b of g.userData.beams) b.visible = v > .01; const c = main ? ease(clamp((k - 7.2) / .25)) : on; m.crew.opacity = c; for (const q of g.userData.crew) q.visible = c > .01; };
   D.pose = (p, time, run) => { if (p.n === 5) p.m.rotateZ(-run / .37); };
   const grid = new T.GridHelper(120, 120, '#1a3a50', '#153145'); grid.material.transparent = true; scene3.add(grid); scene3.fog = new T.Fog('#07131D', 20, 60); // 床の方眼だけを遠くで闇に溶かす
-  D.scene = ({ t2, ground, dist, k, th, trip }) => { grid.position.set(-Math.cos(th) * trip % 1, ground, Math.sin(th) * trip % 1); grid.material.opacity = mix(.45, 1, t2); scene3.fog.near = dist * .9; scene3.fog.far = dist * 1.9; return k > 8.3; };
+  D.scene = ({ t2, ground, dist, k, th, trip }) => { grid.position.set(-Math.cos(th) * trip % 1, ground, Math.sin(th) * trip % 1); grid.material.opacity = mix(.45, 1, t2); scene3.fog.near = dist * .9; scene3.fog.far = dist * 1.9; return k > 7.95; };
 }));
 }
 </script>
