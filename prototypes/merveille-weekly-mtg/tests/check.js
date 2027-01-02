@@ -2253,9 +2253,12 @@ async function t19b(b, width) {
 }
 
 /* 推移：MV日報の過去3か月分が入ったとき（空から始めたデータ、0件の週、空の週、月ごとの目標、予定稼働日数なし） */
-async function trendBack(b, width) {
-  const H = await open(b, width, `推移の過去分${width}`);
+/* 実行した日で結果が変わらないよう、月の途中と月の境目の2つの日付に固定して確かめる（試験データの12週が3か月に収まる日付） */
+async function trendBack(b, width) { for (const d of ['2026-12-24', '2027-01-02']) await trendBackAt(b, width, d); }
+async function trendBackAt(b, width, today) {
+  const H = await open(b, width, `推移の過去分${width}・${+today.slice(5, 7)}/${+today.slice(8)}`);
   const { pg, ok } = H, K = 'merveille-weekly-mtg:v2';
+  await pg.clock.setFixedTime(new Date(today + 'T10:00:00'));
   await H.reset(); await H.w(900);
   const wk = await pg.evaluate((k) => {
     const s = JSON.parse(localStorage.getItem(k)), DS = window.MV.DataSource, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2283,8 +2286,9 @@ async function trendBack(b, width) {
   ok('数字の崩れ（NaN など）と日付の重なりがない', !x.nan && !x.over);
   for (const [l, n] of [['8週', 8], ['4週', 4]]) { await H.click('.trend .rseg button', l); x = await read(); ok(`${l}：${n}週が並ぶ`, x.bars.length === n && !x.nan && !x.over && x.pt === (n === 8 ? 7 : 4)); }
   ok('横スクロールなし', await H.noHScroll());
-  // 予定稼働日数を入れると、月間目標 ÷ 予定稼働日数 の点線が出る
-  await H.go('#targets'); const pl = pg.locator('.tr2', { hasText: '見本 一郎' }).locator('.pld'); await pl.fill('20'); await pl.press('Tab'); await H.w(300);
+  // 予定稼働日数を入れると、月間目標 ÷ 予定稼働日数 の点線が出る。今週のままだと暦の今月の分になるので、最後の週の月が前の月のときは、前の週を選んで入れる
+  await H.go('#targets'); const turned = `${+wk.ms[wk.ms.length - 1].slice(5)}月` !== (await pg.locator('.ph2 h1 span').innerText()); if (turned) { await pg.evaluate((w) => { window.MV.app.state().ui.week = w; }, wk.ws[10]); await H.go('#org'); await H.go('#targets'); }
+  const pl = pg.locator('.tr2', { hasText: '見本 一郎' }).locator('.pld'); await pl.fill('20'); await pl.press('Tab'); await H.w(300); if (turned) await pg.evaluate((w) => { window.MV.app.state().ui.week = w; }, wk.ws[11]);
   await H.go('#id=z1&tab=trend'); x = await read();
   ok('予定稼働日数を入れると目標達成基準の点線が出る（12件 ÷ 20日 = 0.60）', x.sd === 1 && x.t.includes('0.60') && !x.t.includes('目標達成基準は未設定'));
   await H.go('#id=z1&tab=past');
