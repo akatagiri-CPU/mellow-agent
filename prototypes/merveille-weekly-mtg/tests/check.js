@@ -3434,6 +3434,14 @@ async function orgTree(b, width) {
   const gA = await gl('藤井 蓮', '白石 悠', '見本 太郎'), gH = gA + await gl('岡 美月');
   ok(`目標は個人目標の合計で、入れた計画件数は使わない。達成率も目標で割る（Aグループ${gA}件、本社${gH}件）`, gA > 0 && gA !== 19 && gH !== 40 && (await goal(nd('Aグループ'))) === `${gA}件` && (await goal(nd('見本1課'))) === `${gA}件` && (await goal(nd('見本本社'))) === `${gH}件` && (await cell(nd('Aグループ'), '達成率')) === ((n1 + n2) / gA * 100).toFixed(2) + '%' && (await cell(nd('見本本社'), '達成率')) === ((n1 + n2 + n3) / gH * 100).toFixed(2) + '%');
   ok('計画件数は「計画（参考）」として小さく残る', (await cell(nd('Aグループ'), '目標')).includes('計画（参考）') && await nd('Aグループ').locator('.orf').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize) <= 11.5));
+  // 目標の値（人は入力欄）と、実績、達成率、着地見込みの縦の中央が、どの行でもそろう
+  const level = () => pg.evaluate(() => [...document.querySelectorAll('#orgp .opr:not(.oh)')].map((r) => {
+    const mid = (l) => { const c = r.querySelector(`[data-l="${l}"]`); if (!c) return null; const i = l === '個人目標' && c.querySelector('input'), g = document.createRange(); let n; if (i) g.selectNode(i); else { const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); while ((n = w.nextNode()) && !n.textContent.trim()); g.selectNodeContents(n); } const q = g.getBoundingClientRect(); return (q.top + q.bottom) / 2; };
+    const v = [mid('目標') ?? mid('個人目標'), mid('実績'), mid('達成率'), mid('着地見込み')], p = r.querySelector('.orp'), t = r.querySelector('.otg'), a = p && p.getBoundingClientRect(), b = t && t.getBoundingClientRect(), tag = r.querySelector('.opn').getBoundingClientRect();
+    return { d: Math.max(...v) - Math.min(...v), apart: !p || a.left >= b.right || a.top >= b.bottom, fit: [...r.querySelectorAll('.opn .tag, .opn a')].every((e) => e.getBoundingClientRect().right <= tag.right + 1) };
+  }));
+  const lvOk = (L) => L.length >= 9 && L.every((x) => x.d < 1.5 && x.apart && x.fit), L1 = await level();
+  ok(`目標の値は、本社、課、グループ、個人のどの行でも実績や達成率と同じ高さ。計画（参考）と重ならない（差 最大${Math.max(...L1.map((x) => x.d)).toFixed(1)}px）`, lvOk(L1));
   await put('Aグループ', 'plan', '1.5'); const bad = await pg.locator('#toast').innerText();
   ok('整数でない計画件数は保存しない', bad.includes('整数で') && N('Aグループ', await st()).m['2026-12'].plan === 19); await H.go('#org');
   if (!mobileW(width)) { await nd('見本本社').locator('[data-f="plan"]').click(); await pg.keyboard.type('5'); await pg.keyboard.press('Tab'); await H.w(200); ok('Tabで次の欄へ続けて入力できる', (await pg.evaluate(() => document.activeElement.dataset.f)) === 'rate'); await put('見本本社', 'plan', '40'); }
@@ -3500,6 +3508,7 @@ async function orgTree(b, width) {
   await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '&role=leader&name=' + encodeURIComponent('河村') + '#org'); await H.w(600);
   const before = JSON.stringify((await st()).master.org);
   const forced = await pg.evaluate(() => { const a = document.getElementById('app'), id = Object.keys(window.MV.app.state().master.org.nodes)[0]; let n = 0; for (const [x, d] of [['orgAdd', { kind: 'hq' }], ['orgEdit', { id }], ['orgMemAdd', { id }], ['orgPer', { tid: 't04' }]]) { const e = document.createElement('button'); e.dataset.a = x; Object.assign(e.dataset, d); a.append(e); e.click(); e.remove(); n += document.querySelectorAll('.modal').length; } const i = document.createElement('input'); Object.assign(i.dataset, { org: id, f: 'plan', t: 'int' }); i.value = '99'; a.append(i); i.dispatchEvent(new Event('change', { bubbles: true })); i.remove(); return n; });
+  const L2 = await level(); ok(`入力欄の無いリーダーの画面でも、目標と実績の高さがそろう（差 最大${Math.max(...L2.map((x) => x.d)).toFixed(1)}px）`, L2.length > 0 && L2.every((x) => x.d < 1.5 && x.apart));
   ok('リーダーは全体を見られるが、入力欄と編集のボタンは無く、直接呼び出しても変えられない', (await nd('見本本社').count()) === 1 && /^\d+件計画（参考）40件$/.test(await cell(nd('見本本社'), '目標')) && (await pg.locator('#orgp input, #orgp [data-a^="orgAdd"], #orgp [data-a="orgEdit"], #orgp [data-a="orgPer"], #orgp [data-a="orgMemAdd"]').count()) === 0 && forced === 0 && JSON.stringify((await st()).master.org) === before && await H.noHScroll());
   await H.w(900); await pg.goto('about:blank'); await pg.goto(BASE + '#org'); await H.w(500); await pg.evaluate(() => { const n = document.createElement('button'); n.dataset.a = 'delPpl'; document.getElementById('app').append(n); n.click(); n.remove(); }); await pg.check('[data-dl="t04"]'); await pg.click('[data-dla="ok"]'); await pg.locator('.modal [data-m="ok"]').click(); await H.w(500); s = await st();
   ok('人を削除すると、組織の所属とリーダーからも外れる', !('t04' in s.master.org.mem) && Object.values(s.master.org.nodes).every((n) => n.lead !== 't04') && !s.master.org.edu.t04);
@@ -4701,7 +4710,7 @@ async function noAdmin(b, width) {
   await invites(b);
   for (const w of [1280, 390]) await noAdmin(b, w);
   for (const w of [1280, 390]) await roles(b, w);
-  for (const w of [1280, 390, 1440]) await orgTree(b, w);
+  for (const w of [1280, 390, 1440, 1100, 820]) await orgTree(b, w);
   for (const w of [1280, 390]) await weekWipe(b, w);
   for (const w of [1440, 1280, 390]) await kpTips(b, w);
   for (const w of [1440, 1280, 390]) await orgView(b, w);
